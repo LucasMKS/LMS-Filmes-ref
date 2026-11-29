@@ -11,6 +11,7 @@ import com.lucasm.lmsfilmes.modules.rating.dto.RatingStatusDTO;
 import com.lucasm.lmsfilmes.modules.rating.model.RatingMovie;
 import com.lucasm.lmsfilmes.modules.rating.repository.MovieRatingRepository;
 import com.lucasm.lmsfilmes.shared.event.CatalogSyncEvent;
+import com.lucasm.lmsfilmes.shared.integration.LifeOsWebhookClient;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.cache.annotation.CacheEvict;
@@ -35,6 +36,7 @@ public class RateMovieService {
     private final AuthService authService;
     private final ApplicationEventPublisher eventPublisher;
     private final com.lucasm.lmsfilmes.modules.favorite.repository.WatchlistMovieRepository watchlistMovieRepository;
+    private final LifeOsWebhookClient lifeOsWebhookClient;
 
     @Transactional
     @CacheEvict(value = {"userRatedMovies", "dashboardStats", "mediaBalance"}, allEntries = true)
@@ -72,6 +74,14 @@ public class RateMovieService {
         } catch (Exception e) {
             log.warn("Não foi possível remover filme {} da watchlist: {}", request.getMovieId(), e.getMessage());
         }
+
+        lifeOsWebhookClient.notifyMediaRated(
+                String.valueOf(userId),
+                "MOVIE",
+                request.getMovieId(),
+                saved.getRating(),
+                saved.getRewatchCount()
+        );
 
         Movie cat = catalogMovieRepository.findById(request.getMovieId()).orElse(null);
         String finalTitle = request.getTitle() != null && !request.getTitle().isBlank()

@@ -11,6 +11,7 @@ import com.lucasm.lmsfilmes.modules.rating.dto.SerieRatingRequestDTO;
 import com.lucasm.lmsfilmes.modules.rating.model.RatingSerie;
 import com.lucasm.lmsfilmes.modules.rating.repository.SerieRatingRepository;
 import com.lucasm.lmsfilmes.shared.event.CatalogSyncEvent;
+import com.lucasm.lmsfilmes.shared.integration.LifeOsWebhookClient;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.cache.annotation.CacheEvict;
@@ -34,10 +35,17 @@ public class RateSerieService {
     private final AuthService authService;
     private final ApplicationEventPublisher eventPublisher;
     private final com.lucasm.lmsfilmes.modules.favorite.repository.WatchlistSerieRepository watchlistSerieRepository;
+    private final LifeOsWebhookClient lifeOsWebhookClient;
 
     @Transactional
     @CacheEvict(value = {"userRatedSeries", "dashboardStats", "mediaBalance"}, allEntries = true)
     public RatingSerieResponseDTO rateSerie(SerieRatingRequestDTO request, String email) {
+        return rateSerie(request, email, null);
+    }
+
+    @Transactional
+    @CacheEvict(value = {"userRatedSeries", "dashboardStats", "mediaBalance"}, allEntries = true)
+    public RatingSerieResponseDTO rateSerie(SerieRatingRequestDTO request, String email, String syncSource) {
         Long userId = authService.getUserIdByIdentifier(email);
         if (userId == null) {
             throw new MovieServiceException("Usuário não encontrado: " + email);
@@ -72,6 +80,16 @@ public class RateSerieService {
             log.warn("Não foi possível remover série {} da watchlist: {}", request.getSerieId(), e.getMessage());
         }
 
+        if (!"lifeos".equalsIgnoreCase(syncSource)) {
+            lifeOsWebhookClient.notifyMediaRated(
+                    String.valueOf(userId),
+                    "SERIES",
+                    request.getSerieId(),
+                    saved.getRating(),
+                    saved.getRewatchCount()
+            );
+        }
+
         Serie cat = catalogSerieRepository.findById(request.getSerieId()).orElse(null);
         String finalTitle = request.getTitle() != null && !request.getTitle().isBlank()
                 ? request.getTitle()
@@ -81,6 +99,20 @@ public class RateSerieService {
                 : (cat != null ? cat.getPosterPath() : null);
 
         return toDto(saved, finalTitle, finalPoster);
+    }
+
+    @Transactional
+    @CacheEvict(value = {"userRatedSeries", "dashboardStats", "mediaBalance"}, allEntries = true)
+    public void updateRewatchCount(String serieId, Integer rewatchCount, String email) {
+        if (rewatchCount == null || rewatchCount < 0) return;
+        Long userId = authService.getUserIdByIdentifier(email);
+        if (userId == null) return;
+
+        serieRatingRepository.findBySerieIdAndUserId(serieId, userId).ifPresent(rating -> {
+            rating.setRewatchCount(rewatchCount);
+            serieRatingRepository.save(rating);
+            log.info("rewatchCount da série {} atualizado para {} (userId={})", serieId, rewatchCount, userId);
+        });
     }
 
     public List<RatingSerieResponseDTO> getRatedSeries(String email) {

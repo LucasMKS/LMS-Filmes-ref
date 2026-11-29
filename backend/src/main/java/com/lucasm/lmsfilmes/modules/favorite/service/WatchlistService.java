@@ -9,6 +9,7 @@ import com.lucasm.lmsfilmes.modules.favorite.model.WatchlistStatus;
 import com.lucasm.lmsfilmes.modules.favorite.repository.WatchlistMovieRepository;
 import com.lucasm.lmsfilmes.modules.favorite.repository.WatchlistSerieRepository;
 import com.lucasm.lmsfilmes.shared.event.CatalogSyncEvent;
+import com.lucasm.lmsfilmes.shared.integration.LifeOsWebhookClient;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.ApplicationEventPublisher;
@@ -26,6 +27,7 @@ public class WatchlistService {
     private final WatchlistSerieRepository watchlistSerieRepository;
     private final AuthService authService;
     private final ApplicationEventPublisher eventPublisher;
+    private final LifeOsWebhookClient lifeOsWebhookClient;
 
     // --- FILMES ---
 
@@ -39,6 +41,7 @@ public class WatchlistService {
 
         if (opt.isPresent()) {
             watchlistMovieRepository.delete(opt.get());
+            lifeOsWebhookClient.notifyWatchlistChanged(String.valueOf(userId), "MOVIE", movieId, false);
             return new WatchlistStatusResponse(false, null);
         } else {
             WatchlistMovie wm = new WatchlistMovie();
@@ -48,6 +51,7 @@ public class WatchlistService {
             watchlistMovieRepository.save(wm);
 
             eventPublisher.publishEvent(new CatalogSyncEvent(movieId, null, null, false));
+            lifeOsWebhookClient.notifyWatchlistChanged(String.valueOf(userId), "MOVIE", movieId, true);
             return new WatchlistStatusResponse(true, finalStatus);
         }
     }
@@ -114,6 +118,7 @@ public class WatchlistService {
 
         if (opt.isPresent()) {
             watchlistSerieRepository.delete(opt.get());
+            lifeOsWebhookClient.notifyWatchlistChanged(String.valueOf(userId), "SERIES", serieId, false);
             return new WatchlistStatusResponse(false, null);
         } else {
             WatchlistSerie ws = new WatchlistSerie();
@@ -123,6 +128,7 @@ public class WatchlistService {
             watchlistSerieRepository.save(ws);
 
             eventPublisher.publishEvent(new CatalogSyncEvent(serieId, null, null, true));
+            lifeOsWebhookClient.notifyWatchlistChanged(String.valueOf(userId), "SERIES", serieId, true);
             return new WatchlistStatusResponse(true, finalStatus);
         }
     }

@@ -25,67 +25,159 @@ export interface QuestionnaireCriterion {
 export type CriterionAnswer = number | 'na' | null;
 export type QuestionnaireAnswers = Record<string, CriterionAnswer>;
 
+const normalizeGenre = (genre: string): string =>
+  genre
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .trim();
+
+const resolveGenreWeights = (
+  genres?: string[],
+): { weights: Record<string, number>; matchedGenres: string[] } => {
+  const weights: Record<string, number> = {
+    story: 3,
+    entertainment: 3,
+    acting: 2,
+    pacing: 2,
+    visuals: 1,
+    sound: 1,
+  };
+
+  if (!genres || genres.length === 0) {
+    return { weights, matchedGenres: [] };
+  }
+
+  const matchedGenres: string[] = [];
+  let hasActingHeavyGenre = false;
+  let isDocumentary = false;
+
+  for (const rawGenre of genres) {
+    const g = normalizeGenre(rawGenre);
+    let matched = false;
+
+    if (g.includes('music')) {
+      weights.sound = Math.max(weights.sound, 3);
+      matched = true;
+    } else if (g.includes('animac') || g.includes('animat')) {
+      weights.visuals = Math.max(weights.visuals, 3);
+      matched = true;
+    } else if (
+      g.includes('ficcao') ||
+      g.includes('sci-fi') ||
+      g.includes('science fiction') ||
+      g.includes('fantasia') ||
+      g.includes('fantasy')
+    ) {
+      weights.visuals = Math.max(weights.visuals, 2);
+      matched = true;
+    } else if (g.includes('acao') || g.includes('action') || g.includes('aventura') || g.includes('adventure')) {
+      weights.visuals = Math.max(weights.visuals, 2);
+      weights.pacing = Math.max(weights.pacing, 3);
+      matched = true;
+    } else if (g.includes('terror') || g.includes('horror') || g.includes('suspense') || g.includes('thriller')) {
+      weights.sound = Math.max(weights.sound, 2);
+      weights.pacing = Math.max(weights.pacing, 3);
+      matched = true;
+    } else if (
+      g.includes('drama') ||
+      g.includes('crime') ||
+      g.includes('misterio') ||
+      g.includes('mystery') ||
+      g.includes('romance')
+    ) {
+      weights.acting = Math.max(weights.acting, 3);
+      hasActingHeavyGenre = true;
+      matched = true;
+    } else if (g.includes('comedia') || g.includes('comedy')) {
+      weights.pacing = Math.max(weights.pacing, 3);
+      matched = true;
+    } else if (g.includes('document')) {
+      weights.pacing = Math.max(weights.pacing, 3);
+      isDocumentary = true;
+      matched = true;
+    }
+
+    if (matched && !matchedGenres.includes(rawGenre)) {
+      matchedGenres.push(rawGenre);
+    }
+  }
+
+  if (isDocumentary && !hasActingHeavyGenre) {
+    weights.acting = 1;
+  }
+
+  return { weights, matchedGenres };
+};
+
 export const getCriteriaForMedia = (
   mediaType: 'movie' | 'serie',
-): QuestionnaireCriterion[] => [
-  {
-    id: 'story',
-    label: 'Roteiro & História',
-    shortLabel: 'Roteiro',
-    description: 'Enredo, diálogos e desenvolvimento',
-    weight: 3,
-    icon: BookOpen,
-  },
-  {
-    id: 'entertainment',
-    label: 'Entretenimento & Impacto',
-    shortLabel: 'Impacto',
-    description: 'O quanto te prendeu, emocionou ou marcou',
-    weight: 3,
-    icon: Flame,
-  },
-  {
-    id: 'acting',
-    label: 'Atuações & Personagens',
-    shortLabel: 'Atuações',
-    description: 'Elenco, química e carisma',
-    weight: 2,
-    icon: Users,
-  },
-  mediaType === 'movie'
-    ? {
-        id: 'pacing',
-        label: 'Ritmo & Duração',
-        shortLabel: 'Ritmo',
-        description: 'Fluidez da narrativa, sem enrolação',
-        weight: 2,
-        icon: Timer,
-      }
-    : {
-        id: 'pacing',
-        label: 'Consistência',
-        shortLabel: 'Consistência',
-        description: 'Equilíbrio entre episódios e temporadas',
-        weight: 2,
-        icon: Layers,
-      },
-  {
-    id: 'visuals',
-    label: 'Visual & Direção',
-    shortLabel: 'Visual',
-    description: 'Fotografia, efeitos e direção de arte',
-    weight: 1,
-    icon: Clapperboard,
-  },
-  {
-    id: 'sound',
-    label: 'Trilha Sonora & Som',
-    shortLabel: 'Trilha',
-    description: 'Músicas, ambientação e mixagem',
-    weight: 1,
-    icon: Music,
-  },
-];
+  genres?: string[],
+): { criteria: QuestionnaireCriterion[]; matchedGenres: string[] } => {
+  const { weights, matchedGenres } = resolveGenreWeights(genres);
+
+  const criteria: QuestionnaireCriterion[] = [
+    {
+      id: 'story',
+      label: 'Roteiro & História',
+      shortLabel: 'Roteiro',
+      description: 'Enredo, diálogos e desenvolvimento',
+      weight: weights.story,
+      icon: BookOpen,
+    },
+    {
+      id: 'entertainment',
+      label: 'Entretenimento & Impacto',
+      shortLabel: 'Impacto',
+      description: 'O quanto te prendeu, emocionou ou marcou',
+      weight: weights.entertainment,
+      icon: Flame,
+    },
+    {
+      id: 'acting',
+      label: 'Atuações & Personagens',
+      shortLabel: 'Atuações',
+      description: 'Elenco, química e carisma',
+      weight: weights.acting,
+      icon: Users,
+    },
+    mediaType === 'movie'
+      ? {
+          id: 'pacing',
+          label: 'Ritmo & Duração',
+          shortLabel: 'Ritmo',
+          description: 'Fluidez da narrativa, sem enrolação',
+          weight: weights.pacing,
+          icon: Timer,
+        }
+      : {
+          id: 'pacing',
+          label: 'Consistência',
+          shortLabel: 'Consistência',
+          description: 'Equilíbrio entre episódios e temporadas',
+          weight: weights.pacing,
+          icon: Layers,
+        },
+    {
+      id: 'visuals',
+      label: 'Visual & Direção',
+      shortLabel: 'Visual',
+      description: 'Fotografia, efeitos e direção de arte',
+      weight: weights.visuals,
+      icon: Clapperboard,
+    },
+    {
+      id: 'sound',
+      label: 'Trilha Sonora & Som',
+      shortLabel: 'Trilha',
+      description: 'Músicas, ambientação e mixagem',
+      weight: weights.sound,
+      icon: Music,
+    },
+  ];
+
+  return { criteria, matchedGenres };
+};
 
 export const getScoreVerdict = (
   score: number,
@@ -140,6 +232,7 @@ export const getScoreVerdict = (
 
 interface RatingQuestionnaireProps {
   mediaType: 'movie' | 'serie';
+  genres?: string[];
   answers: QuestionnaireAnswers;
   onChangeAnswer: (criterionId: string, value: CriterionAnswer) => void;
   includeSummaryInComment: boolean;
@@ -153,6 +246,7 @@ const SCORE_OPTIONS = [0, 1, 2, 3, 4, 5];
 
 export const RatingQuestionnaire: React.FC<RatingQuestionnaireProps> = ({
   mediaType,
+  genres,
   answers,
   onChangeAnswer,
   includeSummaryInComment,
@@ -161,7 +255,10 @@ export const RatingQuestionnaire: React.FC<RatingQuestionnaireProps> = ({
   onBack,
   onReset,
 }) => {
-  const criteria = useMemo(() => getCriteriaForMedia(mediaType), [mediaType]);
+  const { criteria, matchedGenres } = useMemo(
+    () => getCriteriaForMedia(mediaType, genres),
+    [mediaType, genres],
+  );
 
   const calculation = useMemo(() => {
     let weightedSum = 0;
@@ -251,9 +348,17 @@ export const RatingQuestionnaire: React.FC<RatingQuestionnaireProps> = ({
 
       {/* Criteria List */}
       <div className="flex-1 overflow-y-auto px-5 sm:px-6 py-4 space-y-2.5">
-        <p className="text-xs text-zinc-400 leading-relaxed mb-1">
-          Dê uma nota de <span className="text-zinc-200 font-semibold">0 a 5</span> para os aspectos que fizerem sentido. Critérios com peso maior influenciam mais na nota final; você pode pular qualquer item com <span className="text-zinc-200 font-semibold">N/A</span>.
-        </p>
+        <div className="flex flex-col gap-1.5 mb-1">
+          <p className="text-xs text-zinc-400 leading-relaxed">
+            Dê uma nota de <span className="text-zinc-200 font-semibold">0 a 5</span> para os aspectos que fizerem sentido. Critérios com peso maior influenciam mais na nota final; você pode pular qualquer item com <span className="text-zinc-200 font-semibold">N/A</span>.
+          </p>
+          {matchedGenres.length > 0 && (
+            <div className="inline-flex items-center gap-1.5 self-start px-2.5 py-1 rounded-lg bg-indigo-500/10 border border-indigo-500/20 text-[11px] text-indigo-300 font-medium">
+              <Sparkles className="w-3 h-3 text-indigo-400 shrink-0" />
+              <span>Pesos adaptados para: {matchedGenres.join(', ')}</span>
+            </div>
+          )}
+        </div>
 
         {criteria.map((criterion) => {
           const Icon = criterion.icon;

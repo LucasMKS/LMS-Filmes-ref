@@ -23,8 +23,17 @@ public class WatchedEpisodeController {
     @PostMapping
     public ResponseEntity<WatchedEpisode> markAsWatched(
             @RequestBody WatchedEpisodeRequestDTO dto,
+            @RequestHeader(value = "X-Sync-Source", required = false) String syncSource,
             Authentication authentication) {
-        return ResponseEntity.ok(watchedEpisodeService.markAsWatched(dto, authentication.getName()));
+        return ResponseEntity.ok(watchedEpisodeService.markAsWatched(dto, authentication.getName(), syncSource));
+    }
+
+    @PostMapping("/batch")
+    public ResponseEntity<List<WatchedEpisode>> markBatchAsWatched(
+            @RequestBody List<WatchedEpisodeRequestDTO> dtos,
+            @RequestHeader(value = "X-Sync-Source", required = false) String syncSource,
+            Authentication authentication) {
+        return ResponseEntity.ok(watchedEpisodeService.markBatchAsWatched(dtos, authentication.getName(), syncSource));
     }
 
     @DeleteMapping
@@ -33,10 +42,11 @@ public class WatchedEpisodeController {
             @RequestParam(required = false) Integer seasonNumber,
             @RequestParam(required = false) Integer episodeNumber,
             @RequestBody(required = false) WatchedEpisodeRequestDTO bodyDto,
+            @RequestHeader(value = "X-Sync-Source", required = false) String syncSource,
             Authentication authentication) {
 
         WatchedEpisodeRequestDTO dto = bodyDto != null ? bodyDto : new WatchedEpisodeRequestDTO(serieId, seasonNumber, episodeNumber);
-        watchedEpisodeService.unmarkAsWatched(dto, authentication.getName());
+        watchedEpisodeService.unmarkAsWatched(dto, authentication.getName(), syncSource);
         return ResponseEntity.noContent().build();
     }
 

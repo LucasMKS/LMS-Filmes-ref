@@ -29,6 +29,7 @@ interface RatingModalProps {
   mediaType: 'movie' | 'serie';
   mediaTitle: string;
   posterPath?: string | null;
+  genres?: string[];
   initialRating?: number;
   initialComment?: string;
   initialRewatchCount?: number;
@@ -59,6 +60,7 @@ export const RatingModal: React.FC<RatingModalProps> = ({
   mediaType,
   mediaTitle,
   posterPath,
+  genres,
   initialRating = 0,
   initialComment = '',
   initialRewatchCount = 0,
@@ -295,6 +297,7 @@ export const RatingModal: React.FC<RatingModalProps> = ({
         {showQuestionnaire ? (
           <RatingQuestionnaire
             mediaType={mediaType}
+            genres={genres}
             answers={questionnaireAnswers}
             onChangeAnswer={handleChangeAnswer}
             includeSummaryInComment={includeSummaryInComment}

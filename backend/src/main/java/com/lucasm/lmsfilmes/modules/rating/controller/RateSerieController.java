@@ -30,11 +30,24 @@ public class RateSerieController {
     @PostMapping
     public ResponseEntity<RatingSerieResponseDTO> rateSerie(
             @Valid @RequestBody SerieRatingRequestDTO request,
+            @RequestHeader(value = "X-Sync-Source", required = false) String syncSource,
             Authentication authentication) {
         if (authentication == null || authentication.getName() == null) {
             return ResponseEntity.status(org.springframework.http.HttpStatus.UNAUTHORIZED).build();
         }
-        return ResponseEntity.ok(rateSerieService.rateSerie(request, authentication.getName()));
+        return ResponseEntity.ok(rateSerieService.rateSerie(request, authentication.getName(), syncSource));
+    }
+
+    @PatchMapping("/{serieId}/rewatch")
+    public ResponseEntity<Void> updateRewatchCount(
+            @PathVariable String serieId,
+            @RequestParam Integer rewatchCount,
+            Authentication authentication) {
+        if (authentication == null || authentication.getName() == null) {
+            return ResponseEntity.status(org.springframework.http.HttpStatus.UNAUTHORIZED).build();
+        }
+        rateSerieService.updateRewatchCount(serieId, rewatchCount, authentication.getName());
+        return ResponseEntity.noContent().build();
     }
 
     @GetMapping({"", "/user"})

@@ -10,13 +10,18 @@ import com.lucasm.lmsfilmes.modules.favorite.repository.WatchedEpisodeRepository
 import com.lucasm.lmsfilmes.shared.event.CatalogSyncEvent;
 import com.lucasm.lmsfilmes.shared.event.SerieProgressEvent;
 import com.lucasm.lmsfilmes.shared.event.SerieRewatchEvent;
+import com.lucasm.lmsfilmes.shared.integration.LifeOsWebhookClient;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 @Slf4j
 @Service
@@ -27,9 +32,15 @@ public class WatchedEpisodeService {
     private final AuthService authService;
     private final SerieService serieService;
     private final ApplicationEventPublisher eventPublisher;
+    private final LifeOsWebhookClient lifeOsWebhookClient;
 
     @Transactional
     public WatchedEpisode markAsWatched(WatchedEpisodeRequestDTO dto, String email) {
+        return markAsWatched(dto, email, null);
+    }
+
+    @Transactional
+    public WatchedEpisode markAsWatched(WatchedEpisodeRequestDTO dto, String email, String syncSource) {
         Long userId = authService.getUserIdByIdentifier(email);
         if (userId == null) throw new ResourceNotFoundException("Usuário não encontrado: " + email);
 
@@ -54,11 +65,76 @@ public class WatchedEpisodeService {
         // Atualiza progresso da série em memória
         syncSerieProgress(userKey, email, dto.getSerieId());
 
+        if (!"lifeos".equalsIgnoreCase(syncSource)) {
+            lifeOsWebhookClient.notifyEpisodeWatched(userKey, dto.getSerieId(), dto.getSeasonNumber(), dto.getEpisodeNumber());
+        }
+
+        return saved;
+    }
+
+    @Transactional
+    public List<WatchedEpisode> markBatchAsWatched(List<WatchedEpisodeRequestDTO> dtos, String email, String syncSource) {
+        if (dtos == null || dtos.isEmpty()) return List.of();
+        Long userId = authService.getUserIdByIdentifier(email);
+        if (userId == null) throw new ResourceNotFoundException("Usuário não encontrado: " + email);
+
+        String userKey = String.valueOf(userId);
+        Set<String> affectedSeries = new HashSet<>();
+        List<WatchedEpisode> toSave = new ArrayList<>();
+
+        // Agrupa por serieId para evitar N queries individuais
+        Set<String> serieIds = dtos.stream()
+                .map(WatchedEpisodeRequestDTO::getSerieId)
+                .filter(id -> id != null && !id.isBlank())
+                .collect(Collectors.toSet());
+
+        for (String serieId : serieIds) {
+            List<WatchedEpisode> existing = watchedEpisodeRepository
+                    .findByUserIdAndSerieIdOrderBySeasonNumberAscEpisodeNumberAsc(userKey, serieId);
+            Set<String> existingKeys = existing.stream()
+                    .map(e -> e.getSeasonNumber() + "-" + e.getEpisodeNumber())
+                    .collect(Collectors.toSet());
+
+            for (WatchedEpisodeRequestDTO dto : dtos) {
+                if (!serieId.equals(dto.getSerieId()) || dto.getSeasonNumber() == null || dto.getEpisodeNumber() == null) {
+                    continue;
+                }
+                String key = dto.getSeasonNumber() + "-" + dto.getEpisodeNumber();
+                if (existingKeys.add(key)) {
+                    WatchedEpisode we = new WatchedEpisode();
+                    we.setUserId(userKey);
+                    we.setSerieId(serieId);
+                    we.setSeasonNumber(dto.getSeasonNumber());
+                    we.setEpisodeNumber(dto.getEpisodeNumber());
+                    toSave.add(we);
+                    affectedSeries.add(serieId);
+                }
+            }
+        }
+
+        List<WatchedEpisode> saved = toSave.isEmpty() ? List.of() : watchedEpisodeRepository.saveAll(toSave);
+
+        for (String serieId : affectedSeries) {
+            eventPublisher.publishEvent(new CatalogSyncEvent(serieId, null, null, true));
+            syncSerieProgress(userKey, email, serieId);
+        }
+
+        if (!"lifeos".equalsIgnoreCase(syncSource)) {
+            for (WatchedEpisode we : saved) {
+                lifeOsWebhookClient.notifyEpisodeWatched(userKey, we.getSerieId(), we.getSeasonNumber(), we.getEpisodeNumber());
+            }
+        }
+
         return saved;
     }
 
     @Transactional
     public void unmarkAsWatched(WatchedEpisodeRequestDTO dto, String email) {
+        unmarkAsWatched(dto, email, null);
+    }
+
+    @Transactional
+    public void unmarkAsWatched(WatchedEpisodeRequestDTO dto, String email, String syncSource) {
         Long userId = authService.getUserIdByIdentifier(email);
         if (userId == null) return;
 
@@ -68,6 +144,10 @@ public class WatchedEpisodeService {
         );
 
         syncSerieProgress(userKey, email, dto.getSerieId());
+
+        if (!"lifeos".equalsIgnoreCase(syncSource)) {
+            lifeOsWebhookClient.notifyEpisodeUnwatched(userKey, dto.getSerieId(), dto.getSeasonNumber(), dto.getEpisodeNumber());
+        }
     }
 
     public List<WatchedEpisode> getWatchedEpisodes(String serieId, String email) {

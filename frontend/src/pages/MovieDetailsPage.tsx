@@ -542,6 +542,7 @@ export const MovieDetailsPage: React.FC = () => {
         mediaType="movie"
         mediaTitle={movie.title}
         posterPath={movie.poster_path}
+        genres={movie.genres?.map((g) => g.name)}
         initialRating={userRating || 0}
         initialComment={userComment}
         initialRewatchCount={userRewatch}

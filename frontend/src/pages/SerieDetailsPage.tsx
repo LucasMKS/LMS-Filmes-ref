@@ -683,6 +683,7 @@ export const SerieDetailsPage: React.FC = () => {
         mediaType="serie"
         mediaTitle={serie.name}
         posterPath={serie.poster_path}
+        genres={serie.genres?.map((g) => g.name)}
         initialRating={userRating || 0}
         initialComment={userComment}
         initialRewatchCount={userRewatch}
