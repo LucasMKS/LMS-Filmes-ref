@@ -32,53 +32,41 @@ const normalizeGenre = (genre: string): string =>
     .replace(/[\u0300-\u036f]/g, '')
     .trim();
 
-const resolveGenreWeights = (
-  genres?: string[],
-): { weights: Record<string, number>; matchedGenres: string[] } => {
+const resolveGenreWeights = (genres?: string[]): Record<string, number> => {
   const weights: Record<string, number> = {
-    story: 3,
-    entertainment: 3,
-    acting: 2,
-    pacing: 2,
+    story: 2,
+    entertainment: 2,
+    acting: 1,
+    pacing: 1,
     visuals: 1,
     sound: 1,
   };
 
   if (!genres || genres.length === 0) {
-    return { weights, matchedGenres: [] };
+    return weights;
   }
-
-  const matchedGenres: string[] = [];
-  let hasActingHeavyGenre = false;
-  let isDocumentary = false;
 
   for (const rawGenre of genres) {
     const g = normalizeGenre(rawGenre);
-    let matched = false;
 
     if (g.includes('music')) {
-      weights.sound = Math.max(weights.sound, 3);
-      matched = true;
-    } else if (g.includes('animac') || g.includes('animat')) {
-      weights.visuals = Math.max(weights.visuals, 3);
-      matched = true;
+      weights.sound = 2;
     } else if (
+      g.includes('animac') ||
+      g.includes('animat') ||
       g.includes('ficcao') ||
       g.includes('sci-fi') ||
       g.includes('science fiction') ||
       g.includes('fantasia') ||
       g.includes('fantasy')
     ) {
-      weights.visuals = Math.max(weights.visuals, 2);
-      matched = true;
+      weights.visuals = 2;
     } else if (g.includes('acao') || g.includes('action') || g.includes('aventura') || g.includes('adventure')) {
-      weights.visuals = Math.max(weights.visuals, 2);
-      weights.pacing = Math.max(weights.pacing, 3);
-      matched = true;
+      weights.visuals = 2;
+      weights.pacing = 2;
     } else if (g.includes('terror') || g.includes('horror') || g.includes('suspense') || g.includes('thriller')) {
-      weights.sound = Math.max(weights.sound, 2);
-      weights.pacing = Math.max(weights.pacing, 3);
-      matched = true;
+      weights.sound = 2;
+      weights.pacing = 2;
     } else if (
       g.includes('drama') ||
       g.includes('crime') ||
@@ -86,37 +74,22 @@ const resolveGenreWeights = (
       g.includes('mystery') ||
       g.includes('romance')
     ) {
-      weights.acting = Math.max(weights.acting, 3);
-      hasActingHeavyGenre = true;
-      matched = true;
-    } else if (g.includes('comedia') || g.includes('comedy')) {
-      weights.pacing = Math.max(weights.pacing, 3);
-      matched = true;
-    } else if (g.includes('document')) {
-      weights.pacing = Math.max(weights.pacing, 3);
-      isDocumentary = true;
-      matched = true;
-    }
-
-    if (matched && !matchedGenres.includes(rawGenre)) {
-      matchedGenres.push(rawGenre);
+      weights.acting = 2;
+    } else if (g.includes('comedia') || g.includes('comedy') || g.includes('document')) {
+      weights.pacing = 2;
     }
   }
 
-  if (isDocumentary && !hasActingHeavyGenre) {
-    weights.acting = 1;
-  }
-
-  return { weights, matchedGenres };
+  return weights;
 };
 
 export const getCriteriaForMedia = (
   mediaType: 'movie' | 'serie',
   genres?: string[],
-): { criteria: QuestionnaireCriterion[]; matchedGenres: string[] } => {
-  const { weights, matchedGenres } = resolveGenreWeights(genres);
+): QuestionnaireCriterion[] => {
+  const weights = resolveGenreWeights(genres);
 
-  const criteria: QuestionnaireCriterion[] = [
+  return [
     {
       id: 'story',
       label: 'Roteiro & História',
@@ -175,8 +148,6 @@ export const getCriteriaForMedia = (
       icon: Music,
     },
   ];
-
-  return { criteria, matchedGenres };
 };
 
 export const getScoreVerdict = (
@@ -255,7 +226,7 @@ export const RatingQuestionnaire: React.FC<RatingQuestionnaireProps> = ({
   onBack,
   onReset,
 }) => {
-  const { criteria, matchedGenres } = useMemo(
+  const criteria = useMemo(
     () => getCriteriaForMedia(mediaType, genres),
     [mediaType, genres],
   );
@@ -348,17 +319,9 @@ export const RatingQuestionnaire: React.FC<RatingQuestionnaireProps> = ({
 
       {/* Criteria List */}
       <div className="flex-1 overflow-y-auto px-5 sm:px-6 py-4 space-y-2.5">
-        <div className="flex flex-col gap-1.5 mb-1">
-          <p className="text-xs text-zinc-400 leading-relaxed">
-            Dê uma nota de <span className="text-zinc-200 font-semibold">0 a 5</span> para os aspectos que fizerem sentido. Critérios com peso maior influenciam mais na nota final; você pode pular qualquer item com <span className="text-zinc-200 font-semibold">N/A</span>.
-          </p>
-          {matchedGenres.length > 0 && (
-            <div className="inline-flex items-center gap-1.5 self-start px-2.5 py-1 rounded-lg bg-indigo-500/10 border border-indigo-500/20 text-[11px] text-indigo-300 font-medium">
-              <Sparkles className="w-3 h-3 text-indigo-400 shrink-0" />
-              <span>Pesos adaptados para: {matchedGenres.join(', ')}</span>
-            </div>
-          )}
-        </div>
+        <p className="text-xs text-zinc-400 leading-relaxed mb-1">
+          Dê uma nota de <span className="text-zinc-200 font-semibold">0 a 5</span> para cada critério. Você pode pular qualquer item que não se aplique usando <span className="text-zinc-200 font-semibold">N/A</span>.
+        </p>
 
         {criteria.map((criterion) => {
           const Icon = criterion.icon;
@@ -389,23 +352,9 @@ export const RatingQuestionnaire: React.FC<RatingQuestionnaireProps> = ({
                     <Icon className="w-4 h-4" />
                   </div>
                   <div className="min-w-0">
-                    <div className="flex items-center gap-1.5 flex-wrap">
-                      <span className="text-sm font-semibold text-zinc-100 leading-tight">
-                        {criterion.label}
-                      </span>
-                      <span
-                        className={`px-1.5 py-0.5 rounded-md text-[10px] font-bold tracking-wide ${
-                          criterion.weight === 3
-                            ? 'bg-indigo-500/15 text-indigo-300 border border-indigo-500/25'
-                            : criterion.weight === 2
-                              ? 'bg-zinc-800 text-zinc-300 border border-zinc-700/70'
-                              : 'bg-zinc-900 text-zinc-500 border border-zinc-800'
-                        }`}
-                        title={`Peso ${criterion.weight} no cálculo final`}
-                      >
-                        Peso {criterion.weight}x
-                      </span>
-                    </div>
+                    <span className="text-sm font-semibold text-zinc-100 leading-tight block">
+                      {criterion.label}
+                    </span>
                     <p className="text-[11px] text-zinc-500 mt-0.5 leading-snug">
                       {criterion.description}
                     </p>
