@@ -264,6 +264,18 @@ export interface RatedEpisode {
 
 export type EpisodeRatingResponse = RatedEpisode;
 
+export interface RatedSeason {
+  id: number;
+  serieId: number | string;
+  seasonNumber: number;
+  rating: number;
+  comment?: string;
+  createdAt?: string;
+  modifiedAt?: string;
+}
+
+export type SeasonRatingResponse = RatedSeason;
+
 export interface WatchedEpisode {
   id: number;
   userId?: string | number;

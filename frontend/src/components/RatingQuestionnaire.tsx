@@ -3,8 +3,10 @@ import {
   ArrowLeft,
   BookOpen,
   Clapperboard,
+  Flag,
   Flame,
   Layers,
+  Lightbulb,
   Music,
   RotateCcw,
   Sparkles,
@@ -35,11 +37,13 @@ const normalizeGenre = (genre: string): string =>
 const resolveGenreWeights = (genres?: string[]): Record<string, number> => {
   const weights: Record<string, number> = {
     story: 2,
-    entertainment: 2,
+    direction: 1,
     acting: 1,
-    pacing: 1,
     visuals: 1,
     sound: 1,
+    originality: 1,
+    ending: 1,
+    entertainment: 2,
   };
 
   if (!genres || genres.length === 0) {
@@ -63,10 +67,10 @@ const resolveGenreWeights = (genres?: string[]): Record<string, number> => {
       weights.visuals = 2;
     } else if (g.includes('acao') || g.includes('action') || g.includes('aventura') || g.includes('adventure')) {
       weights.visuals = 2;
-      weights.pacing = 2;
+      weights.direction = 2;
     } else if (g.includes('terror') || g.includes('horror') || g.includes('suspense') || g.includes('thriller')) {
       weights.sound = 2;
-      weights.pacing = 2;
+      weights.direction = 2;
     } else if (
       g.includes('drama') ||
       g.includes('crime') ||
@@ -75,8 +79,12 @@ const resolveGenreWeights = (genres?: string[]): Record<string, number> => {
       g.includes('romance')
     ) {
       weights.acting = 2;
-    } else if (g.includes('comedia') || g.includes('comedy') || g.includes('document')) {
-      weights.pacing = 2;
+    } else if (g.includes('comedia') || g.includes('comedy')) {
+      weights.direction = 2;
+      weights.acting = 2;
+    } else if (g.includes('document')) {
+      weights.direction = 2;
+      weights.originality = 2;
     }
   }
 
@@ -94,48 +102,40 @@ export const getCriteriaForMedia = (
       id: 'story',
       label: 'Roteiro & História',
       shortLabel: 'Roteiro',
-      description: 'Enredo, diálogos e desenvolvimento',
+      description: 'Enredo, diálogos e construção narrativa',
       weight: weights.story,
       icon: BookOpen,
     },
-    {
-      id: 'entertainment',
-      label: 'Entretenimento & Impacto',
-      shortLabel: 'Impacto',
-      description: 'O quanto te prendeu, emocionou ou marcou',
-      weight: weights.entertainment,
-      icon: Flame,
-    },
+    mediaType === 'movie'
+      ? {
+          id: 'direction',
+          label: 'Direção & Ritmo',
+          shortLabel: 'Direção',
+          description: 'Condução, tom, fluidez e controle do tempo',
+          weight: weights.direction,
+          icon: Timer,
+        }
+      : {
+          id: 'direction',
+          label: 'Direção & Consistência',
+          shortLabel: 'Direção',
+          description: 'Condução, tom e equilíbrio entre episódios',
+          weight: weights.direction,
+          icon: Layers,
+        },
     {
       id: 'acting',
       label: 'Atuações & Personagens',
       shortLabel: 'Atuações',
-      description: 'Elenco, química e carisma',
+      description: 'Entrega do elenco, química e desenvolvimento',
       weight: weights.acting,
       icon: Users,
     },
-    mediaType === 'movie'
-      ? {
-          id: 'pacing',
-          label: 'Ritmo & Duração',
-          shortLabel: 'Ritmo',
-          description: 'Fluidez da narrativa, sem enrolação',
-          weight: weights.pacing,
-          icon: Timer,
-        }
-      : {
-          id: 'pacing',
-          label: 'Consistência',
-          shortLabel: 'Consistência',
-          description: 'Equilíbrio entre episódios e temporadas',
-          weight: weights.pacing,
-          icon: Layers,
-        },
     {
       id: 'visuals',
-      label: 'Visual & Direção',
+      label: 'Visual & Fotografia',
       shortLabel: 'Visual',
-      description: 'Fotografia, efeitos e direção de arte',
+      description: 'Estética, iluminação, direção de arte e efeitos',
       weight: weights.visuals,
       icon: Clapperboard,
     },
@@ -143,9 +143,33 @@ export const getCriteriaForMedia = (
       id: 'sound',
       label: 'Trilha Sonora & Som',
       shortLabel: 'Trilha',
-      description: 'Músicas, ambientação e mixagem',
+      description: 'Músicas, ambientação e design sonoro',
       weight: weights.sound,
       icon: Music,
+    },
+    {
+      id: 'originality',
+      label: 'Originalidade & Identidade',
+      shortLabel: 'Originalidade',
+      description: 'Criatividade, personalidade própria e frescor',
+      weight: weights.originality,
+      icon: Lightbulb,
+    },
+    {
+      id: 'ending',
+      label: 'Desfecho / Final',
+      shortLabel: 'Desfecho',
+      description: 'O encerramento fez jus à jornada?',
+      weight: weights.ending,
+      icon: Flag,
+    },
+    {
+      id: 'entertainment',
+      label: 'Impacto & Entretenimento',
+      shortLabel: 'Impacto',
+      description: 'O quanto te prendeu, emocionou ou ficou na cabeça',
+      weight: weights.entertainment,
+      icon: Flame,
     },
   ];
 };

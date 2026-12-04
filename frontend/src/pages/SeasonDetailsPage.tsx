@@ -1,8 +1,9 @@
 import React, { useState, useEffect } from 'react';
 import { useParams, Link, useNavigate } from 'react-router-dom';
 import { serieApi, watchedEpisodeApi, ratingApi } from '../services/api';
-import { SeasonDetail, EpisodeRatingResponse, TmdbEpisode } from '../types';
+import { SeasonDetail, EpisodeRatingResponse, RatedSeason, TmdbEpisode } from '../types';
 import { EpisodeRatingModal, isEpisodeReleased } from '../components/EpisodeRatingModal';
+import { RatingModal } from '../components/RatingModal';
 import { useAuthStore } from '../store/useAuthStore';
 import { 
   ArrowLeft, 
@@ -26,6 +27,8 @@ export const SeasonDetailsPage: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [watchedMap, setWatchedMap] = useState<Record<number, boolean>>({});
   const [ratingsMap, setRatingsMap] = useState<Record<number, EpisodeRatingResponse>>({});
+  const [seasonRating, setSeasonRating] = useState<RatedSeason | null>(null);
+  const [isSeasonRatingModalOpen, setIsSeasonRatingModalOpen] = useState(false);
 
   // Episode Rating Modal
   const [selectedEpisode, setSelectedEpisode] = useState<{
@@ -59,9 +62,10 @@ export const SeasonDetailsPage: React.FC = () => {
 
   const loadUserData = async () => {
     try {
-      const [watchedRes, ratingsRes] = await Promise.allSettled([
+      const [watchedRes, ratingsRes, seasonRateRes] = await Promise.allSettled([
         watchedEpisodeApi.getWatchedEpisodes(serieId),
         ratingApi.getSeasonEpisodeRatings(serieId, seasonNum),
+        ratingApi.getSeasonRating(serieId, seasonNum),
       ]);
 
       if (watchedRes.status === 'fulfilled') {
@@ -80,6 +84,12 @@ export const SeasonDetailsPage: React.FC = () => {
           rMap[r.episodeNumber] = r;
         });
         setRatingsMap(rMap);
+      }
+
+      if (seasonRateRes.status === 'fulfilled' && seasonRateRes.value.data) {
+        setSeasonRating(seasonRateRes.value.data);
+      } else {
+        setSeasonRating(null);
       }
     } catch (err) {
       // Non-blocking
@@ -241,12 +251,40 @@ export const SeasonDetailsPage: React.FC = () => {
             </div>
           )}
           <div className="flex-1 w-full min-w-0 space-y-2">
-            <h1 className="text-2xl sm:text-3xl font-black text-white">{season.name}</h1>
-            <p className="text-xs text-zinc-400">
-              Total de {season.episodes?.length || 0} episódios •{' '}
-              {season.air_date ? new Date(season.air_date).toLocaleDateString('pt-BR') : 'Ano N/A'}
-            </p>
-            <p className="text-zinc-300 text-sm leading-relaxed pt-2">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <h1 className="text-2xl sm:text-3xl font-black text-white">{season.name}</h1>
+                <p className="text-xs text-zinc-400 mt-0.5">
+                  Total de {season.episodes?.length || 0} episódios •{' '}
+                  {season.air_date ? new Date(season.air_date).toLocaleDateString('pt-BR') : 'Ano N/A'}
+                </p>
+              </div>
+
+              {isAuthenticated && (
+                <button
+                  type="button"
+                  onClick={() => setIsSeasonRatingModalOpen(true)}
+                  className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-all cursor-pointer shrink-0 self-start sm:self-center ${
+                    seasonRating
+                      ? 'bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/35'
+                      : 'bg-indigo-600 hover:bg-indigo-500 text-white shadow-md shadow-indigo-600/20'
+                  }`}
+                >
+                  <Star className={`w-4 h-4 ${seasonRating ? 'fill-amber-400 text-amber-400' : 'fill-white/80 text-white/80'}`} />
+                  {seasonRating
+                    ? `Nota da Temporada: ${Number(seasonRating.rating).toFixed(1)}/10`
+                    : 'Avaliar Temporada'}
+                </button>
+              )}
+            </div>
+
+            {seasonRating?.comment && (
+              <p className="text-xs text-zinc-300 italic bg-zinc-950/60 border border-zinc-800/80 rounded-xl px-3 py-2">
+                "{seasonRating.comment}"
+              </p>
+            )}
+
+            <p className="text-zinc-300 text-sm leading-relaxed pt-1">
               {season.overview || 'Nenhuma descrição disponível para esta temporada.'}
             </p>
           </div>
@@ -410,6 +448,20 @@ export const SeasonDetailsPage: React.FC = () => {
           onSuccess={loadUserData}
         />
       )}
+
+      {/* Season Rating Modal */}
+      <RatingModal
+        isOpen={isSeasonRatingModalOpen}
+        onClose={() => setIsSeasonRatingModalOpen(false)}
+        mediaId={serieId}
+        mediaType="season"
+        seasonNumber={seasonNum}
+        mediaTitle={season.name}
+        posterPath={season.poster_path}
+        initialRating={seasonRating?.rating || 0}
+        initialComment={seasonRating?.comment || ''}
+        onSuccess={loadUserData}
+      />
     </div>
   );
 };

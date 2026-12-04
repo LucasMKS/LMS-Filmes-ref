@@ -9,6 +9,7 @@ import {
   RatedMovie,
   RatedSerie,
   RatedEpisode,
+  RatedSeason,
   SimpleApiResponse,
   TmdbMovie,
   TmdbPage,
@@ -236,6 +237,19 @@ export const ratingApi = {
     apiClient.get<RatedEpisode[]>(`/rate/episode/serie/${serieId}/season/${seasonNumber}`),
   deleteEpisodeRating: async (serieId: number | string, seasonNumber: number, episodeNumber: number) =>
     apiClient.delete<SimpleApiResponse>(`/rate/episode/serie/${serieId}/season/${seasonNumber}/episode/${episodeNumber}`),
+
+  rateSeason: async (payload: {
+    serieId: number | string;
+    seasonNumber: number;
+    rating: number;
+    comment?: string;
+  }) => apiClient.post<RatedSeason>('/rate/seasons', { ...payload, serieId: String(payload.serieId) }),
+  getSerieSeasonRatings: async (serieId: number | string) =>
+    apiClient.get<RatedSeason[]>(`/rate/seasons/serie/${serieId}`),
+  getSeasonRating: async (serieId: number | string, seasonNumber: number) =>
+    apiClient.get<RatedSeason | null>(`/rate/seasons/serie/${serieId}/season/${seasonNumber}`),
+  deleteSeasonRating: async (serieId: number | string, seasonNumber: number) =>
+    apiClient.delete<SimpleApiResponse>(`/rate/seasons/serie/${serieId}/season/${seasonNumber}`),
 };
 export const ratingsApi = ratingApi;
 

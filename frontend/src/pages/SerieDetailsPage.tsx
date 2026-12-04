@@ -6,7 +6,7 @@ import {
   watchlistApi, 
   ratingApi 
 } from '../services/api';
-import { TmdbSerieDetail, TmdbSerie } from '../types';
+import { TmdbSerieDetail, TmdbSerie, RatedSeason } from '../types';
 import { MediaCard } from '../components/MediaCard';
 import { RatingModal } from '../components/RatingModal';
 import { AddToListModal } from '../components/AddToListModal';
@@ -52,6 +52,7 @@ export const SerieDetailsPage: React.FC = () => {
   const [userRating, setUserRating] = useState<number | null>(null);
   const [userComment, setUserComment] = useState<string>('');
   const [userRewatch, setUserRewatch] = useState<number>(0);
+  const [seasonRatings, setSeasonRatings] = useState<RatedSeason[]>([]);
 
   // Modals
   const [isRatingModalOpen, setIsRatingModalOpen] = useState(false);
@@ -98,10 +99,11 @@ export const SerieDetailsPage: React.FC = () => {
 
   const checkUserStatus = async () => {
     try {
-      const [favRes, watchRes, rateRes] = await Promise.allSettled([
+      const [favRes, watchRes, rateRes, seasonsRateRes] = await Promise.allSettled([
         favoriteApi.checkSerie(serieId),
         watchlistApi.checkSerie(serieId),
         ratingApi.getSerieRating(serieId),
+        ratingApi.getSerieSeasonRatings(serieId),
       ]);
 
       if (favRes.status === 'fulfilled' && favRes.value.data) {
@@ -119,6 +121,11 @@ export const SerieDetailsPage: React.FC = () => {
         setUserRewatch(rateRes.value.data.rewatchCount || 0);
       } else {
         setUserRating(null);
+      }
+      if (seasonsRateRes.status === 'fulfilled' && Array.isArray(seasonsRateRes.value.data)) {
+        setSeasonRatings(seasonsRateRes.value.data);
+      } else {
+        setSeasonRatings([]);
       }
     } catch (err) {
       // Non-blocking
@@ -580,9 +587,20 @@ export const SerieDetailsPage: React.FC = () => {
                       />
                     </div>
                     <div className="flex-1 flex flex-col justify-center">
-                      <h3 className="text-base font-bold text-white group-hover:text-indigo-300 transition-colors">
-                        {season.name}
-                      </h3>
+                      <div className="flex items-center justify-between gap-2">
+                        <h3 className="text-base font-bold text-white group-hover:text-indigo-300 transition-colors">
+                          {season.name}
+                        </h3>
+                        {(() => {
+                          const sr = seasonRatings.find((r) => r.seasonNumber === season.season_number);
+                          return sr ? (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-amber-500/15 border border-amber-500/30 text-[11px] font-bold text-amber-300 shrink-0 tabular-nums">
+                              <Star className="w-3 h-3 fill-amber-400 text-amber-400" />
+                              {Number(sr.rating).toFixed(1)}
+                            </span>
+                          ) : null;
+                        })()}
+                      </div>
                       <p className="text-xs text-zinc-400 mt-1">
                         {season.episode_count} episódios
                       </p>
@@ -684,6 +702,7 @@ export const SerieDetailsPage: React.FC = () => {
         mediaTitle={serie.name}
         posterPath={serie.poster_path}
         genres={serie.genres?.map((g) => g.name)}
+        seasonRatings={seasonRatings}
         initialRating={userRating || 0}
         initialComment={userComment}
         initialRewatchCount={userRewatch}
