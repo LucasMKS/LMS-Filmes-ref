@@ -5,7 +5,9 @@ import { RatingMovieResponse, RatingSerieResponse, RatedEpisode, TmdbMovie, Tmdb
 import { MediaCard } from '../components/MediaCard';
 import { RatingModal } from '../components/RatingModal';
 import { EpisodeRatingModal } from '../components/EpisodeRatingModal';
-import { Star, Film, Tv, Search, X, ChevronDown, Columns2, LayoutGrid, Calendar, RotateCcw, Clapperboard, CalendarDays } from 'lucide-react';
+import { useActorMediaSearch } from '../hooks/useActorMediaSearch';
+import { getReleaseTimestamp } from '../utils/mediaFilters';
+import { Star, Film, Tv, Search, X, ChevronDown, Columns2, LayoutGrid, Calendar, RotateCcw, Clapperboard, CalendarDays, ArrowUpDown, MessageSquare, Repeat, Users } from 'lucide-react';
 import { toast } from 'sonner';
 
 export interface EnrichedEpisodeRating extends RatedEpisode {
@@ -18,9 +20,16 @@ export const RatingsPage: React.FC = () => {
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedRating, setSelectedRating] = useState<string>('all');
   const [selectedYear, setSelectedYear] = useState<string>('all');
+  const [sortBy, setSortBy] = useState<
+    'rated-desc' | 'rated-asc' | 'release-desc' | 'release-asc' | 'rating-desc' | 'rating-asc' | 'rewatch-desc' | 'title-asc'
+  >('rated-desc');
+  const [onlyWithComment, setOnlyWithComment] = useState(false);
+  const [onlyRewatched, setOnlyRewatched] = useState(false);
   const [visibleLimit, setVisibleLimit] = useState(24);
   const [loading, setLoading] = useState(true);
   const [viewMode, setViewMode] = useState<'split' | 'unified'>('split');
+
+  const { matchedMediaKeys, matchedActorNames, searchingActors } = useActorMediaSearch(searchQuery);
 
   const [movieRatings, setMovieRatings] = useState<(RatingMovieResponse & { details?: TmdbMovie })[]>([]);
   const [serieRatings, setSerieRatings] = useState<(RatingSerieResponse & { details?: TmdbSerie })[]>([]);
@@ -241,51 +250,124 @@ export const RatingsPage: React.FC = () => {
     setSearchQuery('');
     setSelectedRating('all');
     setSelectedYear('all');
+    setSortBy('rated-desc');
+    setOnlyWithComment(false);
+    setOnlyRewatched(false);
   };
 
   const q = searchQuery.toLowerCase().trim();
 
   const filteredMovies = useMemo(() => {
-    return movieRatings.filter((item) => {
+    const base = movieRatings.filter((item) => {
       if (q) {
         const title = (item.details?.title || '').toLowerCase();
-        if (!title.includes(q)) return false;
+        const actorMatches = matchedMediaKeys.has(`movie-${item.movieId}`);
+        if (!title.includes(q) && !actorMatches) return false;
       }
       if (!matchesRating(item.rating)) return false;
       if (!matchesYear(item.details?.release_date)) return false;
+      if (onlyWithComment && !item.comment?.trim()) return false;
+      if (onlyRewatched && !(item.rewatchCount && item.rewatchCount > 0)) return false;
       return true;
     });
-  }, [movieRatings, q, selectedRating, selectedYear]);
+
+    return [...base].sort((a, b) => {
+      const aRated = getReleaseTimestamp(a.ratedAt) || a.id || 0;
+      const bRated = getReleaseTimestamp(b.ratedAt) || b.id || 0;
+      const aRel = getReleaseTimestamp(a.details?.release_date);
+      const bRel = getReleaseTimestamp(b.details?.release_date);
+      if (sortBy === 'rated-desc') return bRated - aRated;
+      if (sortBy === 'rated-asc') return aRated - bRated;
+      if (sortBy === 'release-desc') return bRel - aRel;
+      if (sortBy === 'release-asc') {
+        if (!aRel && !bRel) return 0;
+        if (!aRel) return 1;
+        if (!bRel) return -1;
+        return aRel - bRel;
+      }
+      if (sortBy === 'rating-desc') return (b.rating || 0) - (a.rating || 0);
+      if (sortBy === 'rating-asc') return (a.rating || 0) - (b.rating || 0);
+      if (sortBy === 'rewatch-desc') return (b.rewatchCount || 0) - (a.rewatchCount || 0);
+      if (sortBy === 'title-asc') return (a.details?.title || '').localeCompare(b.details?.title || '', 'pt-BR');
+      return 0;
+    });
+  }, [movieRatings, q, matchedMediaKeys, selectedRating, selectedYear, onlyWithComment, onlyRewatched, sortBy]);
 
   const filteredSeries = useMemo(() => {
-    return serieRatings.filter((item) => {
+    const base = serieRatings.filter((item) => {
       if (q) {
         const name = (item.details?.name || '').toLowerCase();
-        if (!name.includes(q)) return false;
+        const actorMatches = matchedMediaKeys.has(`tv-${item.serieId}`);
+        if (!name.includes(q) && !actorMatches) return false;
       }
       if (!matchesRating(item.rating)) return false;
       if (!matchesYear(item.details?.first_air_date)) return false;
+      if (onlyWithComment && !item.comment?.trim()) return false;
+      if (onlyRewatched && !(item.rewatchCount && item.rewatchCount > 0)) return false;
       return true;
     });
-  }, [serieRatings, q, selectedRating, selectedYear]);
+
+    return [...base].sort((a, b) => {
+      const aRated = getReleaseTimestamp(a.ratedAt) || a.id || 0;
+      const bRated = getReleaseTimestamp(b.ratedAt) || b.id || 0;
+      const aRel = getReleaseTimestamp(a.details?.first_air_date);
+      const bRel = getReleaseTimestamp(b.details?.first_air_date);
+      if (sortBy === 'rated-desc') return bRated - aRated;
+      if (sortBy === 'rated-asc') return aRated - bRated;
+      if (sortBy === 'release-desc') return bRel - aRel;
+      if (sortBy === 'release-asc') {
+        if (!aRel && !bRel) return 0;
+        if (!aRel) return 1;
+        if (!bRel) return -1;
+        return aRel - bRel;
+      }
+      if (sortBy === 'rating-desc') return (b.rating || 0) - (a.rating || 0);
+      if (sortBy === 'rating-asc') return (a.rating || 0) - (b.rating || 0);
+      if (sortBy === 'rewatch-desc') return (b.rewatchCount || 0) - (a.rewatchCount || 0);
+      if (sortBy === 'title-asc') return (a.details?.name || '').localeCompare(b.details?.name || '', 'pt-BR');
+      return 0;
+    });
+  }, [serieRatings, q, matchedMediaKeys, selectedRating, selectedYear, onlyWithComment, onlyRewatched, sortBy]);
 
   const filteredEpisodes = useMemo(() => {
-    return episodeRatings.filter((item) => {
+    const base = episodeRatings.filter((item) => {
       if (q) {
         const serieTitle = (item.serieDetails?.name || '').toLowerCase();
         const epTitle = (item.episodeDetails?.name || '').toLowerCase();
         const epCode1 = `t${item.seasonNumber} e${item.episodeNumber}`.toLowerCase();
         const epCode2 = `s${item.seasonNumber}e${item.episodeNumber}`.toLowerCase();
-        if (!serieTitle.includes(q) && !epTitle.includes(q) && !epCode1.includes(q) && !epCode2.includes(q)) {
+        const actorMatches = matchedMediaKeys.has(`tv-${item.serieId}`);
+        if (!serieTitle.includes(q) && !epTitle.includes(q) && !epCode1.includes(q) && !epCode2.includes(q) && !actorMatches) {
           return false;
         }
       }
       if (!matchesRating(item.rating)) return false;
       const epDate = item.episodeDetails?.air_date || item.serieDetails?.first_air_date;
       if (!matchesYear(epDate)) return false;
+      if (onlyWithComment && !item.comment?.trim()) return false;
       return true;
     });
-  }, [episodeRatings, q, selectedRating, selectedYear]);
+
+    return [...base].sort((a, b) => {
+      const aRated = getReleaseTimestamp(a.ratedAt || a.createdAt) || a.id || 0;
+      const bRated = getReleaseTimestamp(b.ratedAt || b.createdAt) || b.id || 0;
+      const aRel = getReleaseTimestamp(a.episodeDetails?.air_date || a.serieDetails?.first_air_date);
+      const bRel = getReleaseTimestamp(b.episodeDetails?.air_date || b.serieDetails?.first_air_date);
+      if (sortBy === 'rated-desc') return bRated - aRated;
+      if (sortBy === 'rated-asc') return aRated - bRated;
+      if (sortBy === 'release-desc') return bRel - aRel;
+      if (sortBy === 'release-asc') {
+        if (!aRel && !bRel) return 0;
+        if (!aRel) return 1;
+        if (!bRel) return -1;
+        return aRel - bRel;
+      }
+      if (sortBy === 'rating-desc') return (b.rating || 0) - (a.rating || 0);
+      if (sortBy === 'rating-asc') return (a.rating || 0) - (b.rating || 0);
+      if (sortBy === 'title-asc') return (a.serieDetails?.name || '').localeCompare(b.serieDetails?.name || '', 'pt-BR');
+      return 0;
+    });
+  }, [episodeRatings, q, matchedMediaKeys, selectedRating, selectedYear, onlyWithComment, sortBy]);
 
   const currentList =
     activeTab === 'movies'
@@ -312,24 +394,38 @@ export const RatingsPage: React.FC = () => {
               </p>
             </div>
 
-            {/* Barra de Busca */}
-            <div className="relative w-full sm:w-80">
-              <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-zinc-400" />
-              <input
-                type="text"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Buscar por filme, série ou episódio..."
-                className="w-full bg-[#14141c] border border-white/[0.08] rounded-xl pl-9 pr-9 py-2 text-sm text-zinc-100 placeholder-zinc-500 focus:outline-none focus:border-indigo-500/80 focus:ring-1 focus:ring-indigo-500/20 transition-colors"
-              />
-              {searchQuery && (
-                <button
-                  onClick={() => setSearchQuery('')}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-zinc-500 hover:text-zinc-300"
-                  title="Limpar busca"
-                >
-                  <X className="w-4 h-4" />
-                </button>
+            {/* Barra de Busca (Título, Episódio ou Ator/Atriz) */}
+            <div className="w-full sm:w-96 space-y-1.5">
+              <div className="relative">
+                <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-zinc-400" />
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Buscar filme, série, episódio ou ator/atriz..."
+                  className="w-full bg-[#14141c] border border-white/[0.08] rounded-xl pl-9 pr-9 py-2 text-sm text-zinc-100 placeholder-zinc-500 focus:outline-none focus:border-indigo-500/80 focus:ring-1 focus:ring-indigo-500/20 transition-colors"
+                />
+                {searchQuery && (
+                  <button
+                    onClick={() => setSearchQuery('')}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-zinc-500 hover:text-zinc-300"
+                    title="Limpar busca"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                )}
+              </div>
+              {searchQuery.trim().length >= 3 && (searchingActors || matchedActorNames.length > 0) && (
+                <div className="flex items-center gap-1.5 text-[11px] text-indigo-400/90 px-1">
+                  <Users className="w-3.5 h-3.5 shrink-0" />
+                  {searchingActors ? (
+                    <span className="text-zinc-400">Buscando no elenco...</span>
+                  ) : (
+                    <span className="truncate">
+                      Elenco: <strong className="text-indigo-300">{matchedActorNames.join(', ')}</strong>
+                    </span>
+                  )}
+                </div>
               )}
             </div>
           </div>
@@ -453,15 +549,66 @@ export const RatingsPage: React.FC = () => {
                 </div>
               </div>
 
+              {/* Ordenação */}
+              <div className="relative flex items-center">
+                <div className="pointer-events-none absolute left-3 flex items-center text-zinc-400">
+                  <ArrowUpDown className="w-3.5 h-3.5" />
+                </div>
+                <select
+                  value={sortBy}
+                  onChange={(e) => setSortBy(e.target.value as any)}
+                  className="appearance-none text-xs font-semibold rounded-xl pl-8 pr-8 py-2 cursor-pointer bg-[#14141c] text-zinc-300 border border-white/[0.08] hover:border-white/[0.15] focus:outline-none"
+                  title="Ordenar avaliações"
+                >
+                  <option value="rated-desc" className="bg-[#14141c]">Avaliação (mais recente)</option>
+                  <option value="rated-asc" className="bg-[#14141c]">Avaliação (mais antiga)</option>
+                  <option value="release-desc" className="bg-[#14141c]">Lançamento (mais novo)</option>
+                  <option value="release-asc" className="bg-[#14141c]">Lançamento (mais antigo)</option>
+                  <option value="rating-desc" className="bg-[#14141c]">Maior nota</option>
+                  <option value="rating-asc" className="bg-[#14141c]">Menor nota</option>
+                  <option value="rewatch-desc" className="bg-[#14141c]">Mais reassistidos</option>
+                  <option value="title-asc" className="bg-[#14141c]">Título (A–Z)</option>
+                </select>
+                <div className="pointer-events-none absolute right-2.5 flex items-center text-zinc-500">
+                  <ChevronDown className="w-3.5 h-3.5" />
+                </div>
+              </div>
+
+              {/* Toggles rápidos de QOL */}
+              <button
+                type="button"
+                onClick={() => setOnlyWithComment((v) => !v)}
+                className={`flex items-center gap-1.5 px-2.5 py-2 rounded-xl text-xs font-semibold transition-colors cursor-pointer border ${
+                  onlyWithComment
+                    ? 'bg-indigo-500/15 text-indigo-300 border-indigo-500/40'
+                    : 'bg-[#14141c] text-zinc-400 border-white/[0.08] hover:text-white'
+                }`}
+                title="Filtrar apenas avaliações com comentário"
+              >
+                <MessageSquare className="w-3.5 h-3.5" />
+                <span>Com comentário</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setOnlyRewatched((v) => !v)}
+                className={`flex items-center gap-1.5 px-2.5 py-2 rounded-xl text-xs font-semibold transition-colors cursor-pointer border ${
+                  onlyRewatched
+                    ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/40'
+                    : 'bg-[#14141c] text-zinc-400 border-white/[0.08] hover:text-white'
+                }`}
+                title="Filtrar apenas títulos reassistidos"
+              >
+                <Repeat className="w-3.5 h-3.5" />
+                <span>Reassistidos</span>
+              </button>
+
               {/* Botão Limpar Filtros quando ativos */}
-              {(selectedRating !== 'all' || selectedYear !== 'all') && (
+              {(selectedRating !== 'all' || selectedYear !== 'all' || sortBy !== 'rated-desc' || onlyWithComment || onlyRewatched) && (
                 <button
-                  onClick={() => {
-                    setSelectedRating('all');
-                    setSelectedYear('all');
-                  }}
+                  onClick={handleResetFilters}
                   className="flex items-center gap-1.5 px-2.5 py-2 rounded-xl text-xs font-medium text-zinc-400 hover:text-white bg-[#14141c] border border-white/[0.08] hover:border-white/[0.2] transition-colors cursor-pointer"
-                  title="Resetar filtros de nota e ano"
+                  title="Resetar filtros"
                 >
                   <RotateCcw className="w-3 h-3 text-zinc-400" />
                   <span>Limpar</span>

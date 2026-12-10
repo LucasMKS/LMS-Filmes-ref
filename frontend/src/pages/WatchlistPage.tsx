@@ -1,20 +1,61 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { Link } from 'react-router-dom';
 import { watchlistApi, movieApi, serieApi } from '../services/api';
-import { WatchlistMovie, WatchlistSerie, WatchlistStatus, TmdbMovie, TmdbSerie } from '../types';
+import { WatchlistMovie, WatchlistSerie, TmdbMovie, TmdbSerie } from '../types';
 import { MediaCard } from '../components/MediaCard';
 import { useUserRatingsStore } from '../store/useUserRatingsStore';
-import { Bookmark, Film, Tv, Search, X, ChevronDown, Columns2, LayoutGrid, Dices } from 'lucide-react';
+import { useWatchlistStore } from '../store/useWatchlistStore';
+import { useActorMediaSearch } from '../hooks/useActorMediaSearch';
+import { getReleaseTimestamp, isMediaReleased } from '../utils/mediaFilters';
+import {
+  Bookmark,
+  Film,
+  Tv,
+  Search,
+  X,
+  ChevronDown,
+  Columns2,
+  LayoutGrid,
+  Dices,
+  CalendarClock,
+  Star,
+  ArrowUpDown,
+  AlertTriangle,
+  Trash2,
+  Users,
+  RotateCcw,
+} from 'lucide-react';
 import { toast } from 'sonner';
+
+type ReleaseFilter = 'all' | 'released' | 'upcoming';
+type MinRatingFilter = 'all' | '9' | '8' | '7' | '6';
+type SortOption = 'added-desc' | 'added-asc' | 'rating-desc' | 'rating-asc' | 'release-desc' | 'release-asc' | 'title-asc';
+
+type EnrichedWatchlistMovie = WatchlistMovie & {
+  details?: TmdbMovie;
+  fallbackSerie?: TmdbSerie;
+};
+
+type EnrichedWatchlistSerie = WatchlistSerie & {
+  details?: TmdbSerie;
+  fallbackMovie?: TmdbMovie;
+};
 
 export const WatchlistPage: React.FC = () => {
   const { movieRatings, serieRatings } = useUserRatingsStore();
+  const watchlistStore = useWatchlistStore();
+
   const [filterType, setFilterType] = useState<'all' | 'movie' | 'serie'>('all');
+  const [releaseFilter, setReleaseFilter] = useState<ReleaseFilter>('all');
+  const [minRating, setMinRating] = useState<MinRatingFilter>('all');
+  const [sortBy, setSortBy] = useState<SortOption>('added-desc');
   const [searchQuery, setSearchQuery] = useState('');
   const [visibleLimit, setVisibleLimit] = useState(24);
   const [viewMode, setViewMode] = useState<'split' | 'unified'>('unified');
 
-  const [movieItems, setMovieItems] = useState<(WatchlistMovie & { details?: TmdbMovie })[]>(() => {
+  const { matchedMediaKeys, matchedActorNames, searchingActors } = useActorMediaSearch(searchQuery);
+
+  const [movieItems, setMovieItems] = useState<EnrichedWatchlistMovie[]>(() => {
     try {
       const cached = sessionStorage.getItem('lms_wl_cached_movies');
       return cached ? JSON.parse(cached) : [];
@@ -22,7 +63,7 @@ export const WatchlistPage: React.FC = () => {
       return [];
     }
   });
-  const [serieItems, setSerieItems] = useState<(WatchlistSerie & { details?: TmdbSerie })[]>(() => {
+  const [serieItems, setSerieItems] = useState<EnrichedWatchlistSerie[]>(() => {
     try {
       const cached = sessionStorage.getItem('lms_wl_cached_series');
       return cached ? JSON.parse(cached) : [];
@@ -52,11 +93,7 @@ export const WatchlistPage: React.FC = () => {
   const [isSpinning, setIsSpinning] = useState(false);
 
   useEffect(() => {
-    if (isRandomDialogOpen) {
-      document.body.style.overflow = 'hidden';
-    } else {
-      document.body.style.overflow = '';
-    }
+    document.body.style.overflow = isRandomDialogOpen ? 'hidden' : '';
     return () => {
       document.body.style.overflow = '';
     };
@@ -77,7 +114,7 @@ export const WatchlistPage: React.FC = () => {
 
   useEffect(() => {
     setVisibleLimit(24);
-  }, [searchQuery, filterType, viewMode]);
+  }, [searchQuery, filterType, releaseFilter, minRating, sortBy, viewMode]);
 
   const loadWatchlist = async () => {
     try {
@@ -101,15 +138,40 @@ export const WatchlistPage: React.FC = () => {
       const moviesBatch = moviesBatchRes.data || {};
       const seriesBatch = seriesBatchRes.data || {};
 
-      const loadedMovies = (moviesRes.data || []).map((item) => ({
-        ...item,
-        details: moviesBatch[String(item.movieId)] || undefined,
-      }));
+      // Fallback cruzado: se algum ID de série não existe como série no TMDB (ex: #343819),
+      // verifica se existe como filme (e vice-versa) para não perder a identificação.
+      const missingSerieIds = serieIds.filter((id) => !seriesBatch[String(id)]);
+      const missingMovieIds = movieIds.filter((id) => !moviesBatch[String(id)]);
 
-      const loadedSeries = (seriesRes.data || []).map((item) => ({
-        ...item,
-        details: seriesBatch[String(item.serieId)] || undefined,
-      }));
+      const [fallbackMoviesRes, fallbackSeriesRes] = await Promise.all([
+        missingSerieIds.length
+          ? movieApi.getBatch(missingSerieIds).catch(() => ({ data: {} as Record<string, TmdbMovie> }))
+          : Promise.resolve({ data: {} as Record<string, TmdbMovie> }),
+        missingMovieIds.length
+          ? serieApi.getBatch(missingMovieIds).catch(() => ({ data: {} as Record<string, TmdbSerie> }))
+          : Promise.resolve({ data: {} as Record<string, TmdbSerie> }),
+      ]);
+
+      const fallbackMovies = fallbackMoviesRes.data || {};
+      const fallbackSeries = fallbackSeriesRes.data || {};
+
+      const loadedMovies: EnrichedWatchlistMovie[] = (moviesRes.data || []).map((item) => {
+        const details = moviesBatch[String(item.movieId)] || undefined;
+        return {
+          ...item,
+          details,
+          fallbackSerie: !details ? fallbackSeries[String(item.movieId)] : undefined,
+        };
+      });
+
+      const loadedSeries: EnrichedWatchlistSerie[] = (seriesRes.data || []).map((item) => {
+        const details = seriesBatch[String(item.serieId)] || undefined;
+        return {
+          ...item,
+          details,
+          fallbackMovie: !details ? fallbackMovies[String(item.serieId)] : undefined,
+        };
+      });
 
       setMovieItems(loadedMovies);
       setSerieItems(loadedSeries);
@@ -130,6 +192,7 @@ export const WatchlistPage: React.FC = () => {
   const handleRemoveMovie = async (movieId: number) => {
     try {
       await watchlistApi.removeMovie(movieId);
+      watchlistStore.removeMovieWatchlist(movieId);
       setMovieItems((prev) => {
         const next = prev.filter((m) => m.movieId !== movieId);
         try {
@@ -146,6 +209,7 @@ export const WatchlistPage: React.FC = () => {
   const handleRemoveSerie = async (serieId: number) => {
     try {
       await watchlistApi.removeSerie(serieId);
+      watchlistStore.removeSerieWatchlist(serieId);
       setSerieItems((prev) => {
         const next = prev.filter((s) => s.serieId !== serieId);
         try {
@@ -159,24 +223,196 @@ export const WatchlistPage: React.FC = () => {
     }
   };
 
+  const handleConvertSerieToMovie = async (item: EnrichedWatchlistSerie) => {
+    if (!item.fallbackMovie) return;
+    try {
+      await watchlistApi.removeSerie(item.serieId);
+      await watchlistApi.setMovieStatus(item.serieId, item.status || 'PLANNING');
+      watchlistStore.removeSerieWatchlist(item.serieId);
+      watchlistStore.setMovieWatchlist(item.serieId, true);
+
+      setSerieItems((prev) => prev.filter((s) => s.serieId !== item.serieId));
+      setMovieItems((prev) => [
+        {
+          id: item.id,
+          movieId: item.serieId,
+          status: item.status || 'PLANNING',
+          addedAt: new Date().toISOString(),
+          details: item.fallbackMovie,
+        },
+        ...prev,
+      ]);
+      toast.success(`"${item.fallbackMovie.title}" corrigido para Filmes!`);
+    } catch {
+      toast.error('Erro ao converter item para filme');
+    }
+  };
+
+  const upcomingCount = useMemo(() => {
+    const mCount = movieItems.filter((m) => m.details && !isMediaReleased(m.details.release_date)).length;
+    const sCount = serieItems.filter((s) => s.details && !isMediaReleased(s.details.first_air_date)).length;
+    return mCount + sCount;
+  }, [movieItems, serieItems]);
+
+  const hasActiveFilters =
+    filterType !== 'all' ||
+    releaseFilter !== 'all' ||
+    minRating !== 'all' ||
+    sortBy !== 'added-desc' ||
+    searchQuery.trim().length > 0;
+
+  const resetFilters = () => {
+    setFilterType('all');
+    setReleaseFilter('all');
+    setMinRating('all');
+    setSortBy('added-desc');
+    setSearchQuery('');
+  };
+
+  const q = searchQuery.toLowerCase().trim();
+  const minRatingNum = minRating === 'all' ? 0 : Number(minRating);
+
+  const filteredMovies = useMemo(() => {
+    return movieItems.filter((item) => {
+      const title = (item.details?.title || item.fallbackSerie?.name || '').toLowerCase();
+      if (q) {
+        const titleMatches = title.includes(q);
+        const actorMatches = matchedMediaKeys.has(`movie-${item.movieId}`);
+        if (!titleMatches && !actorMatches) return false;
+      }
+
+      const relDate = item.details?.release_date || item.fallbackSerie?.first_air_date;
+      if (releaseFilter === 'released' && !isMediaReleased(relDate)) return false;
+      if (releaseFilter === 'upcoming' && isMediaReleased(relDate)) return false;
+
+      const vote = item.details?.vote_average ?? item.fallbackSerie?.vote_average ?? 0;
+      if (minRatingNum > 0 && vote < minRatingNum) return false;
+
+      return true;
+    });
+  }, [movieItems, q, matchedMediaKeys, releaseFilter, minRatingNum]);
+
+  const filteredSeries = useMemo(() => {
+    return serieItems.filter((item) => {
+      const name = (item.details?.name || item.fallbackMovie?.title || '').toLowerCase();
+      if (q) {
+        const titleMatches = name.includes(q);
+        const actorMatches = matchedMediaKeys.has(`tv-${item.serieId}`);
+        if (!titleMatches && !actorMatches) return false;
+      }
+
+      const relDate = item.details?.first_air_date || item.fallbackMovie?.release_date;
+      if (releaseFilter === 'released' && !isMediaReleased(relDate)) return false;
+      if (releaseFilter === 'upcoming' && isMediaReleased(relDate)) return false;
+
+      const vote = item.details?.vote_average ?? item.fallbackMovie?.vote_average ?? 0;
+      if (minRatingNum > 0 && vote < minRatingNum) return false;
+
+      return true;
+    });
+  }, [serieItems, q, matchedMediaKeys, releaseFilter, minRatingNum]);
+
+  type UnifiedItem =
+    | { type: 'movie'; data: EnrichedWatchlistMovie }
+    | { type: 'serie'; data: EnrichedWatchlistSerie };
+
+  const sortUnified = (list: UnifiedItem[]): UnifiedItem[] => {
+    return [...list].sort((a, b) => {
+      const aAdded = getReleaseTimestamp(a.data.addedAt) || a.data.id || 0;
+      const bAdded = getReleaseTimestamp(b.data.addedAt) || b.data.id || 0;
+      const aTitle =
+        a.type === 'movie'
+          ? a.data.details?.title || a.data.fallbackSerie?.name || ''
+          : a.data.details?.name || a.data.fallbackMovie?.title || '';
+      const bTitle =
+        b.type === 'movie'
+          ? b.data.details?.title || b.data.fallbackSerie?.name || ''
+          : b.data.details?.name || b.data.fallbackMovie?.title || '';
+      const aVote =
+        a.type === 'movie'
+          ? a.data.details?.vote_average ?? 0
+          : a.data.details?.vote_average ?? 0;
+      const bVote =
+        b.type === 'movie'
+          ? b.data.details?.vote_average ?? 0
+          : b.data.details?.vote_average ?? 0;
+      const aDate =
+        a.type === 'movie'
+          ? getReleaseTimestamp(a.data.details?.release_date)
+          : getReleaseTimestamp(a.data.details?.first_air_date);
+      const bDate =
+        b.type === 'movie'
+          ? getReleaseTimestamp(b.data.details?.release_date)
+          : getReleaseTimestamp(b.data.details?.first_air_date);
+
+      switch (sortBy) {
+        case 'added-desc':
+          return bAdded - aAdded;
+        case 'added-asc':
+          return aAdded - bAdded;
+        case 'rating-desc':
+          return bVote - aVote;
+        case 'rating-asc':
+          return aVote - bVote;
+        case 'release-desc':
+          return bDate - aDate;
+        case 'release-asc':
+          if (!aDate && !bDate) return 0;
+          if (!aDate) return 1;
+          if (!bDate) return -1;
+          return aDate - bDate;
+        case 'title-asc':
+          return aTitle.localeCompare(bTitle, 'pt-BR');
+        default:
+          return 0;
+      }
+    });
+  };
+
+  const sortedMovies = useMemo(() => {
+    const wrapped = filteredMovies.map((m) => ({ type: 'movie' as const, data: m }));
+    return sortUnified(wrapped).map((w) => w.data as EnrichedWatchlistMovie);
+  }, [filteredMovies, sortBy]);
+
+  const sortedSeries = useMemo(() => {
+    const wrapped = filteredSeries.map((s) => ({ type: 'serie' as const, data: s }));
+    return sortUnified(wrapped).map((w) => w.data as EnrichedWatchlistSerie);
+  }, [filteredSeries, sortBy]);
+
+  const unifiedList = useMemo(() => {
+    const list: UnifiedItem[] = [];
+    if (filterType === 'all' || filterType === 'movie') {
+      filteredMovies.forEach((m) => list.push({ type: 'movie', data: m }));
+    }
+    if (filterType === 'all' || filterType === 'serie') {
+      filteredSeries.forEach((s) => list.push({ type: 'serie', data: s }));
+    }
+    return sortUnified(list);
+  }, [filterType, filteredMovies, filteredSeries, sortBy]);
+
+  const totalCount = unifiedList.length;
+  const visibleItems = unifiedList.slice(0, visibleLimit);
+
   const handleRandomPick = () => {
     const listToPick: { id: number; title: string; poster: string | null; type: 'movie' | 'serie' }[] = [];
     if (filterType === 'all' || filterType === 'movie') {
-      filteredMovies.forEach((m) => {
+      sortedMovies.forEach((m) => {
+        if (!m.details) return;
         listToPick.push({
           id: m.movieId,
-          title: m.details?.title || `Filme #${m.movieId}`,
-          poster: m.details?.poster_path || null,
+          title: m.details.title,
+          poster: m.details.poster_path || null,
           type: 'movie',
         });
       });
     }
     if (filterType === 'all' || filterType === 'serie') {
-      filteredSeries.forEach((s) => {
+      sortedSeries.forEach((s) => {
+        if (!s.details) return;
         listToPick.push({
           id: s.serieId,
-          title: s.details?.name || `Série #${s.serieId}`,
-          poster: s.details?.poster_path || null,
+          title: s.details.name,
+          poster: s.details.poster_path || null,
           type: 'serie',
         });
       });
@@ -201,39 +437,173 @@ export const WatchlistPage: React.FC = () => {
     }, 100);
   };
 
-  // Filtragem com suporte a texto de busca
-  const q = searchQuery.toLowerCase().trim();
-  const filteredMovies = movieItems.filter((item) => {
-    if (q) {
-      const title = (item.details?.title || '').toLowerCase();
-      if (!title.includes(q)) return false;
+  const renderMovieCard = (item: EnrichedWatchlistMovie, keyPrefix: string) => {
+    if (!item.details) {
+      if (item.fallbackSerie) {
+        return (
+          <div
+            key={`${keyPrefix}-${item.movieId}`}
+            className="flex flex-col rounded-2xl border border-amber-500/30 bg-[#14141c] overflow-hidden p-4 justify-between gap-3"
+          >
+            <div className="space-y-1.5">
+              <span className="inline-flex items-center gap-1 text-[10px] font-bold text-amber-300 bg-amber-500/10 border border-amber-500/20 px-2 py-0.5 rounded-md">
+                <AlertTriangle className="w-3 h-3" /> Salvo como filme • É série
+              </span>
+              <h4 className="text-sm font-bold text-white line-clamp-2">{item.fallbackSerie.name}</h4>
+            </div>
+            <div className="flex flex-col gap-1.5">
+              <Link
+                to={`/series/${item.movieId}`}
+                className="w-full text-center py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold transition-colors"
+              >
+                Abrir Série
+              </Link>
+              <button
+                type="button"
+                onClick={() => handleRemoveMovie(item.movieId)}
+                className="w-full py-1.5 rounded-lg bg-white/[0.05] hover:bg-red-500/20 text-zinc-300 hover:text-red-300 text-xs font-semibold transition-colors"
+              >
+                Remover
+              </button>
+            </div>
+          </div>
+        );
+      }
+
+      return (
+        <div
+          key={`${keyPrefix}-${item.movieId}`}
+          className="flex flex-col rounded-2xl border border-red-500/20 bg-[#14141c] overflow-hidden p-4 justify-between gap-3 aspect-[2/3]"
+        >
+          <div className="space-y-2">
+            <span className="inline-flex items-center gap-1 text-[10px] font-bold text-red-300 bg-red-500/10 border border-red-500/20 px-2 py-0.5 rounded-md">
+              <AlertTriangle className="w-3 h-3" /> Indisponível no TMDB
+            </span>
+            <p className="text-sm font-bold text-zinc-200">Filme #{item.movieId}</p>
+            <p className="text-[11px] text-zinc-400 leading-relaxed">
+              Este registro não foi encontrado na base do TMDB.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => handleRemoveMovie(item.movieId)}
+            className="w-full inline-flex items-center justify-center gap-1.5 py-2 rounded-xl bg-red-500/15 hover:bg-red-500/25 text-red-300 border border-red-500/30 text-xs font-bold transition-colors"
+          >
+            <Trash2 className="w-3.5 h-3.5" /> Remover
+          </button>
+        </div>
+      );
     }
-    return true;
-  });
 
-  const filteredSeries = serieItems.filter((item) => {
-    if (q) {
-      const name = (item.details?.name || '').toLowerCase();
-      if (!name.includes(q)) return false;
+    return (
+      <MediaCard
+        key={`${keyPrefix}-${item.movieId}`}
+        id={item.movieId}
+        title={item.details.title}
+        posterPath={item.details.poster_path || null}
+        voteAverage={item.details.vote_average || 0}
+        releaseDate={item.details.release_date}
+        type="movie"
+        userRating={movieRatings[item.movieId] || null}
+        onWatchlistChange={(_, status) => {
+          if (!status) handleRemoveMovie(item.movieId);
+        }}
+      />
+    );
+  };
+
+  const renderSerieCard = (item: EnrichedWatchlistSerie, keyPrefix: string) => {
+    if (!item.details) {
+      if (item.fallbackMovie) {
+        return (
+          <div
+            key={`${keyPrefix}-${item.serieId}`}
+            className="flex flex-col rounded-2xl border border-amber-500/30 bg-[#14141c] overflow-hidden p-4 justify-between gap-3"
+          >
+            <div className="space-y-2">
+              <span className="inline-flex items-center gap-1 text-[10px] font-bold text-amber-300 bg-amber-500/10 border border-amber-500/20 px-2 py-0.5 rounded-md">
+                <AlertTriangle className="w-3 h-3" /> Salvo como série • É filme
+              </span>
+              <h4 className="text-sm font-bold text-white line-clamp-2">{item.fallbackMovie.title}</h4>
+              <p className="text-[11px] text-zinc-400">
+                ID #{item.serieId} corresponde a um filme no TMDB.
+              </p>
+            </div>
+            <div className="flex flex-col gap-1.5">
+              <button
+                type="button"
+                onClick={() => handleConvertSerieToMovie(item)}
+                className="w-full py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold transition-colors"
+              >
+                Corrigir para Filme
+              </button>
+              <Link
+                to={`/filmes/${item.serieId}`}
+                className="w-full text-center py-1.5 rounded-lg bg-white/[0.06] hover:bg-white/[0.1] text-zinc-200 text-xs font-semibold transition-colors"
+              >
+                Abrir Página
+              </Link>
+              <button
+                type="button"
+                onClick={() => handleRemoveSerie(item.serieId)}
+                className="w-full py-1.5 rounded-lg bg-transparent hover:bg-red-500/15 text-zinc-400 hover:text-red-300 text-xs font-semibold transition-colors"
+              >
+                Remover
+              </button>
+            </div>
+          </div>
+        );
+      }
+
+      return (
+        <div
+          key={`${keyPrefix}-${item.serieId}`}
+          className="flex flex-col rounded-2xl border border-red-500/20 bg-[#14141c] overflow-hidden p-4 justify-between gap-3 aspect-[2/3]"
+        >
+          <div className="space-y-2">
+            <span className="inline-flex items-center gap-1 text-[10px] font-bold text-red-300 bg-red-500/10 border border-red-500/20 px-2 py-0.5 rounded-md">
+              <AlertTriangle className="w-3 h-3" /> Indisponível no TMDB
+            </span>
+            <p className="text-sm font-bold text-zinc-200">Série #{item.serieId}</p>
+            <p className="text-[11px] text-zinc-400 leading-relaxed">
+              Esta série não foi encontrada no TMDB (removida ou mesclada).
+            </p>
+          </div>
+          <div className="flex flex-col gap-1.5">
+            <Link
+              to={`/series/${item.serieId}`}
+              className="w-full text-center py-1.5 rounded-lg bg-white/[0.05] hover:bg-white/[0.1] text-zinc-300 text-xs font-semibold transition-colors"
+            >
+              Ver detalhes
+            </Link>
+            <button
+              type="button"
+              onClick={() => handleRemoveSerie(item.serieId)}
+              className="w-full inline-flex items-center justify-center gap-1.5 py-2 rounded-xl bg-red-500/15 hover:bg-red-500/25 text-red-300 border border-red-500/30 text-xs font-bold transition-colors"
+            >
+              <Trash2 className="w-3.5 h-3.5" /> Remover
+            </button>
+          </div>
+        </div>
+      );
     }
-    return true;
-  });
 
-  // Lista unificada para controle de exibição progressiva
-  type UnifiedItem =
-    | { type: 'movie'; data: WatchlistMovie & { details?: TmdbMovie } }
-    | { type: 'serie'; data: WatchlistSerie & { details?: TmdbSerie } };
-
-  const unifiedList: UnifiedItem[] = [];
-  if (filterType === 'all' || filterType === 'movie') {
-    filteredMovies.forEach((m) => unifiedList.push({ type: 'movie', data: m }));
-  }
-  if (filterType === 'all' || filterType === 'serie') {
-    filteredSeries.forEach((s) => unifiedList.push({ type: 'serie', data: s }));
-  }
-
-  const totalCount = unifiedList.length;
-  const visibleItems = unifiedList.slice(0, visibleLimit);
+    return (
+      <MediaCard
+        key={`${keyPrefix}-${item.serieId}`}
+        id={item.serieId}
+        title={item.details.name}
+        posterPath={item.details.poster_path || null}
+        voteAverage={item.details.vote_average || 0}
+        releaseDate={item.details.first_air_date}
+        type="serie"
+        userRating={serieRatings[item.serieId] || null}
+        onWatchlistChange={(_, status) => {
+          if (!status) handleRemoveSerie(item.serieId);
+        }}
+      />
+    );
+  };
 
   return (
     <div className="min-h-screen pb-16 pt-6">
@@ -251,97 +621,218 @@ export const WatchlistPage: React.FC = () => {
               </p>
             </div>
 
-            {/* Barra de Busca */}
-            <div className="relative w-full sm:w-80">
-              <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-zinc-400" />
-              <input
-                type="text"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Buscar por título na watchlist..."
-                className="w-full bg-[#14141c] border border-white/[0.08] rounded-xl pl-9 pr-9 py-2 text-sm text-zinc-100 placeholder-zinc-500 focus:outline-none focus:border-emerald-500 transition-colors"
-              />
-              {searchQuery && (
-                <button
-                  onClick={() => setSearchQuery('')}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-zinc-500 hover:text-zinc-300"
-                  title="Limpar busca"
-                >
-                  <X className="w-4 h-4" />
-                </button>
+            {/* Barra de Busca (Título + Ator/Atriz) */}
+            <div className="w-full sm:w-96 space-y-1.5">
+              <div className="relative">
+                <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-zinc-400" />
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Buscar por título ou ator/atriz..."
+                  className="w-full bg-[#14141c] border border-white/[0.08] rounded-xl pl-9 pr-9 py-2 text-sm text-zinc-100 placeholder-zinc-500 focus:outline-none focus:border-emerald-500 transition-colors"
+                />
+                {searchQuery && (
+                  <button
+                    onClick={() => setSearchQuery('')}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-zinc-500 hover:text-zinc-300"
+                    title="Limpar busca"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                )}
+              </div>
+              {searchQuery.trim().length >= 3 && (searchingActors || matchedActorNames.length > 0) && (
+                <div className="flex items-center gap-1.5 text-[11px] text-emerald-400/90 px-1">
+                  <Users className="w-3.5 h-3.5 shrink-0" />
+                  {searchingActors ? (
+                    <span className="text-zinc-400">Buscando no elenco...</span>
+                  ) : (
+                    <span className="truncate">
+                      Elenco: <strong className="text-emerald-300">{matchedActorNames.join(', ')}</strong>
+                    </span>
+                  )}
+                </div>
               )}
             </div>
           </div>
 
-          {/* Filtros de Tipo e Seletor de Layout */}
-          <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-white/[0.06]">
-            <div className="flex flex-wrap items-center gap-3">
-              {/* Media Type Filter */}
-              <div className="flex items-center bg-[#14141c] p-1 rounded-xl border border-white/[0.06] text-xs">
+          {/* Painel Unificado de Filtros e Controles */}
+          <div className="bg-[#14141c]/70 border border-white/[0.06] rounded-2xl p-3 sm:p-4 flex flex-col gap-3">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center gap-2.5">
+                {/* Media Type Filter */}
+                <div className="flex items-center bg-[#0d0d13] p-1 rounded-xl border border-white/[0.06] text-xs">
+                  <button
+                    onClick={() => setFilterType('all')}
+                    className={`px-3 py-1.5 rounded-lg font-semibold transition-colors ${
+                      filterType === 'all' ? 'bg-emerald-500 text-zinc-950 font-bold' : 'text-zinc-400 hover:text-white'
+                    }`}
+                  >
+                    Todos
+                  </button>
+                  <button
+                    onClick={() => setFilterType('movie')}
+                    className={`flex items-center gap-1 px-3 py-1.5 rounded-lg font-semibold transition-colors ${
+                      filterType === 'movie' ? 'bg-purple-600 text-white font-bold' : 'text-zinc-400 hover:text-white'
+                    }`}
+                  >
+                    <Film className="w-3.5 h-3.5" /> Filmes ({filteredMovies.length})
+                  </button>
+                  <button
+                    onClick={() => setFilterType('serie')}
+                    className={`flex items-center gap-1 px-3 py-1.5 rounded-lg font-semibold transition-colors ${
+                      filterType === 'serie' ? 'bg-violet-600 text-white font-bold' : 'text-zinc-400 hover:text-white'
+                    }`}
+                  >
+                    <Tv className="w-3.5 h-3.5" /> Séries ({filteredSeries.length})
+                  </button>
+                </div>
+
+                {/* Release Status Filter */}
+                <div className="flex items-center bg-[#0d0d13] p-1 rounded-xl border border-white/[0.06] text-xs">
+                  <button
+                    onClick={() => setReleaseFilter('all')}
+                    className={`px-2.5 py-1.5 rounded-lg font-semibold transition-colors ${
+                      releaseFilter === 'all' ? 'bg-white/10 text-white' : 'text-zinc-400 hover:text-white'
+                    }`}
+                  >
+                    Qualquer data
+                  </button>
+                  <button
+                    onClick={() => setReleaseFilter('released')}
+                    className={`px-2.5 py-1.5 rounded-lg font-semibold transition-colors ${
+                      releaseFilter === 'released' ? 'bg-white/10 text-white' : 'text-zinc-400 hover:text-white'
+                    }`}
+                  >
+                    Já lançados
+                  </button>
+                  <button
+                    onClick={() => setReleaseFilter('upcoming')}
+                    className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg font-semibold transition-colors ${
+                      releaseFilter === 'upcoming'
+                        ? 'bg-amber-500/20 text-amber-300 border border-amber-500/30'
+                        : 'text-zinc-400 hover:text-white border border-transparent'
+                    }`}
+                  >
+                    <CalendarClock className="w-3.5 h-3.5" />
+                    <span>Não lançados</span>
+                    {upcomingCount > 0 && (
+                      <span className="px-1.5 py-0.2 rounded-full bg-amber-500/20 text-amber-300 text-[10px] font-bold">
+                        {upcomingCount}
+                      </span>
+                    )}
+                  </button>
+                </div>
+              </div>
+
+              {/* Botão da Roleta e Seletor de Visualização */}
+              <div className="flex items-center gap-2">
                 <button
-                  onClick={() => setFilterType('all')}
-                  className={`px-3 py-1.5 rounded-lg font-semibold transition-colors ${
-                    filterType === 'all' ? 'bg-emerald-500 text-zinc-950 font-bold' : 'text-zinc-400 hover:text-white'
-                  }`}
+                  type="button"
+                  onClick={handleRandomPick}
+                  title="Sortear o que assistir da Watchlist"
+                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition-all bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-400 border border-emerald-500/30 shadow-md cursor-pointer"
                 >
-                  Todos
+                  <Dices className="w-4 h-4" />
+                  <span>Roleta</span>
                 </button>
-                <button
-                  onClick={() => setFilterType('movie')}
-                  className={`flex items-center gap-1 px-3 py-1.5 rounded-lg font-semibold transition-colors ${
-                    filterType === 'movie' ? 'bg-purple-600 text-white font-bold' : 'text-zinc-400 hover:text-white'
-                  }`}
-                >
-                  <Film className="w-3.5 h-3.5" /> Filmes ({filteredMovies.length})
-                </button>
-                <button
-                  onClick={() => setFilterType('serie')}
-                  className={`flex items-center gap-1 px-3 py-1.5 rounded-lg font-semibold transition-colors ${
-                    filterType === 'serie' ? 'bg-violet-600 text-white font-bold' : 'text-zinc-400 hover:text-white'
-                  }`}
-                >
-                  <Tv className="w-3.5 h-3.5" /> Séries ({filteredSeries.length})
-                </button>
+
+                <div className="hidden lg:flex items-center gap-1 bg-[#0d0d13] p-1 rounded-xl border border-white/[0.06]">
+                  <button
+                    onClick={() => handleViewModeChange('split')}
+                    title="Lado a Lado (Filmes na Esquerda | Séries na Direita)"
+                    className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
+                      viewMode === 'split'
+                        ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
+                        : 'text-zinc-400 hover:text-white border border-transparent'
+                    }`}
+                  >
+                    <Columns2 className="w-3.5 h-3.5" />
+                    <span>Lado a Lado</span>
+                  </button>
+                  <button
+                    onClick={() => handleViewModeChange('unified')}
+                    title="Grid Único"
+                    className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
+                      viewMode === 'unified'
+                        ? 'bg-white/10 text-white border border-white/10'
+                        : 'text-zinc-400 hover:text-white border border-transparent'
+                    }`}
+                  >
+                    <LayoutGrid className="w-3.5 h-3.5" />
+                    <span>Grid Único</span>
+                  </button>
+                </div>
               </div>
             </div>
 
-            {/* Botão da Roleta e Seletor de Visualização */}
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={handleRandomPick}
-                title="Sortear o que assistir da Watchlist"
-                className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition-all bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-400 border border-emerald-500/30 shadow-md cursor-pointer"
-              >
-                <Dices className="w-4 h-4" />
-                <span>Roleta</span>
-              </button>
+            {/* Linha Secundária: Nota TMDB + Ordenação + Reset */}
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-2.5 border-t border-white/[0.05]">
+              <div className="flex flex-wrap items-center gap-3">
+                <div className="flex items-center gap-2">
+                  <span className="text-[11px] font-semibold text-zinc-400 flex items-center gap-1">
+                    <Star className="w-3.5 h-3.5 text-amber-400" /> Nota TMDB:
+                  </span>
+                  <div className="flex items-center bg-[#0d0d13] p-0.5 rounded-lg border border-white/[0.06] text-xs">
+                    {([
+                      { id: 'all', label: 'Todas' },
+                      { id: '9', label: '9+' },
+                      { id: '8', label: '8+' },
+                      { id: '7', label: '7+' },
+                      { id: '6', label: '6+' },
+                    ] as const).map((opt) => (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => setMinRating(opt.id)}
+                        className={`px-2.5 py-1 rounded-md font-semibold transition-colors ${
+                          minRating === opt.id
+                            ? 'bg-amber-500/20 text-amber-300'
+                            : 'text-zinc-400 hover:text-white'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
 
-              <div className="hidden lg:flex items-center gap-1 bg-[#14141c] p-1 rounded-xl border border-white/[0.06]">
-                <button
-                  onClick={() => handleViewModeChange('split')}
-                title="Lado a Lado (Filmes na Esquerda | Séries na Direita)"
-                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
-                  viewMode === 'split'
-                    ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
-                    : 'text-zinc-400 hover:text-white border border-transparent'
-                }`}
-              >
-                <Columns2 className="w-3.5 h-3.5" />
-                <span>Lado a Lado</span>
-              </button>
-              <button
-                onClick={() => handleViewModeChange('unified')}
-                title="Grid Único"
-                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
-                  viewMode === 'unified'
-                    ? 'bg-white/10 text-white border border-white/10'
-                    : 'text-zinc-400 hover:text-white border border-transparent'
-                }`}
-              >
-                <LayoutGrid className="w-3.5 h-3.5" />
-                <span>Grid Único</span>
-              </button>
+                <div className="flex items-center gap-2">
+                  <span className="text-[11px] font-semibold text-zinc-400 flex items-center gap-1">
+                    <ArrowUpDown className="w-3.5 h-3.5 text-zinc-400" /> Ordenar:
+                  </span>
+                  <select
+                    value={sortBy}
+                    onChange={(e) => setSortBy(e.target.value as SortOption)}
+                    className="bg-[#0d0d13] border border-white/[0.08] rounded-lg px-2.5 py-1 text-xs font-semibold text-zinc-200 focus:outline-none focus:border-emerald-500"
+                  >
+                    <option value="added-desc">Adicionado (mais recente)</option>
+                    <option value="added-asc">Adicionado (mais antigo)</option>
+                    <option value="rating-desc">Maior nota TMDB</option>
+                    <option value="rating-asc">Menor nota TMDB</option>
+                    <option value="release-desc">Lançamento (mais novo)</option>
+                    <option value="release-asc">Lançamento (mais antigo)</option>
+                    <option value="title-asc">Título (A–Z)</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-3 text-xs">
+                <span className="text-zinc-500">
+                  Exibindo <strong className="text-zinc-200">{totalCount}</strong>{' '}
+                  {totalCount === 1 ? 'título' : 'títulos'}
+                </span>
+                {hasActiveFilters && (
+                  <button
+                    type="button"
+                    onClick={resetFilters}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white/[0.05] hover:bg-white/[0.1] text-zinc-300 hover:text-white font-semibold transition-colors"
+                  >
+                    <RotateCcw className="w-3 h-3" /> Limpar filtros
+                  </button>
+                )}
+              </div>
             </div>
           </div>
         </div>
@@ -355,10 +846,19 @@ export const WatchlistPage: React.FC = () => {
             <Bookmark className="w-12 h-12 text-zinc-600 mx-auto mb-3" />
             <h3 className="text-lg font-bold text-zinc-300">Nenhum título encontrado</h3>
             <p className="text-xs text-zinc-500 mt-1">
-              {searchQuery
-                ? `Nenhum resultado corresponde a "${searchQuery}".`
+              {hasActiveFilters
+                ? 'Nenhum item da sua watchlist corresponde aos filtros selecionados.'
                 : 'Explore o catálogo e adicione filmes ou séries para acompanhar!'}
             </p>
+            {hasActiveFilters && (
+              <button
+                type="button"
+                onClick={resetFilters}
+                className="mt-4 px-4 py-2 rounded-xl bg-white/[0.08] hover:bg-white/[0.14] text-xs font-bold text-white transition-colors"
+              >
+                Limpar filtros
+              </button>
+            )}
           </div>
         ) : viewMode === 'split' ? (
           /* MODO LADO A LADO (SPLIT VIEW) */
@@ -373,31 +873,17 @@ export const WatchlistPage: React.FC = () => {
                   <h3 className="font-bold text-white text-base">Filmes na Watchlist</h3>
                 </div>
                 <span className="px-2.5 py-0.5 rounded-full bg-purple-500/10 border border-purple-500/20 text-purple-300 text-xs font-bold">
-                  {filteredMovies.length}
+                  {sortedMovies.length}
                 </span>
               </div>
-              {filteredMovies.length === 0 ? (
+              {sortedMovies.length === 0 ? (
                 <div className="flex-1 flex flex-col items-center justify-center py-12 text-center border border-dashed border-white/[0.06] rounded-xl bg-[#0a0a0f]/30">
                   <Film className="w-8 h-8 text-white/15 mb-2" />
                   <p className="text-white/40 text-sm font-medium">Nenhum filme encontrado</p>
                 </div>
               ) : (
                 <div className="grid grid-cols-2 sm:grid-cols-3 gap-4">
-                  {filteredMovies.slice(0, visibleLimit).map((item) => (
-                    <MediaCard
-                      key={`split-m-${item.movieId}`}
-                      id={item.movieId}
-                      title={item.details?.title || `Filme #${item.movieId}`}
-                      posterPath={item.details?.poster_path || null}
-                      voteAverage={item.details?.vote_average || 0}
-                      releaseDate={item.details?.release_date}
-                      type="movie"
-                      userRating={movieRatings[item.movieId] || null}
-                      onWatchlistChange={(_, status) => {
-                        if (!status) handleRemoveMovie(item.movieId);
-                      }}
-                    />
-                  ))}
+                  {sortedMovies.slice(0, visibleLimit).map((item) => renderMovieCard(item, 'split-m'))}
                 </div>
               )}
             </div>
@@ -412,44 +898,29 @@ export const WatchlistPage: React.FC = () => {
                   <h3 className="font-bold text-white text-base">Séries na Watchlist</h3>
                 </div>
                 <span className="px-2.5 py-0.5 rounded-full bg-violet-500/10 border border-violet-500/20 text-violet-300 text-xs font-bold">
-                  {filteredSeries.length}
+                  {sortedSeries.length}
                 </span>
               </div>
-              {filteredSeries.length === 0 ? (
+              {sortedSeries.length === 0 ? (
                 <div className="flex-1 flex flex-col items-center justify-center py-12 text-center border border-dashed border-white/[0.06] rounded-xl bg-[#0a0a0f]/30">
                   <Tv className="w-8 h-8 text-white/15 mb-2" />
                   <p className="text-white/40 text-sm font-medium">Nenhuma série encontrada</p>
                 </div>
               ) : (
                 <div className="grid grid-cols-2 sm:grid-cols-3 gap-4">
-                  {filteredSeries.slice(0, visibleLimit).map((item) => (
-                    <MediaCard
-                      key={`split-s-${item.serieId}`}
-                      id={item.serieId}
-                      title={item.details?.name || `Série #${item.serieId}`}
-                      posterPath={item.details?.poster_path || null}
-                      voteAverage={item.details?.vote_average || 0}
-                      releaseDate={item.details?.first_air_date}
-                      type="serie"
-                      userRating={serieRatings[item.serieId] || null}
-                      onWatchlistChange={(_, status) => {
-                        if (!status) handleRemoveSerie(item.serieId);
-                      }}
-                    />
-                  ))}
+                  {sortedSeries.slice(0, visibleLimit).map((item) => renderSerieCard(item, 'split-s'))}
                 </div>
               )}
             </div>
 
-            {/* Botão Carregar Mais em Lado a Lado */}
-            {(filteredMovies.length > visibleLimit || filteredSeries.length > visibleLimit) && (
-              <div className="flex justify-center mt-12">
+            {(sortedMovies.length > visibleLimit || sortedSeries.length > visibleLimit) && (
+              <div className="lg:col-span-2 flex justify-center mt-4">
                 <button
                   onClick={() => setVisibleLimit((prev) => prev + 24)}
                   className="flex items-center gap-2 px-6 py-3 rounded-xl bg-[#14141c] border border-white/[0.08] hover:border-emerald-400 text-emerald-400 font-semibold transition-all hover:bg-zinc-800 shadow-lg text-sm"
                 >
                   <ChevronDown className="w-4 h-4" />
-                  Carregar mais títulos ({Math.max(0, filteredMovies.length - visibleLimit) + Math.max(0, filteredSeries.length - visibleLimit)} restantes)
+                  Carregar mais títulos ({Math.max(0, sortedMovies.length - visibleLimit) + Math.max(0, sortedSeries.length - visibleLimit)} restantes)
                 </button>
               </div>
             )}
@@ -458,46 +929,13 @@ export const WatchlistPage: React.FC = () => {
           /* MODO UNIFICADO */
           <>
             <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-4 sm:gap-6">
-              {visibleItems.map((entry) => {
-                if (entry.type === 'movie') {
-                  const item = entry.data as WatchlistMovie & { details?: TmdbMovie };
-                  return (
-                    <MediaCard
-                      key={`m-${item.movieId}`}
-                      id={item.movieId}
-                      title={item.details?.title || `Filme #${item.movieId}`}
-                      posterPath={item.details?.poster_path || null}
-                      voteAverage={item.details?.vote_average || 0}
-                      releaseDate={item.details?.release_date}
-                      type="movie"
-                      userRating={movieRatings[item.movieId] || null}
-                      onWatchlistChange={(_, status) => {
-                        if (!status) handleRemoveMovie(item.movieId);
-                      }}
-                    />
-                  );
-                } else {
-                  const item = entry.data as WatchlistSerie & { details?: TmdbSerie };
-                  return (
-                    <MediaCard
-                      key={`s-${item.serieId}`}
-                      id={item.serieId}
-                      title={item.details?.name || `Série #${item.serieId}`}
-                      posterPath={item.details?.poster_path || null}
-                      voteAverage={item.details?.vote_average || 0}
-                      releaseDate={item.details?.first_air_date}
-                      type="serie"
-                      userRating={serieRatings[item.serieId] || null}
-                      onWatchlistChange={(_, status) => {
-                        if (!status) handleRemoveSerie(item.serieId);
-                      }}
-                    />
-                  );
-                }
-              })}
+              {visibleItems.map((entry) =>
+                entry.type === 'movie'
+                  ? renderMovieCard(entry.data as EnrichedWatchlistMovie, 'm')
+                  : renderSerieCard(entry.data as EnrichedWatchlistSerie, 's')
+              )}
             </div>
 
-            {/* Botão Carregar Mais */}
             {visibleLimit < totalCount && (
               <div className="flex justify-center mt-12">
                 <button
@@ -518,60 +956,62 @@ export const WatchlistPage: React.FC = () => {
         <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/80 backdrop-blur-sm animate-fade-in overflow-y-auto">
           <div className="bg-[#14141c] border border-white/[0.1] p-5 sm:p-8 rounded-2xl sm:rounded-3xl max-w-sm w-full text-center shadow-2xl transition-all duration-300 max-h-[90dvh] overflow-y-auto">
             <h2 className="mb-2 text-xl sm:text-2xl font-black text-white">
-              {isSpinning ? 'Girando a Roleta...' : 'A Roleta Escolheu!'}
+              {isSpinning ? 'Sorteando da Watchlist...' : 'O Escolhido foi:'}
             </h2>
-            <p className="mb-6 text-xs sm:text-sm text-zinc-400">
-              {isSpinning ? 'Buscando nos seus títulos da Watchlist...' : 'Você vai assistir:'}
+            <p className="text-zinc-400 text-xs mb-6">
+              {isSpinning ? 'Procurando a melhor opção para hoje...' : 'Que tal dar o play agora?'}
             </p>
 
-            <div className="relative mx-auto mb-5 w-40 h-60 sm:w-44 sm:h-64 rounded-2xl overflow-hidden border-4 shadow-xl transition-all duration-200 bg-zinc-950 flex items-center justify-center">
+            <div className="relative aspect-[2/3] w-44 mx-auto mb-6 rounded-2xl overflow-hidden shadow-2xl border border-white/10">
               {randomItem.poster ? (
                 <img
                   src={`https://image.tmdb.org/t/p/w500${randomItem.poster}`}
                   alt={randomItem.title}
-                  className={`w-full h-full object-cover transition-all duration-200 ${
-                    isSpinning ? 'scale-90 opacity-60 blur-[3px]' : 'scale-100 opacity-100 blur-0'
-                  }`}
+                  className={`w-full h-full object-cover transition-all duration-300 ${isSpinning ? 'blur-[2px] scale-105' : ''}`}
                 />
               ) : (
-                <div className="text-zinc-600 font-bold text-xs p-4">Sem pôster</div>
+                <div className="w-full h-full bg-zinc-900 flex items-center justify-center">
+                  {randomItem.type === 'movie' ? (
+                    <Film className="w-12 h-12 text-zinc-700" />
+                  ) : (
+                    <Tv className="w-12 h-12 text-zinc-700" />
+                  )}
+                </div>
               )}
-            </div>
-
-            <div className="mb-6">
-              <span className="inline-block text-[10px] font-bold px-2 py-0.5 rounded-full mb-1.5 uppercase tracking-wider bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
+              <div className="absolute top-2 right-2 px-2 py-0.5 rounded-lg text-[10px] font-bold bg-black/80 text-white border border-white/10">
                 {randomItem.type === 'movie' ? 'Filme' : 'Série'}
-              </span>
-              <h3 className="text-base sm:text-lg font-bold text-white line-clamp-2">
-                {randomItem.title}
-              </h3>
+              </div>
             </div>
 
-            <div className="flex gap-3">
-              <button
-                type="button"
-                onClick={() => {
-                  setIsRandomDialogOpen(false);
-                  setRandomItem(null);
-                }}
-                disabled={isSpinning}
-                className="flex-1 py-2.5 rounded-xl border border-white/10 text-zinc-400 hover:text-white hover:bg-white/5 text-xs font-semibold transition-all disabled:opacity-50 cursor-pointer"
-              >
-                Fechar
-              </button>
+            <h3 className="text-lg font-extrabold text-white mb-6 line-clamp-2">{randomItem.title}</h3>
+
+            <div className="flex flex-col sm:flex-row gap-2 justify-center">
               <Link
                 to={randomItem.type === 'movie' ? `/filmes/${randomItem.id}` : `/series/${randomItem.id}`}
-                className={`flex-1 flex items-center justify-center gap-1.5 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 text-xs font-bold transition-all shadow-lg shadow-emerald-500/20 ${
-                  isSpinning ? 'pointer-events-none opacity-50' : ''
-                }`}
+                onClick={() => setIsRandomDialogOpen(false)}
+                className="flex-1 py-2.5 px-4 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-bold text-sm transition-colors"
               >
                 Ver Detalhes
               </Link>
+              <button
+                type="button"
+                onClick={handleRandomPick}
+                disabled={isSpinning}
+                className="py-2.5 px-4 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] text-zinc-200 font-semibold text-sm transition-colors disabled:opacity-50"
+              >
+                Sortear Outro
+              </button>
+              <button
+                type="button"
+                onClick={() => setIsRandomDialogOpen(false)}
+                className="py-2.5 px-4 rounded-xl bg-transparent hover:bg-white/[0.05] text-zinc-400 font-semibold text-sm transition-colors"
+              >
+                Fechar
+              </button>
             </div>
           </div>
         </div>
       )}
-      </div>
     </div>
   );
 };

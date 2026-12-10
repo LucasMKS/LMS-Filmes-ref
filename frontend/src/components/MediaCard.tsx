@@ -4,6 +4,7 @@ import { Star, Heart, Bookmark, Eye, Film, Tv, Users, MessageSquare } from 'luci
 import { useAuthStore } from '../store/useAuthStore';
 import { useFavoritesStore } from '../store/useFavoritesStore';
 import { useWatchlistStore } from '../store/useWatchlistStore';
+import { isMediaReleased } from '../utils/mediaFilters';
 import { toast } from 'sonner';
 
 interface MediaCardProps {
@@ -68,7 +69,11 @@ export const MediaCard: React.FC<MediaCardProps> = ({
     ? `https://image.tmdb.org/t/p/w342${posterPath} 1x, https://image.tmdb.org/t/p/w500${posterPath} 2x`
     : undefined;
 
-  const year = releaseDate ? new Date(releaseDate).getFullYear() : null;
+  const year =
+    releaseDate && /^\d{4}/.test(releaseDate.trim())
+      ? parseInt(releaseDate.trim().slice(0, 4), 10)
+      : null;
+  const isUpcoming = Boolean(releaseDate && releaseDate.trim() && !isMediaReleased(releaseDate));
   const detailUrl = type === 'movie' ? `/filmes/${id}` : `/series/${id}`;
   const hasUserRating = userRating && userRating.rating && Number(userRating.rating) > 0;
 
@@ -260,9 +265,16 @@ export const MediaCard: React.FC<MediaCardProps> = ({
           >
             {title}
           </Link>
-          <p className="text-xs font-medium text-white/35">
-            {year ? year : 'Ano não disponível'}
-          </p>
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-xs font-medium text-white/35 truncate">
+              {year ? year : 'Em breve'}
+            </p>
+            {isUpcoming && (
+              <span className="shrink-0 px-1.5 py-0.5 rounded-md bg-amber-500/15 border border-amber-500/30 text-[10px] font-bold text-amber-300">
+                Em breve
+              </span>
+            )}
+          </div>
         </div>
       </div>
     </div>

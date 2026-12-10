@@ -1,12 +1,12 @@
 import React, { useState, useEffect } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useSearchParams, Link } from 'react-router-dom';
 import { serieApi } from '../services/api';
 import { TmdbSerie } from '../types';
 import { MediaCard } from '../components/MediaCard';
 import { MediaGridSkeleton } from '../components/MediaGridSkeleton';
 import { Pagination } from '../components/Pagination';
 import { useUserRatingsStore } from '../store/useUserRatingsStore';
-import { Tv, Flame, Radio, Award, Calendar, Search } from 'lucide-react';
+import { Tv, Flame, Radio, Award, Calendar, Search, Star, EyeOff, Users } from 'lucide-react';
 
 export const SeriesPage: React.FC = () => {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -19,6 +19,8 @@ export const SeriesPage: React.FC = () => {
   const [currentPage, setCurrentPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
   const [searchInput, setSearchInput] = useState(queryParam);
+  const [minRating, setMinRating] = useState<'all' | '7' | '8'>('all');
+  const [hideRated, setHideRated] = useState(false);
 
   useEffect(() => {
     setSearchInput(queryParam);
@@ -87,6 +89,12 @@ export const SeriesPage: React.FC = () => {
     { id: 'top_rated', label: 'Mais Votadas', icon: Award },
   ] as const;
 
+  const visibleSeries = series.filter((s) => {
+    if (minRating !== 'all' && (s.vote_average ?? 0) < Number(minRating)) return false;
+    if (hideRated && serieRatings[s.id]) return false;
+    return true;
+  });
+
   return (
     <div className="min-h-screen pb-16 pt-6">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
@@ -113,7 +121,13 @@ export const SeriesPage: React.FC = () => {
               {tabs.map((tab) => {
                 const active = category === tab.id;
                 const Icon = tab.icon;
-                return (
+                const visibleSeries = series.filter((s) => {
+    if (minRating !== 'all' && (s.vote_average ?? 0) < Number(minRating)) return false;
+    if (hideRated && serieRatings[s.id]) return false;
+    return true;
+  });
+
+  return (
                   <button
                     key={tab.id}
                     onClick={() => handleCategoryChange(tab.id)}
@@ -148,18 +162,63 @@ export const SeriesPage: React.FC = () => {
           </form>
         </div>
 
+        {/* Barra sutil de filtros QOL */}
+        <div className="flex flex-wrap items-center justify-between gap-3 mb-6 px-3.5 py-2.5 rounded-xl bg-zinc-900/50 border border-white/[0.06] text-xs">
+          <div className="flex flex-wrap items-center gap-3">
+            <div className="flex items-center gap-1.5">
+              <Star className="w-3.5 h-3.5 text-amber-400" />
+              <span className="text-zinc-400 font-semibold">Nota TMDB:</span>
+              {(['all', '7', '8'] as const).map((r) => (
+                <button
+                  key={r}
+                  type="button"
+                  onClick={() => setMinRating(r)}
+                  className={`px-2 py-1 rounded-lg font-semibold transition-colors cursor-pointer ${
+                    minRating === r ? 'bg-indigo-600 text-white' : 'text-zinc-400 hover:text-white bg-white/[0.03]'
+                  }`}
+                >
+                  {r === 'all' ? 'Todas' : `${r}+`}
+                </button>
+              ))}
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setHideRated((v) => !v)}
+              className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg font-semibold transition-colors cursor-pointer border ${
+                hideRated
+                  ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
+                  : 'bg-white/[0.03] text-zinc-400 border-white/[0.06] hover:text-white'
+              }`}
+            >
+              <EyeOff className="w-3.5 h-3.5" />
+              <span>Ocultar já avaliadas</span>
+            </button>
+          </div>
+
+          {queryParam && (
+            <Link
+              to={`/atores?q=${encodeURIComponent(queryParam)}`}
+              className="inline-flex items-center gap-1.5 text-indigo-400 hover:text-indigo-300 font-semibold transition-colors"
+            >
+              <Users className="w-3.5 h-3.5" />
+              <span>Buscar atores/atrizes com &quot;{queryParam}&quot; →</span>
+            </Link>
+          )}
+        </div>
+
         {/* Media Grid */}
         {loading ? (
           <MediaGridSkeleton count={18} />
-        ) : series.length === 0 ? (
+        ) : visibleSeries.length === 0 ? (
           <div className="text-center py-20 bg-zinc-900/30 rounded-2xl border border-zinc-800/80">
             <Tv className="w-12 h-12 text-zinc-600 mx-auto mb-3" />
             <h3 className="text-lg font-bold text-zinc-300">Nenhuma série encontrada</h3>
-            <p className="text-sm text-zinc-500 mt-1">Tente pesquisar com outros termos ou alterne de aba.</p>
+            <p className="text-sm text-zinc-500 mt-1">Tente ajustar os filtros ou alterne de aba.</p>
           </div>
         ) : (
           <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-4 sm:gap-6">
-            {series.map((serie) => (
+            {visibleSeries.map((serie) => (
               <MediaCard
                 key={serie.id}
                 id={serie.id}

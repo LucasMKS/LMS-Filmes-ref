@@ -2,11 +2,12 @@ import React, { useState, useEffect } from 'react';
 import { useParams, Link, useNavigate } from 'react-router-dom';
 import { 
   serieApi, 
+  movieApi,
   favoriteApi, 
   watchlistApi, 
   ratingApi 
 } from '../services/api';
-import { TmdbSerieDetail, TmdbSerie, RatedSeason } from '../types';
+import { TmdbSerieDetail, TmdbSerie, TmdbMovie, RatedSeason } from '../types';
 import { MediaCard } from '../components/MediaCard';
 import { RatingModal } from '../components/RatingModal';
 import { AddToListModal } from '../components/AddToListModal';
@@ -45,6 +46,7 @@ export const SerieDetailsPage: React.FC = () => {
   const setSerieWatchlist = useWatchlistStore((state) => state.setSerieWatchlist);
 
   const [serie, setSerie] = useState<TmdbSerieDetail | null>(null);
+  const [fallbackMovie, setFallbackMovie] = useState<TmdbMovie | null>(null);
   const [recommendations, setRecommendations] = useState<TmdbSerie[]>([]);
   const [loading, setLoading] = useState(true);
 
@@ -82,6 +84,7 @@ export const SerieDetailsPage: React.FC = () => {
 
   const loadSerieDetails = async () => {
     setLoading(true);
+    setFallbackMovie(null);
     try {
       const [detailRes, recRes] = await Promise.all([
         serieApi.getDetails(serieId),
@@ -89,9 +92,16 @@ export const SerieDetailsPage: React.FC = () => {
       ]);
       setSerie(detailRes.data);
       setRecommendations(recRes.data.results || []);
-    } catch (err) {
-      console.error('Erro ao carregar série:', err);
-      toast.error('Erro ao carregar detalhes da série');
+    } catch {
+      // Fallback: verifica se esse ID existe como filme no TMDB (ex: salvo como série por engano)
+      try {
+        const movieRes = await movieApi.getDetails(serieId);
+        if (movieRes.data) {
+          setFallbackMovie(movieRes.data);
+        }
+      } catch {
+        // ID realmente indisponível no TMDB
+      }
     } finally {
       setLoading(false);
     }
@@ -176,11 +186,80 @@ export const SerieDetailsPage: React.FC = () => {
 
   if (!serie) {
     return (
-      <div className="min-h-screen max-w-7xl mx-auto px-4 py-20 text-center">
-        <h2 className="text-2xl font-bold text-white">Série não encontrada</h2>
-        <Link to="/series" className="text-indigo-400 hover:underline mt-4 inline-block">
-          Voltar para o catálogo de séries
-        </Link>
+      <div className="min-h-[70vh] flex items-center justify-center px-4">
+        <div className="max-w-md w-full bg-[#14141c] border border-white/[0.08] rounded-2xl p-6 text-center space-y-4">
+          <Tv className="w-10 h-10 text-zinc-500 mx-auto" />
+          <h2 className="text-xl font-bold text-white">Série não encontrada (#{serieId})</h2>
+
+          {fallbackMovie ? (
+            <div className="space-y-3 pt-1">
+              <p className="text-xs text-zinc-300 leading-relaxed">
+                Esse ID não existe como série no TMDB, mas corresponde ao filme{' '}
+                <span className="font-bold text-white">{fallbackMovie.title}</span>.
+              </p>
+              <div className="flex flex-col sm:flex-row gap-2 justify-center">
+                <Link
+                  to={`/filmes/${serieId}`}
+                  className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold transition-colors"
+                >
+                  Abrir como Filme
+                </Link>
+                {isInWatchlist && (
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      try {
+                        await watchlistApi.removeSerie(serieId);
+                        await watchlistApi.setMovieStatus(serieId, 'PLANNING');
+                        useWatchlistStore.getState().removeSerieWatchlist(serieId);
+                        useWatchlistStore.getState().setMovieWatchlist(serieId, true);
+                        toast.success(`"${fallbackMovie.title}" movido para Filmes na Watchlist!`);
+                        navigate(`/filmes/${serieId}`);
+                      } catch {
+                        toast.error('Erro ao converter na watchlist');
+                      }
+                    }}
+                    className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold transition-colors"
+                  >
+                    Corrigir na Watchlist
+                  </button>
+                )}
+              </div>
+            </div>
+          ) : (
+            <div className="space-y-3 pt-1">
+              <p className="text-xs text-zinc-400 leading-relaxed">
+                Esta série não foi encontrada no TMDB (pode ter sido removida ou mesclada).
+              </p>
+              <div className="flex flex-wrap gap-2 justify-center">
+                {isInWatchlist && (
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      try {
+                        await watchlistApi.removeSerie(serieId);
+                        useWatchlistStore.getState().removeSerieWatchlist(serieId);
+                        toast.success('Série removida da watchlist');
+                        navigate('/watchlist');
+                      } catch {
+                        toast.error('Erro ao remover da watchlist');
+                      }
+                    }}
+                    className="px-4 py-2 rounded-xl bg-red-500/15 hover:bg-red-500/25 text-red-300 border border-red-500/30 text-xs font-bold transition-colors"
+                  >
+                    Remover da Watchlist
+                  </button>
+                )}
+                <Link
+                  to="/watchlist"
+                  className="px-4 py-2 rounded-xl bg-white/[0.06] hover:bg-white/[0.1] text-zinc-200 text-xs font-bold transition-colors"
+                >
+                  Voltar para Watchlist
+                </Link>
+              </div>
+            </div>
+          )}
+        </div>
       </div>
     );
   }

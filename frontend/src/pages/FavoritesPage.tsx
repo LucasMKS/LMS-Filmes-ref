@@ -1,18 +1,46 @@
-import React, { useState, useEffect } from 'react';
-import { Link } from 'react-router-dom';
+import React, { useState, useEffect, useMemo } from 'react';
 import { favoriteApi, movieApi, serieApi } from '../services/api';
 import { TmdbMovie, TmdbSerie } from '../types';
 import { MediaCard } from '../components/MediaCard';
 import { useUserRatingsStore } from '../store/useUserRatingsStore';
-import { Heart, Film, Tv, Trash2, Search, X, ChevronDown, Columns2, LayoutGrid } from 'lucide-react';
+import { useActorMediaSearch } from '../hooks/useActorMediaSearch';
+import { getReleaseTimestamp, isMediaReleased } from '../utils/mediaFilters';
+import {
+  Heart,
+  Film,
+  Tv,
+  Search,
+  X,
+  ChevronDown,
+  Columns2,
+  LayoutGrid,
+  Star,
+  CalendarClock,
+  ArrowUpDown,
+  RotateCcw,
+  Users,
+} from 'lucide-react';
 import { toast } from 'sonner';
+
+type ReleaseFilter = 'all' | 'released' | 'upcoming';
+type MinRatingFilter = 'all' | '9' | '8' | '7' | '6';
+type SortOption = 'added-desc' | 'added-asc' | 'rating-desc' | 'rating-asc' | 'release-desc' | 'release-asc' | 'title-asc';
+
+type FavoritedMovie = TmdbMovie & { _favoritedAt?: string; _favRowId?: number };
+type FavoritedSerie = TmdbSerie & { _favoritedAt?: string; _favRowId?: number };
 
 export const FavoritesPage: React.FC = () => {
   const { movieRatings, serieRatings } = useUserRatingsStore();
   const [activeTab, setActiveTab] = useState<'movies' | 'series'>('movies');
   const [searchQuery, setSearchQuery] = useState('');
+  const [releaseFilter, setReleaseFilter] = useState<ReleaseFilter>('all');
+  const [minRating, setMinRating] = useState<MinRatingFilter>('all');
+  const [sortBy, setSortBy] = useState<SortOption>('added-desc');
   const [visibleLimit, setVisibleLimit] = useState(24);
-  const [favoriteMovies, setFavoriteMovies] = useState<TmdbMovie[]>(() => {
+
+  const { matchedMediaKeys, matchedActorNames, searchingActors } = useActorMediaSearch(searchQuery);
+
+  const [favoriteMovies, setFavoriteMovies] = useState<FavoritedMovie[]>(() => {
     try {
       const c = sessionStorage.getItem('lms_fav_cached_movies');
       return c ? JSON.parse(c) : [];
@@ -20,7 +48,7 @@ export const FavoritesPage: React.FC = () => {
       return [];
     }
   });
-  const [favoriteSeries, setFavoriteSeries] = useState<TmdbSerie[]>(() => {
+  const [favoriteSeries, setFavoriteSeries] = useState<FavoritedSerie[]>(() => {
     try {
       const c = sessionStorage.getItem('lms_fav_cached_series');
       return c ? JSON.parse(c) : [];
@@ -55,7 +83,7 @@ export const FavoritesPage: React.FC = () => {
 
   useEffect(() => {
     setVisibleLimit(24);
-  }, [searchQuery, activeTab, viewMode]);
+  }, [searchQuery, activeTab, viewMode, releaseFilter, minRating, sortBy]);
 
   const loadFavorites = async () => {
     try {
@@ -86,7 +114,9 @@ export const FavoritesPage: React.FC = () => {
         .map((f: any) => {
           const mid = f.movieId || f.id;
           const b = moviesBatch[String(mid)];
-          if (b) return b;
+          if (b) {
+            return { ...b, _favoritedAt: f.createdAt, _favRowId: f.id } as FavoritedMovie;
+          }
           if (f.title || mid) {
             return {
               id: Number(mid),
@@ -95,17 +125,21 @@ export const FavoritesPage: React.FC = () => {
               vote_average: 0,
               overview: '',
               release_date: '',
-            } as TmdbMovie;
+              _favoritedAt: f.createdAt,
+              _favRowId: f.id,
+            } as FavoritedMovie;
           }
           return null;
         })
-        .filter(Boolean) as TmdbMovie[];
+        .filter(Boolean) as FavoritedMovie[];
 
       const loadedSeries = rawSeries
         .map((s: any) => {
           const sid = s.serieId || s.id;
           const b = seriesBatch[String(sid)];
-          if (b) return b;
+          if (b) {
+            return { ...b, _favoritedAt: s.createdAt, _favRowId: s.id } as FavoritedSerie;
+          }
           if (s.title || sid) {
             return {
               id: Number(sid),
@@ -114,11 +148,13 @@ export const FavoritesPage: React.FC = () => {
               vote_average: 0,
               overview: '',
               first_air_date: '',
-            } as TmdbSerie;
+              _favoritedAt: s.createdAt,
+              _favRowId: s.id,
+            } as FavoritedSerie;
           }
           return null;
         })
-        .filter(Boolean) as TmdbSerie[];
+        .filter(Boolean) as FavoritedSerie[];
 
       setFavoriteMovies(loadedMovies);
       setFavoriteSeries(loadedSeries);
@@ -134,24 +170,91 @@ export const FavoritesPage: React.FC = () => {
     }
   };
 
-  const q = searchQuery.toLowerCase().trim();
+  const hasActiveFilters =
+    releaseFilter !== 'all' ||
+    minRating !== 'all' ||
+    sortBy !== 'added-desc' ||
+    searchQuery.trim().length > 0;
 
-  const filteredMovies = favoriteMovies.filter((movie) => {
-    if (!q) return true;
-    return (movie.title || '').toLowerCase().includes(q);
-  });
-
-  const filteredSeries = favoriteSeries.filter((serie) => {
-    if (!q) return true;
-    return (serie.name || '').toLowerCase().includes(q);
-  });
-
-  const getCurrentList = () => {
-    if (activeTab === 'movies') return filteredMovies;
-    return filteredSeries;
+  const resetFilters = () => {
+    setReleaseFilter('all');
+    setMinRating('all');
+    setSortBy('added-desc');
+    setSearchQuery('');
   };
 
-  const currentList = getCurrentList();
+  const q = searchQuery.toLowerCase().trim();
+  const minRatingNum = minRating === 'all' ? 0 : Number(minRating);
+
+  const filteredMovies = useMemo(() => {
+    const base = favoriteMovies.filter((movie) => {
+      if (q) {
+        const titleMatches = (movie.title || '').toLowerCase().includes(q);
+        const actorMatches = matchedMediaKeys.has(`movie-${movie.id}`);
+        if (!titleMatches && !actorMatches) return false;
+      }
+      if (releaseFilter === 'released' && !isMediaReleased(movie.release_date)) return false;
+      if (releaseFilter === 'upcoming' && isMediaReleased(movie.release_date)) return false;
+      if (minRatingNum > 0 && (movie.vote_average ?? 0) < minRatingNum) return false;
+      return true;
+    });
+
+    return [...base].sort((a, b) => {
+      const aAdded = getReleaseTimestamp(a._favoritedAt) || a._favRowId || 0;
+      const bAdded = getReleaseTimestamp(b._favoritedAt) || b._favRowId || 0;
+      if (sortBy === 'added-desc') return bAdded - aAdded;
+      if (sortBy === 'added-asc') return aAdded - bAdded;
+      if (sortBy === 'rating-desc') return (b.vote_average ?? 0) - (a.vote_average ?? 0);
+      if (sortBy === 'rating-asc') return (a.vote_average ?? 0) - (b.vote_average ?? 0);
+      if (sortBy === 'release-desc') return getReleaseTimestamp(b.release_date) - getReleaseTimestamp(a.release_date);
+      if (sortBy === 'release-asc') {
+        const ad = getReleaseTimestamp(a.release_date);
+        const bd = getReleaseTimestamp(b.release_date);
+        if (!ad && !bd) return 0;
+        if (!ad) return 1;
+        if (!bd) return -1;
+        return ad - bd;
+      }
+      if (sortBy === 'title-asc') return (a.title || '').localeCompare(b.title || '', 'pt-BR');
+      return 0;
+    });
+  }, [favoriteMovies, q, matchedMediaKeys, releaseFilter, minRatingNum, sortBy]);
+
+  const filteredSeries = useMemo(() => {
+    const base = favoriteSeries.filter((serie) => {
+      if (q) {
+        const nameMatches = (serie.name || '').toLowerCase().includes(q);
+        const actorMatches = matchedMediaKeys.has(`tv-${serie.id}`);
+        if (!nameMatches && !actorMatches) return false;
+      }
+      if (releaseFilter === 'released' && !isMediaReleased(serie.first_air_date)) return false;
+      if (releaseFilter === 'upcoming' && isMediaReleased(serie.first_air_date)) return false;
+      if (minRatingNum > 0 && (serie.vote_average ?? 0) < minRatingNum) return false;
+      return true;
+    });
+
+    return [...base].sort((a, b) => {
+      const aAdded = getReleaseTimestamp(a._favoritedAt) || a._favRowId || 0;
+      const bAdded = getReleaseTimestamp(b._favoritedAt) || b._favRowId || 0;
+      if (sortBy === 'added-desc') return bAdded - aAdded;
+      if (sortBy === 'added-asc') return aAdded - bAdded;
+      if (sortBy === 'rating-desc') return (b.vote_average ?? 0) - (a.vote_average ?? 0);
+      if (sortBy === 'rating-asc') return (a.vote_average ?? 0) - (b.vote_average ?? 0);
+      if (sortBy === 'release-desc') return getReleaseTimestamp(b.first_air_date) - getReleaseTimestamp(a.first_air_date);
+      if (sortBy === 'release-asc') {
+        const ad = getReleaseTimestamp(a.first_air_date);
+        const bd = getReleaseTimestamp(b.first_air_date);
+        if (!ad && !bd) return 0;
+        if (!ad) return 1;
+        if (!bd) return -1;
+        return ad - bd;
+      }
+      if (sortBy === 'title-asc') return (a.name || '').localeCompare(b.name || '', 'pt-BR');
+      return 0;
+    });
+  }, [favoriteSeries, q, matchedMediaKeys, releaseFilter, minRatingNum, sortBy]);
+
+  const currentList = activeTab === 'movies' ? filteredMovies : filteredSeries;
   const totalCount = currentList.length;
   const visibleList = currentList.slice(0, visibleLimit);
 
@@ -163,58 +266,108 @@ export const FavoritesPage: React.FC = () => {
             <div>
               <h1 className="text-2xl font-black text-white flex items-center gap-2">
                 <Heart className="w-6 h-6 text-pink-500 fill-pink-500" />
-                Meus Favoritos
+                Meus Favoritos ({favoriteMovies.length + favoriteSeries.length})
               </h1>
               <p className="text-xs text-zinc-400 mt-1">
                 Todos os seus filmes e séries favoritos em um só lugar
               </p>
             </div>
 
-            {/* Barra de Busca */}
-            <div className="relative w-full sm:w-80">
-              <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-zinc-400" />
-              <input
-                type="text"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Buscar em favoritos..."
-                className="w-full bg-[#14141c] border border-white/[0.08] rounded-xl pl-9 pr-9 py-2 text-sm text-zinc-100 placeholder-zinc-500 focus:outline-none focus:border-pink-500 transition-colors"
-              />
-              {searchQuery && (
-                <button
-                  onClick={() => setSearchQuery('')}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-zinc-500 hover:text-zinc-300"
-                  title="Limpar busca"
-                >
-                  <X className="w-4 h-4" />
-                </button>
+            {/* Barra de Busca (Título + Ator/Atriz) */}
+            <div className="w-full sm:w-96 space-y-1.5">
+              <div className="relative">
+                <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-zinc-400" />
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Buscar por título ou ator/atriz..."
+                  className="w-full bg-[#14141c] border border-white/[0.08] rounded-xl pl-9 pr-9 py-2 text-sm text-zinc-100 placeholder-zinc-500 focus:outline-none focus:border-pink-500 transition-colors"
+                />
+                {searchQuery && (
+                  <button
+                    onClick={() => setSearchQuery('')}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-zinc-500 hover:text-zinc-300"
+                    title="Limpar busca"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                )}
+              </div>
+              {searchQuery.trim().length >= 3 && (searchingActors || matchedActorNames.length > 0) && (
+                <div className="flex items-center gap-1.5 text-[11px] text-pink-400/90 px-1">
+                  <Users className="w-3.5 h-3.5 shrink-0" />
+                  {searchingActors ? (
+                    <span className="text-zinc-400">Buscando no elenco...</span>
+                  ) : (
+                    <span className="truncate">
+                      Elenco: <strong className="text-pink-300">{matchedActorNames.join(', ')}</strong>
+                    </span>
+                  )}
+                </div>
               )}
             </div>
           </div>
 
-          {/* Abas e Seletor de Layout */}
-          <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-white/[0.06]">
-            <div className="flex items-center bg-[#14141c] p-1 rounded-xl border border-white/[0.06] text-xs">
-              <button
-                onClick={() => setActiveTab('movies')}
-                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-semibold transition-colors cursor-pointer ${
-                  activeTab === 'movies' ? 'bg-indigo-600 text-white font-bold' : 'text-zinc-400 hover:text-white'
-                }`}
-              >
-                <Film className="w-3.5 h-3.5" /> Filmes ({filteredMovies.length})
-              </button>
-              <button
-                onClick={() => setActiveTab('series')}
-                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-semibold transition-colors cursor-pointer ${
-                  activeTab === 'series' ? 'bg-violet-600 text-white font-bold' : 'text-zinc-400 hover:text-white'
-                }`}
-              >
-                <Tv className="w-3.5 h-3.5" /> Séries ({filteredSeries.length})
-              </button>
-            </div>
+          {/* Painel Unificado de Filtros */}
+          <div className="bg-[#14141c]/70 border border-white/[0.06] rounded-2xl p-3 sm:p-4 flex flex-col gap-3">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center gap-2.5">
+                {viewMode === 'unified' && (
+                  <div className="flex items-center bg-[#0d0d13] p-1 rounded-xl border border-white/[0.06] text-xs">
+                    <button
+                      onClick={() => setActiveTab('movies')}
+                      className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-semibold transition-colors cursor-pointer ${
+                        activeTab === 'movies' ? 'bg-indigo-600 text-white font-bold' : 'text-zinc-400 hover:text-white'
+                      }`}
+                    >
+                      <Film className="w-3.5 h-3.5" /> Filmes ({filteredMovies.length})
+                    </button>
+                    <button
+                      onClick={() => setActiveTab('series')}
+                      className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-semibold transition-colors cursor-pointer ${
+                        activeTab === 'series' ? 'bg-violet-600 text-white font-bold' : 'text-zinc-400 hover:text-white'
+                      }`}
+                    >
+                      <Tv className="w-3.5 h-3.5" /> Séries ({filteredSeries.length})
+                    </button>
+                  </div>
+                )}
 
-            {/* Layout Toggle (Desktop) */}
-              <div className="hidden lg:flex items-center gap-1 bg-[#14141c] p-1 rounded-xl border border-white/[0.06]">
+                {/* Lançamento */}
+                <div className="flex items-center bg-[#0d0d13] p-1 rounded-xl border border-white/[0.06] text-xs">
+                  <button
+                    onClick={() => setReleaseFilter('all')}
+                    className={`px-2.5 py-1.5 rounded-lg font-semibold transition-colors ${
+                      releaseFilter === 'all' ? 'bg-white/10 text-white' : 'text-zinc-400 hover:text-white'
+                    }`}
+                  >
+                    Qualquer data
+                  </button>
+                  <button
+                    onClick={() => setReleaseFilter('released')}
+                    className={`px-2.5 py-1.5 rounded-lg font-semibold transition-colors ${
+                      releaseFilter === 'released' ? 'bg-white/10 text-white' : 'text-zinc-400 hover:text-white'
+                    }`}
+                  >
+                    Já lançados
+                  </button>
+                  <button
+                    onClick={() => setReleaseFilter('upcoming')}
+                    className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg font-semibold transition-colors ${
+                      releaseFilter === 'upcoming'
+                        ? 'bg-amber-500/20 text-amber-300'
+                        : 'text-zinc-400 hover:text-white'
+                    }`}
+                  >
+                    <CalendarClock className="w-3.5 h-3.5" />
+                    <span>Não lançados</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* Layout Toggle (Desktop) */}
+              <div className="hidden lg:flex items-center gap-1 bg-[#0d0d13] p-1 rounded-xl border border-white/[0.06]">
                 <button
                   onClick={() => handleViewModeChange('split')}
                   title="Visão Lado a Lado (Filmes na Esquerda | Séries na Direita)"
@@ -240,6 +393,68 @@ export const FavoritesPage: React.FC = () => {
                   <span>Grid Padrão</span>
                 </button>
               </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-2.5 border-t border-white/[0.05]">
+              <div className="flex flex-wrap items-center gap-3">
+                <div className="flex items-center gap-2">
+                  <span className="text-[11px] font-semibold text-zinc-400 flex items-center gap-1">
+                    <Star className="w-3.5 h-3.5 text-amber-400" /> Nota TMDB:
+                  </span>
+                  <div className="flex items-center bg-[#0d0d13] p-0.5 rounded-lg border border-white/[0.06] text-xs">
+                    {([
+                      { id: 'all', label: 'Todas' },
+                      { id: '9', label: '9+' },
+                      { id: '8', label: '8+' },
+                      { id: '7', label: '7+' },
+                      { id: '6', label: '6+' },
+                    ] as const).map((opt) => (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => setMinRating(opt.id)}
+                        className={`px-2.5 py-1 rounded-md font-semibold transition-colors ${
+                          minRating === opt.id
+                            ? 'bg-pink-500/20 text-pink-300'
+                            : 'text-zinc-400 hover:text-white'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <span className="text-[11px] font-semibold text-zinc-400 flex items-center gap-1">
+                    <ArrowUpDown className="w-3.5 h-3.5 text-zinc-400" /> Ordenar:
+                  </span>
+                  <select
+                    value={sortBy}
+                    onChange={(e) => setSortBy(e.target.value as SortOption)}
+                    className="bg-[#0d0d13] border border-white/[0.08] rounded-lg px-2.5 py-1 text-xs font-semibold text-zinc-200 focus:outline-none focus:border-pink-500"
+                  >
+                    <option value="added-desc">Adicionado (mais recente)</option>
+                    <option value="added-asc">Adicionado (mais antigo)</option>
+                    <option value="rating-desc">Maior nota TMDB</option>
+                    <option value="rating-asc">Menor nota TMDB</option>
+                    <option value="release-desc">Lançamento (mais novo)</option>
+                    <option value="release-asc">Lançamento (mais antigo)</option>
+                    <option value="title-asc">Título (A–Z)</option>
+                  </select>
+                </div>
+              </div>
+
+              {hasActiveFilters && (
+                <button
+                  type="button"
+                  onClick={resetFilters}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white/[0.05] hover:bg-white/[0.1] text-zinc-300 hover:text-white text-xs font-semibold transition-colors"
+                >
+                  <RotateCcw className="w-3 h-3" /> Limpar filtros
+                </button>
+              )}
+            </div>
           </div>
         </div>
 
@@ -330,9 +545,8 @@ export const FavoritesPage: React.FC = () => {
               )}
             </div>
 
-            {/* Botão Carregar Mais em Lado a Lado */}
             {(filteredMovies.length > visibleLimit || filteredSeries.length > visibleLimit) && (
-              <div className="flex justify-center mt-12">
+              <div className="lg:col-span-2 flex justify-center mt-4">
                 <button
                   onClick={() => setVisibleLimit((prev) => prev + 24)}
                   className="flex items-center gap-2 px-6 py-3 rounded-xl bg-[#14141c] border border-white/[0.08] hover:border-pink-400 text-pink-400 font-semibold transition-all hover:bg-zinc-800 shadow-lg text-sm"
@@ -348,8 +562,17 @@ export const FavoritesPage: React.FC = () => {
             {activeTab === 'movies' && <Film className="w-12 h-12 text-zinc-600 mx-auto mb-3" />}
             {activeTab === 'series' && <Tv className="w-12 h-12 text-zinc-600 mx-auto mb-3" />}
             <h3 className="text-lg font-bold text-zinc-300">
-              {searchQuery ? `Nenhum resultado para "${searchQuery}"` : 'Nenhum favorito encontrado nesta categoria'}
+              {hasActiveFilters ? 'Nenhum resultado para os filtros aplicados' : 'Nenhum favorito encontrado nesta categoria'}
             </h3>
+            {hasActiveFilters && (
+              <button
+                type="button"
+                onClick={resetFilters}
+                className="mt-4 px-4 py-2 rounded-xl bg-white/[0.08] hover:bg-white/[0.14] text-xs font-bold text-white transition-colors"
+              >
+                Limpar filtros
+              </button>
+            )}
           </div>
         ) : (
           <div>
@@ -395,7 +618,6 @@ export const FavoritesPage: React.FC = () => {
               </div>
             )}
 
-            {/* Botão Carregar Mais */}
             {visibleLimit < totalCount && (
               <div className="flex justify-center mt-12">
                 <button
