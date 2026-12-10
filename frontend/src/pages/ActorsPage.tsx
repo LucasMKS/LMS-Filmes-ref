@@ -10,6 +10,7 @@ import {
 } from '../types';
 import { MediaCard } from '../components/MediaCard';
 import { Pagination } from '../components/Pagination';
+import { getReleaseTimestamp, isMediaReleased } from '../utils/mediaFilters';
 import {
   Users,
   Search,
@@ -33,6 +34,10 @@ import {
   Star,
   ArrowLeft,
   RotateCcw,
+  ArrowUpDown,
+  CalendarClock,
+  EyeOff,
+  Copy,
 } from 'lucide-react';
 import { toast } from 'sonner';
 
@@ -243,6 +248,10 @@ export const ActorsPage: React.FC = () => {
   const [activeTab, setActiveTab] = useState<RecommendationTab>(() => savedFilters.activeTab || 'recommended');
   const [mediaTypeFilter, setMediaTypeFilter] = useState<MediaTypeOption>(() => savedFilters.mediaTypeFilter || 'all');
   const [minRating, setMinRating] = useState<number>(() => (savedFilters.minRating !== undefined ? savedFilters.minRating : 0));
+  const [releaseFilter, setReleaseFilter] = useState<'all' | 'released' | 'upcoming'>('all');
+  const [hideRated, setHideRated] = useState(false);
+  const [mediaSortBy, setMediaSortBy] = useState<'default' | 'rating-desc' | 'rating-asc' | 'release-desc' | 'release-asc' | 'title-asc'>('default');
+  const [actorSortBy, setActorSortBy] = useState<'recent' | 'name-asc' | 'credits-desc'>('recent');
   const [titleFilter, setTitleFilter] = useState(() => savedFilters.titleFilter || '');
   const [selectedCategory, setSelectedCategory] = useState<string>(() => savedFilters.selectedCategory || 'all');
   const [visibleCount, setVisibleCount] = useState(18);
@@ -280,6 +289,13 @@ export const ActorsPage: React.FC = () => {
   const [catalogPage, setCatalogPage] = useState(1);
   const [catalogTotalPages, setCatalogTotalPages] = useState(1);
   const [catalogSearchInput, setCatalogSearchInput] = useState(catalogQuery);
+
+  useEffect(() => {
+    if (catalogQuery) {
+      setCatalogSearchInput(catalogQuery);
+      setMainView('explore');
+    }
+  }, [catalogQuery]);
 
   // Sincroniza selectedListId caso o parâmetro na URL mude
   useEffect(() => {
@@ -366,12 +382,24 @@ export const ActorsPage: React.FC = () => {
     }));
   }, [activeList]);
 
-  // Atores filtrados no modo simplificado
+  // Atores filtrados e ordenados no modo simplificado
   const simplifiedActors = useMemo(() => {
-    if (!simpleActorSearch.trim()) return selectedActors;
     const q = simpleActorSearch.toLowerCase().trim();
-    return selectedActors.filter((a) => a.name.toLowerCase().includes(q));
-  }, [selectedActors, simpleActorSearch]);
+    const base = q
+      ? selectedActors.filter((a) => a.name.toLowerCase().includes(q))
+      : selectedActors;
+
+    if (actorSortBy === 'recent') return base;
+    return [...base].sort((a, b) => {
+      if (actorSortBy === 'name-asc') return (a.name || '').localeCompare(b.name || '', 'pt-BR');
+      if (actorSortBy === 'credits-desc') {
+        const aLen = actorCreditsMap[a.id]?.length || 0;
+        const bLen = actorCreditsMap[b.id]?.length || 0;
+        return bLen - aLen;
+      }
+      return 0;
+    });
+  }, [selectedActors, simpleActorSearch, actorSortBy, actorCreditsMap]);
 
   // Carrega créditos para cada ator da lista ativa que ainda não esteja em cache
   useEffect(() => {
@@ -649,7 +677,7 @@ export const ActorsPage: React.FC = () => {
   // Reset de paginação ao alternar qualquer filtro
   useEffect(() => {
     setVisibleCount(18);
-  }, [activeTab, mediaTypeFilter, selectedCategory, titleFilter, minRating, selectedListId]);
+  }, [activeTab, mediaTypeFilter, selectedCategory, titleFilter, minRating, releaseFilter, hideRated, mediaSortBy, selectedListId]);
 
   // Filtragem e Ordenação dos Títulos
   const filteredAndSortedMedia = useMemo(() => {
@@ -661,6 +689,21 @@ export const ActorsPage: React.FC = () => {
 
     if (minRating > 0) {
       result = result.filter((m) => (m.vote_average || 0) >= minRating);
+    }
+
+    if (releaseFilter !== 'all') {
+      result = result.filter((m) => {
+        const relDate = m.release_date || m.first_air_date;
+        const released = isMediaReleased(relDate);
+        return releaseFilter === 'released' ? released : !released;
+      });
+    }
+
+    if (hideRated) {
+      result = result.filter((m) => {
+        const isRated = m.media_type === 'tv' ? Boolean(serieRatings[m.id]) : Boolean(movieRatings[m.id]);
+        return !isRated;
+      });
     }
 
     if (selectedCategory !== 'all') {
@@ -682,19 +725,44 @@ export const ActorsPage: React.FC = () => {
       );
     }
 
-    const copy = [...result];
+    let copy = [...result];
+    if (activeTab === 'crossover') {
+      copy = copy.filter((m) => m.matchedActors.length >= 2);
+    } else if (activeTab === 'gems') {
+      copy = copy.filter((m) => (m.vote_average || 0) >= 6.8 && (m.vote_count || 0) >= 15 && (m.vote_count || 0) <= 3000);
+    }
+
+    if (mediaSortBy !== 'default') {
+      copy.sort((a, b) => {
+        const aTitle = a.title || a.name || '';
+        const bTitle = b.title || b.name || '';
+        const aDate = getReleaseTimestamp(a.release_date || a.first_air_date);
+        const bDate = getReleaseTimestamp(b.release_date || b.first_air_date);
+        if (mediaSortBy === 'rating-desc') return (b.vote_average || 0) - (a.vote_average || 0);
+        if (mediaSortBy === 'rating-asc') return (a.vote_average || 0) - (b.vote_average || 0);
+        if (mediaSortBy === 'release-desc') return bDate - aDate;
+        if (mediaSortBy === 'release-asc') {
+          if (!aDate && !bDate) return 0;
+          if (!aDate) return 1;
+          if (!bDate) return -1;
+          return aDate - bDate;
+        }
+        if (mediaSortBy === 'title-asc') return aTitle.localeCompare(bTitle, 'pt-BR');
+        return 0;
+      });
+      return copy;
+    }
+
     switch (activeTab) {
       case 'recommended':
+      case 'crossover':
         copy.sort((a, b) => (b.recommendationScore || 0) - (a.recommendationScore || 0));
         break;
-      case 'crossover':
-        const crossovers = copy.filter((m) => m.matchedActors.length >= 2);
-        crossovers.sort((a, b) => (b.recommendationScore || 0) - (a.recommendationScore || 0));
-        return crossovers;
       case 'popular':
         copy.sort((a, b) => (b.popularity || 0) - (a.popularity || 0));
         break;
       case 'top_rated':
+      case 'gems':
         copy.sort((a, b) => {
           const diff = (b.vote_average || 0) - (a.vote_average || 0);
           if (diff !== 0) return diff;
@@ -708,14 +776,10 @@ export const ActorsPage: React.FC = () => {
           return dateB.localeCompare(dateA);
         });
         break;
-      case 'gems':
-        const gems = copy.filter((m) => (m.vote_average || 0) >= 6.8 && (m.vote_count || 0) >= 15 && (m.vote_count || 0) <= 3000);
-        gems.sort((a, b) => (b.vote_average || 0) - (a.vote_average || 0));
-        return gems;
     }
 
     return copy;
-  }, [aggregatedMedia, mediaTypeFilter, selectedCategory, titleFilter, minRating, activeTab]);
+  }, [aggregatedMedia, mediaTypeFilter, selectedCategory, titleFilter, minRating, releaseFilter, hideRated, mediaSortBy, activeTab, movieRatings, serieRatings]);
 
   const visibleMediaItems = useMemo(() => {
     return filteredAndSortedMedia.slice(0, visibleCount);
@@ -1018,17 +1082,125 @@ export const ActorsPage: React.FC = () => {
                   </div>
                 )}
 
-                {/* ========================================================================= */}
-                {/* BARRA DE NAVEGAÇÃO DE MODOS: FILMES & SÉRIES VS ATORES (SIMPLIFICADO) */}
-                {/* ========================================================================= */}
-                <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 p-2 rounded-2xl bg-[#14141c]/90 border border-white/10 backdrop-blur-xl shadow-xl">
+                {/* BARRA DE PESQUISA RÁPIDA DE ATORES (ÚNICA PARA AMBOS OS MODOS) */}
+                <div className="relative z-30" ref={searchContainerRef}>
+                  <div className="relative">
+                    <div className="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none text-white/40">
+                      {isSearchingActor ? (
+                        <Loader2 className="w-4 h-4 text-indigo-400 animate-spin" />
+                      ) : (
+                        <Search className="w-4 h-4 text-white/40" />
+                      )}
+                    </div>
+
+                    <input
+                      type="text"
+                      value={actorSearchQuery}
+                      onChange={(e) => setActorSearchQuery(e.target.value)}
+                      onFocus={() => actorSearchQuery.trim() && setIsSearchDropdownOpen(true)}
+                      placeholder={`Adicionar ator ou atriz em "${activeList?.name || 'Lista'}" (ex: Bryan Cranston, Zendaya, Wagner Moura)...`}
+                      className="w-full pl-11 pr-10 py-3 h-11 bg-[#14141c] border border-white/[0.08] hover:border-white/20 focus:border-indigo-500/70 focus:ring-1 focus:ring-indigo-500/20 rounded-xl text-white placeholder:text-zinc-500 text-sm transition-colors focus:outline-none"
+                    />
+
+                    {actorSearchQuery && (
+                      <button
+                        onClick={() => {
+                          setActorSearchQuery('');
+                          setActorSearchResults([]);
+                          setIsSearchDropdownOpen(false);
+                        }}
+                        className="absolute inset-y-0 right-0 pr-3.5 flex items-center text-white/40 hover:text-white cursor-pointer"
+                      >
+                        <X className="w-4 h-4" />
+                      </button>
+                    )}
+                  </div>
+
+                  {/* Dropdown Autocomplete */}
+                  {isSearchDropdownOpen && actorSearchResults.length > 0 && (
+                    <div className="absolute top-full left-0 right-0 mt-2 bg-[#14141c] border border-white/10 rounded-2xl shadow-2xl overflow-hidden z-50 divide-y divide-white/5 max-h-[340px] overflow-y-auto">
+                      {actorSearchResults.map((person) => {
+                        const isAlreadySelected = selectedActors.some((a) => a.id === person.id);
+                        const avatarUrl = person.profile_path
+                          ? `https://image.tmdb.org/t/p/w185${person.profile_path}`
+                          : 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&q=80&w=185';
+
+                        return (
+                          <div
+                            key={person.id}
+                            onClick={() => {
+                              if (isAlreadySelected) {
+                                handleRemoveActor(person.id);
+                              } else {
+                                handleSelectActor(person);
+                              }
+                            }}
+                            className="flex items-center justify-between p-3 transition-colors cursor-pointer hover:bg-white/5"
+                          >
+                            <div className="flex items-center gap-3 min-w-0">
+                              <img
+                                src={avatarUrl}
+                                alt={person.name}
+                                loading="lazy"
+                                className="w-10 h-10 rounded-xl object-cover shrink-0 border border-white/10 bg-white/5"
+                              />
+
+                              <div className="flex flex-col text-left min-w-0">
+                                <span className="text-sm font-bold text-white truncate">{person.name}</span>
+                                {person.known_for && person.known_for.length > 0 ? (
+                                  <span className="text-xs text-white/40 truncate">
+                                    Conhecido por:{' '}
+                                    {person.known_for
+                                      .map((m: any) => m.title || m.name)
+                                      .filter(Boolean)
+                                      .slice(0, 2)
+                                      .join(', ')}
+                                  </span>
+                                ) : (
+                                  <span className="text-xs text-white/40">
+                                    {person.known_for_department || 'Atuação'}
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+
+                            <div className="shrink-0 ml-3">
+                              {isAlreadySelected ? (
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    handleRemoveActor(person.id);
+                                  }}
+                                  className="bg-red-500/15 hover:bg-red-500/25 text-red-400 border border-red-500/30 font-semibold h-7 px-2.5 rounded-lg text-xs inline-flex items-center gap-1 cursor-pointer transition-colors"
+                                >
+                                  <Trash2 className="w-3 h-3" /> Remover
+                                </button>
+                              ) : (
+                                <button
+                                  type="button"
+                                  className="bg-indigo-600 hover:bg-indigo-500 text-white font-semibold h-7 px-2.5 rounded-lg text-xs inline-flex items-center gap-1 cursor-pointer transition-colors"
+                                >
+                                  <Plus className="w-3 h-3" /> Adicionar
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+
+                {/* BARRA DE NAVEGAÇÃO DE MODOS: FILMES & SÉRIES VS ATORES */}
+                <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 p-2 rounded-2xl bg-[#14141c] border border-white/[0.08]">
                   {/* Segmented View Mode Tabs */}
-                  <div className="flex items-center p-1 rounded-xl bg-black/40 border border-white/5 w-full sm:w-auto">
+                  <div className="flex items-center p-1 rounded-xl bg-[#0d0d13] border border-white/[0.06] w-full sm:w-auto">
                     <button
                       onClick={() => setDisplayMode('productions')}
-                      className={`flex-1 sm:flex-initial flex items-center justify-center gap-2 px-4 py-2 rounded-lg text-xs sm:text-sm font-bold transition-all cursor-pointer ${
+                      className={`flex-1 sm:flex-initial flex items-center justify-center gap-2 px-4 py-2 rounded-lg text-xs sm:text-sm font-bold transition-colors cursor-pointer ${
                         displayMode === 'productions'
-                          ? 'bg-gradient-to-r from-indigo-600 to-purple-600 text-white shadow-lg shadow-indigo-600/30'
+                          ? 'bg-indigo-600 text-white'
                           : 'text-white/60 hover:text-white hover:bg-white/5'
                       }`}
                     >
@@ -1041,9 +1213,9 @@ export const ActorsPage: React.FC = () => {
 
                     <button
                       onClick={() => setDisplayMode('actors_simple')}
-                      className={`flex-1 sm:flex-initial flex items-center justify-center gap-2 px-4 py-2 rounded-lg text-xs sm:text-sm font-bold transition-all cursor-pointer ${
+                      className={`flex-1 sm:flex-initial flex items-center justify-center gap-2 px-4 py-2 rounded-lg text-xs sm:text-sm font-bold transition-colors cursor-pointer ${
                         displayMode === 'actors_simple'
-                          ? 'bg-gradient-to-r from-indigo-600 to-purple-600 text-white shadow-lg shadow-indigo-600/30'
+                          ? 'bg-indigo-600 text-white'
                           : 'text-white/60 hover:text-white hover:bg-white/5'
                       }`}
                     >
@@ -1051,9 +1223,6 @@ export const ActorsPage: React.FC = () => {
                       <span>Atores na Lista</span>
                       <span className="px-2 py-0.5 text-[10px] rounded-full bg-black/30 text-white font-bold">
                         {selectedActors.length}
-                      </span>
-                      <span className="text-[10px] text-white/40 hidden md:inline font-normal">
-                        • Simplificado
                       </span>
                     </button>
                   </div>
@@ -1063,132 +1232,23 @@ export const ActorsPage: React.FC = () => {
                     <button
                       onClick={handlePickRandom}
                       disabled={filteredAndSortedMedia.length === 0}
-                      className="bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-zinc-950 font-black text-xs sm:text-sm px-4 py-2.5 rounded-xl shadow-lg shadow-amber-500/20 flex items-center justify-center gap-2 transition-all hover:scale-[1.02] active:scale-[0.98] cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed shrink-0"
+                      className="bg-amber-500 hover:bg-amber-400 text-zinc-950 font-bold text-xs sm:text-sm px-4 py-2 rounded-xl flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed shrink-0"
                     >
-                      <Dices className={`w-4 h-4 stroke-[2.5] ${isRollingDice ? 'animate-spin' : ''}`} />
+                      <Dices className={`w-4 h-4 stroke-[2.25] ${isRollingDice ? 'animate-spin' : ''}`} />
                       <span>Escolher Aleatório</span>
                     </button>
                   )}
                 </div>
 
                 {/* ========================================================================= */}
-                {/* MODO SIMPLIFICADO: GRADE DE ATORES NA LISTA (O que o usuário gostava no /listas/atores) */}
+                {/* MODO SIMPLIFICADO: GRADE DE ATORES NA LISTA */}
                 {/* ========================================================================= */}
                 {displayMode === 'actors_simple' && (
-                  <div className="space-y-6">
-                    {/* Barra de Pesquisa de Atores para Adicionar à Lista */}
-                    <div className="relative z-30" ref={searchContainerRef}>
-                      <div className="relative">
-                        <div className="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none text-white/40">
-                          {isSearchingActor ? (
-                            <Loader2 className="w-4 h-4 text-indigo-400 animate-spin" />
-                          ) : (
-                            <Search className="w-4 h-4 text-white/40" />
-                          )}
-                        </div>
-
-                        <input
-                          type="text"
-                          value={actorSearchQuery}
-                          onChange={(e) => setActorSearchQuery(e.target.value)}
-                          onFocus={() => actorSearchQuery.trim() && setIsSearchDropdownOpen(true)}
-                          placeholder={`Adicionar ator ou atriz em "${activeList?.name || 'Lista'}" (ex: Bryan Cranston, Zendaya, Wagner Moura)...`}
-                          className="w-full pl-11 pr-10 py-3 h-12 bg-[#14141c] border border-white/10 hover:border-white/20 focus:border-indigo-500/70 focus:ring-1 focus:ring-indigo-500/20 rounded-2xl text-white placeholder:text-white/30 text-sm shadow-xl backdrop-blur-xl transition-all focus:outline-none"
-                        />
-
-                        {actorSearchQuery && (
-                          <button
-                            onClick={() => {
-                              setActorSearchQuery('');
-                              setActorSearchResults([]);
-                              setIsSearchDropdownOpen(false);
-                            }}
-                            className="absolute inset-y-0 right-0 pr-3.5 flex items-center text-white/40 hover:text-white cursor-pointer"
-                          >
-                            <X className="w-4 h-4" />
-                          </button>
-                        )}
-                      </div>
-
-                      {/* Dropdown Autocomplete */}
-                      {isSearchDropdownOpen && actorSearchResults.length > 0 && (
-                        <div className="absolute top-full left-0 right-0 mt-2 bg-[#14141c]/98 border border-white/10 rounded-2xl shadow-2xl backdrop-blur-2xl overflow-hidden z-50 divide-y divide-white/5 max-h-[340px] overflow-y-auto">
-                          {actorSearchResults.map((person) => {
-                            const isAlreadySelected = selectedActors.some((a) => a.id === person.id);
-                            const avatarUrl = person.profile_path
-                              ? `https://image.tmdb.org/t/p/w185${person.profile_path}`
-                              : 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&q=80&w=185';
-
-                            return (
-                              <div
-                                key={person.id}
-                                onClick={() => {
-                                  if (isAlreadySelected) {
-                                    handleRemoveActor(person.id);
-                                  } else {
-                                    handleSelectActor(person);
-                                  }
-                                }}
-                                className="flex items-center justify-between p-3 transition-colors cursor-pointer hover:bg-white/5"
-                              >
-                                <div className="flex items-center gap-3 min-w-0">
-                                  <img
-                                    src={avatarUrl}
-                                    alt={person.name}
-                                    className="w-10 h-10 rounded-xl object-cover shrink-0 border border-white/10 bg-white/5"
-                                  />
-
-                                  <div className="flex flex-col text-left min-w-0">
-                                    <span className="text-sm font-bold text-white truncate">{person.name}</span>
-                                    {person.known_for && person.known_for.length > 0 ? (
-                                      <span className="text-xs text-white/40 truncate">
-                                        Conhecido por:{' '}
-                                        {person.known_for
-                                          .map((m: any) => m.title || m.name)
-                                          .filter(Boolean)
-                                          .slice(0, 2)
-                                          .join(', ')}
-                                      </span>
-                                    ) : (
-                                      <span className="text-xs text-white/40">
-                                        {person.known_for_department || 'Atuação'}
-                                      </span>
-                                    )}
-                                  </div>
-                                </div>
-
-                                <div className="shrink-0 ml-3">
-                                  {isAlreadySelected ? (
-                                    <button
-                                      type="button"
-                                      onClick={(e) => {
-                                        e.stopPropagation();
-                                        handleRemoveActor(person.id);
-                                      }}
-                                      className="bg-red-500/15 hover:bg-red-500/25 text-red-400 border border-red-500/30 font-semibold h-7 px-2.5 rounded-lg text-xs inline-flex items-center gap-1 cursor-pointer transition-colors"
-                                    >
-                                      <Trash2 className="w-3 h-3" /> Remover
-                                    </button>
-                                  ) : (
-                                    <button
-                                      type="button"
-                                      className="bg-indigo-600 hover:bg-indigo-500 text-white font-semibold h-7 px-2.5 rounded-lg text-xs inline-flex items-center gap-1 cursor-pointer transition-colors"
-                                    >
-                                      <Plus className="w-3 h-3" /> Adicionar
-                                    </button>
-                                  )}
-                                </div>
-                              </div>
-                            );
-                          })}
-                        </div>
-                      )}
-                    </div>
-
+                  <div className="space-y-5">
                     {/* Sugestões Populares para Adicionar */}
-                    <div className="flex items-center gap-2 overflow-x-auto pb-2 scrollbar-none horizontal-scroll touch-pan-x max-w-full w-full">
-                      <span className="text-xs text-white/30 font-medium shrink-0 flex items-center gap-1 mr-1">
-                        <Sparkles className="w-3 h-3 text-indigo-400" /> Sugestões Populares:
+                    <div className="flex items-center gap-2 overflow-x-auto pb-1 scrollbar-none horizontal-scroll touch-pan-x max-w-full w-full">
+                      <span className="text-xs text-white/40 font-medium shrink-0 flex items-center gap-1 mr-1">
+                        <Sparkles className="w-3 h-3 text-indigo-400" /> Sugestões:
                       </span>
                       {POPULAR_SUGGESTIONS.map((actor) => {
                         const isSelected = selectedActors.some((a) => a.id === actor.id);
@@ -1200,7 +1260,7 @@ export const ActorsPage: React.FC = () => {
                                 ? handleSelectActor(actor as unknown as TmdbPerson)
                                 : handleRemoveActor(actor.id)
                             }
-                            className={`px-3 py-1 rounded-full text-xs font-medium shrink-0 border transition-all flex items-center gap-1.5 cursor-pointer ${
+                            className={`px-3 py-1 rounded-full text-xs font-medium shrink-0 border transition-colors flex items-center gap-1.5 cursor-pointer ${
                               isSelected
                                 ? 'bg-indigo-500/20 text-indigo-300 border-indigo-500/30 font-semibold'
                                 : 'bg-white/[0.03] text-white/60 hover:text-white hover:bg-white/[0.07] border-white/10'
@@ -1219,7 +1279,7 @@ export const ActorsPage: React.FC = () => {
 
                     {/* Métricas de Resumo da Lista */}
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                      <div className="bg-[#14141c] border border-white/10 p-3.5 rounded-2xl flex items-center justify-between">
+                      <div className="bg-[#14141c] border border-white/[0.08] p-3.5 rounded-2xl flex items-center justify-between">
                         <div>
                           <span className="text-[10px] uppercase font-bold text-white/40 block">Total de Atores</span>
                           <span className="text-lg font-black text-white">{selectedActors.length}</span>
@@ -1229,7 +1289,7 @@ export const ActorsPage: React.FC = () => {
                         </div>
                       </div>
 
-                      <div className="bg-[#14141c] border border-white/10 p-3.5 rounded-2xl flex items-center justify-between">
+                      <div className="bg-[#14141c] border border-white/[0.08] p-3.5 rounded-2xl flex items-center justify-between">
                         <div>
                           <span className="text-[10px] uppercase font-bold text-white/40 block">Produções Mapeadas</span>
                           <span className="text-lg font-black text-white">{aggregatedMedia.length}</span>
@@ -1239,7 +1299,7 @@ export const ActorsPage: React.FC = () => {
                         </div>
                       </div>
 
-                      <div className="bg-[#14141c] border border-white/10 p-3.5 rounded-2xl flex items-center justify-between">
+                      <div className="bg-[#14141c] border border-white/[0.08] p-3.5 rounded-2xl flex items-center justify-between">
                         <div>
                           <span className="text-[10px] uppercase font-bold text-white/40 block">Crossovers (Juntos)</span>
                           <span className="text-lg font-black text-amber-400">{crossoverCount}</span>
@@ -1250,29 +1310,61 @@ export const ActorsPage: React.FC = () => {
                       </div>
                     </div>
 
-                    {/* Barra de Filtro e Busca nos Atores na Lista */}
-                    <div className="flex flex-col sm:flex-row items-center justify-between gap-3 pt-2">
-                      <div className="relative w-full sm:w-80">
-                        <Search className="w-4 h-4 text-white/30 absolute left-3 top-1/2 -translate-y-1/2" />
-                        <input
-                          type="text"
-                          placeholder="Buscar ator nesta lista..."
-                          value={simpleActorSearch}
-                          onChange={(e) => setSimpleActorSearch(e.target.value)}
-                          className="w-full pl-9 pr-8 py-2 bg-[#14141c] border border-white/10 text-white placeholder:text-white/30 text-xs rounded-xl focus:border-indigo-500 focus:outline-none"
-                        />
-                        {simpleActorSearch && (
-                          <button
-                            onClick={() => setSimpleActorSearch('')}
-                            className="absolute right-2.5 top-1/2 -translate-y-1/2 text-white/40 hover:text-white"
+                    {/* Barra de Filtro, Ordenação e QOL nos Atores na Lista */}
+                    <div className="bg-[#14141c]/70 border border-white/[0.06] rounded-2xl p-3 flex flex-wrap items-center justify-between gap-3">
+                      <div className="flex flex-wrap items-center gap-2.5 flex-1 min-w-0">
+                        <div className="relative w-full sm:w-64">
+                          <Search className="w-4 h-4 text-white/30 absolute left-3 top-1/2 -translate-y-1/2" />
+                          <input
+                            type="text"
+                            placeholder="Filtrar ator nesta lista..."
+                            value={simpleActorSearch}
+                            onChange={(e) => setSimpleActorSearch(e.target.value)}
+                            className="w-full pl-9 pr-8 py-1.5 bg-[#0d0d13] border border-white/[0.08] text-white placeholder:text-zinc-500 text-xs rounded-lg focus:border-indigo-500 focus:outline-none"
+                          />
+                          {simpleActorSearch && (
+                            <button
+                              onClick={() => setSimpleActorSearch('')}
+                              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-white/40 hover:text-white"
+                            >
+                              <X className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </div>
+
+                        <div className="flex items-center gap-1.5">
+                          <span className="text-[11px] font-semibold text-zinc-400 flex items-center gap-1">
+                            <ArrowUpDown className="w-3.5 h-3.5" /> Ordenar:
+                          </span>
+                          <select
+                            value={actorSortBy}
+                            onChange={(e) => setActorSortBy(e.target.value as any)}
+                            className="bg-[#0d0d13] border border-white/[0.08] rounded-lg px-2.5 py-1.5 text-xs font-semibold text-zinc-200 focus:outline-none focus:border-indigo-500"
                           >
-                            <X className="w-3.5 h-3.5" />
-                          </button>
-                        )}
+                            <option value="recent">Adicionado recentemente</option>
+                            <option value="name-asc">Nome (A–Z)</option>
+                            <option value="credits-desc">Mais produções</option>
+                          </select>
+                        </div>
                       </div>
 
-                      <div className="text-xs text-white/50 self-end sm:self-auto font-medium">
-                        Exibindo <strong className="text-white">{simplifiedActors.length}</strong> de <strong className="text-white">{selectedActors.length}</strong> atores
+                      <div className="flex items-center gap-3 text-xs">
+                        {selectedActors.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              navigator.clipboard?.writeText(selectedActors.map((a) => a.name).join(', '));
+                              toast.success('Nomes copiados para a área de transferência!');
+                            }}
+                            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-white/[0.05] hover:bg-white/[0.1] text-zinc-300 hover:text-white font-semibold transition-colors cursor-pointer"
+                            title="Copiar nomes dos atores da lista"
+                          >
+                            <Copy className="w-3.5 h-3.5" /> Copiar nomes
+                          </button>
+                        )}
+                        <span className="text-zinc-400 font-medium">
+                          Exibindo <strong className="text-white">{simplifiedActors.length}</strong> de <strong className="text-white">{selectedActors.length}</strong>
+                        </span>
                       </div>
                     </div>
 
@@ -1303,19 +1395,26 @@ export const ActorsPage: React.FC = () => {
                           const avatarUrl = actor.profile_path
                             ? `https://image.tmdb.org/t/p/w185${actor.profile_path}`
                             : 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&q=80&w=200';
+                          const creditsCount = actorCreditsMap[actor.id]?.length || 0;
 
                           return (
                             <div
                               key={actor.id}
-                              className="group relative flex flex-col rounded-2xl overflow-hidden bg-[#14141c] border border-white/10 hover:border-indigo-500/40 hover:shadow-xl hover:shadow-indigo-500/5 hover:-translate-y-1 transition-all"
+                              className="group relative flex flex-col rounded-2xl overflow-hidden bg-[#14141c] border border-white/[0.08] hover:border-indigo-500/40 hover:-translate-y-1 transition-all"
                             >
                               <Link to={`/atores/${actor.id}`} className="aspect-[2/3] w-full overflow-hidden bg-black/40 relative">
                                 <img
                                   src={avatarUrl}
                                   alt={actor.name}
+                                  loading="lazy"
                                   className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
                                 />
                                 <div className="absolute inset-0 bg-gradient-to-t from-[#14141c] via-transparent to-transparent opacity-60" />
+                                {creditsCount > 0 && (
+                                  <span className="absolute bottom-2 left-2 px-2 py-0.5 rounded-md bg-black/75 border border-white/10 text-[10px] font-bold text-zinc-200">
+                                    {creditsCount} obras
+                                  </span>
+                                )}
                               </Link>
 
                               <div className="p-3 flex items-center justify-between gap-2">
@@ -1353,210 +1452,98 @@ export const ActorsPage: React.FC = () => {
                 {/* ========================================================================= */}
                 {displayMode === 'productions' && (
                   <div className="space-y-6">
-                    {/* BARRA DE PESQUISA RÁPIDA DE ATORES */}
-                    <div className="relative z-30" ref={searchContainerRef}>
-                      <div className="relative">
-                        <div className="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none text-white/40">
-                          {isSearchingActor ? (
-                            <Loader2 className="w-4 h-4 text-indigo-400 animate-spin" />
-                          ) : (
-                            <Search className="w-4 h-4 text-white/40" />
-                          )}
-                        </div>
-
-                        <input
-                          type="text"
-                          value={actorSearchQuery}
-                          onChange={(e) => setActorSearchQuery(e.target.value)}
-                          onFocus={() => actorSearchQuery.trim() && setIsSearchDropdownOpen(true)}
-                          placeholder={`Adicionar mais atores à lista (ex: Cillian Murphy, Keanu Reeves)...`}
-                          className="w-full pl-11 pr-10 py-3 h-12 bg-[#14141c] border border-white/10 hover:border-white/20 focus:border-indigo-500/70 focus:ring-1 focus:ring-indigo-500/20 rounded-2xl text-white placeholder:text-white/30 text-sm shadow-xl backdrop-blur-xl transition-all focus:outline-none"
-                        />
-
-                        {actorSearchQuery && (
-                          <button
-                            onClick={() => {
-                              setActorSearchQuery('');
-                              setActorSearchResults([]);
-                              setIsSearchDropdownOpen(false);
-                            }}
-                            className="absolute inset-y-0 right-0 pr-3.5 flex items-center text-white/40 hover:text-white cursor-pointer"
-                          >
-                            <X className="w-4 h-4" />
-                          </button>
-                        )}
-                      </div>
-
-                      {/* Dropdown Autocomplete */}
-                      {isSearchDropdownOpen && actorSearchResults.length > 0 && (
-                        <div className="absolute top-full left-0 right-0 mt-2 bg-[#14141c]/98 border border-white/10 rounded-2xl shadow-2xl backdrop-blur-2xl overflow-hidden z-50 divide-y divide-white/5 max-h-[340px] overflow-y-auto">
-                          {actorSearchResults.map((person) => {
-                            const isAlreadySelected = selectedActors.some((a) => a.id === person.id);
-                            const avatarUrl = person.profile_path
-                              ? `https://image.tmdb.org/t/p/w185${person.profile_path}`
-                              : 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&q=80&w=185';
-
-                            return (
-                              <div
-                                key={person.id}
-                                onClick={() => {
-                                  if (isAlreadySelected) {
-                                    handleRemoveActor(person.id);
-                                  } else {
-                                    handleSelectActor(person);
-                                  }
-                                }}
-                                className="flex items-center justify-between p-3 transition-colors cursor-pointer hover:bg-white/5"
-                              >
-                                <div className="flex items-center gap-3 min-w-0">
-                                  <img
-                                    src={avatarUrl}
-                                    alt={person.name}
-                                    className="w-10 h-10 rounded-xl object-cover shrink-0 border border-white/10 bg-white/5"
-                                  />
-
-                                  <div className="flex flex-col text-left min-w-0">
-                                    <span className="text-sm font-bold text-white truncate">{person.name}</span>
-                                    {person.known_for && person.known_for.length > 0 ? (
-                                      <span className="text-xs text-white/40 truncate">
-                                        Conhecido por:{' '}
-                                        {person.known_for
-                                          .map((m: any) => m.title || m.name)
-                                          .filter(Boolean)
-                                          .slice(0, 2)
-                                          .join(', ')}
-                                      </span>
-                                    ) : (
-                                      <span className="text-xs text-white/40">
-                                        {person.known_for_department || 'Atuação'}
-                                      </span>
-                                    )}
-                                  </div>
-                                </div>
-
-                                <div className="shrink-0 ml-3">
-                                  {isAlreadySelected ? (
-                                    <button
-                                      type="button"
-                                      onClick={(e) => {
-                                        e.stopPropagation();
-                                        handleRemoveActor(person.id);
-                                      }}
-                                      className="bg-red-500/15 hover:bg-red-500/25 text-red-400 border border-red-500/30 font-semibold h-7 px-2.5 rounded-lg text-xs inline-flex items-center gap-1 cursor-pointer transition-colors"
-                                    >
-                                      <Trash2 className="w-3 h-3" /> Remover
-                                    </button>
-                                  ) : (
-                                    <button
-                                      type="button"
-                                      className="bg-indigo-600 hover:bg-indigo-500 text-white font-semibold h-7 px-2.5 rounded-lg text-xs inline-flex items-center gap-1 cursor-pointer transition-colors"
-                                    >
-                                      <Plus className="w-3 h-3" /> Adicionar
-                                    </button>
-                                  )}
-                                </div>
-                              </div>
-                            );
-                          })}
-                        </div>
-                      )}
-                    </div>
-
-
                     {/* FILTROS E ABAS DE RECOMENDAÇÃO DE OBRAS */}
                     {selectedActors.length > 0 ? (
-                      <div className="space-y-4 pt-2">
-                        {/* Linha 1 de Filtros: Abas de Ordenação, Tipo de Mídia, Nota TMDB e Busca */}
-                        <div className="flex flex-col xl:flex-row items-start xl:items-center justify-between gap-3">
-                          {/* Abas Principais */}
-                          <div className="flex items-center gap-1.5 p-1 rounded-2xl bg-[#14141c] border border-white/10 overflow-x-auto max-w-full scrollbar-none horizontal-scroll touch-pan-x w-full xl:w-auto">
-                            <button
-                              onClick={() => setActiveTab('recommended')}
-                              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold transition-all shrink-0 cursor-pointer ${
-                                activeTab === 'recommended'
-                                  ? 'bg-purple-600 text-white shadow-md font-bold'
-                                  : 'text-white/50 hover:text-white'
-                              }`}
-                            >
-                              <Sparkles className="w-3.5 h-3.5" />
-                              <span>Recomendados</span>
-                            </button>
-
-                            {selectedActors.length >= 2 && (
+                      <div className="space-y-4">
+                        <div className="bg-[#14141c]/70 border border-white/[0.06] rounded-2xl p-3 sm:p-4 flex flex-col gap-3">
+                          {/* Linha 1: Abas de Recomendação + Tipo de Mídia */}
+                          <div className="flex flex-col xl:flex-row items-start xl:items-center justify-between gap-3">
+                            <div className="flex items-center gap-1 p-1 rounded-xl bg-[#0d0d13] border border-white/[0.06] overflow-x-auto max-w-full scrollbar-none horizontal-scroll touch-pan-x w-full xl:w-auto">
                               <button
-                                onClick={() => setActiveTab('crossover')}
-                                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold transition-all shrink-0 cursor-pointer ${
-                                  activeTab === 'crossover'
-                                    ? 'bg-indigo-600 text-white shadow-md shadow-indigo-600/20 font-bold'
+                                onClick={() => setActiveTab('recommended')}
+                                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors shrink-0 cursor-pointer ${
+                                  activeTab === 'recommended'
+                                    ? 'bg-purple-600 text-white font-bold'
                                     : 'text-white/50 hover:text-white'
                                 }`}
                               >
-                                <Users className="w-3.5 h-3.5" />
-                                <span>Juntos no Elenco</span>
-                                {crossoverCount > 0 && (
-                                  <span className="px-1.5 py-0.2 text-[10px] bg-black/20 text-current font-bold rounded-full">
-                                    {crossoverCount}
-                                  </span>
-                                )}
+                                <Sparkles className="w-3.5 h-3.5" />
+                                <span>Recomendados</span>
                               </button>
-                            )}
 
-                            <button
-                              onClick={() => setActiveTab('popular')}
-                              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold transition-all shrink-0 cursor-pointer ${
-                                activeTab === 'popular'
-                                  ? 'bg-white/15 text-white font-bold'
-                                  : 'text-white/50 hover:text-white'
-                              }`}
-                            >
-                              <Flame className="w-3.5 h-3.5 text-orange-400" />
-                              <span>Populares</span>
-                            </button>
+                              {selectedActors.length >= 2 && (
+                                <button
+                                  onClick={() => setActiveTab('crossover')}
+                                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors shrink-0 cursor-pointer ${
+                                    activeTab === 'crossover'
+                                      ? 'bg-indigo-600 text-white font-bold'
+                                      : 'text-white/50 hover:text-white'
+                                  }`}
+                                >
+                                  <Users className="w-3.5 h-3.5" />
+                                  <span>Juntos no Elenco</span>
+                                  {crossoverCount > 0 && (
+                                    <span className="px-1.5 py-0.2 text-[10px] bg-black/25 text-current font-bold rounded-full">
+                                      {crossoverCount}
+                                    </span>
+                                  )}
+                                </button>
+                              )}
 
-                            <button
-                              onClick={() => setActiveTab('top_rated')}
-                              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold transition-all shrink-0 cursor-pointer ${
-                                activeTab === 'top_rated'
-                                  ? 'bg-white/15 text-white font-bold'
-                                  : 'text-white/50 hover:text-white'
-                              }`}
-                            >
-                              <Award className="w-3.5 h-3.5 text-yellow-400" />
-                              <span>Melhor Avaliados</span>
-                            </button>
+                              <button
+                                onClick={() => setActiveTab('popular')}
+                                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors shrink-0 cursor-pointer ${
+                                  activeTab === 'popular'
+                                    ? 'bg-white/15 text-white font-bold'
+                                    : 'text-white/50 hover:text-white'
+                                }`}
+                              >
+                                <Flame className="w-3.5 h-3.5 text-orange-400" />
+                                <span>Populares</span>
+                              </button>
 
-                            <button
-                              onClick={() => setActiveTab('gems')}
-                              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold transition-all shrink-0 cursor-pointer ${
-                                activeTab === 'gems'
-                                  ? 'bg-white/15 text-white font-bold'
-                                  : 'text-white/50 hover:text-white'
-                              }`}
-                            >
-                              <Gem className="w-3.5 h-3.5 text-cyan-400" />
-                              <span>Pérolas</span>
-                            </button>
+                              <button
+                                onClick={() => setActiveTab('top_rated')}
+                                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors shrink-0 cursor-pointer ${
+                                  activeTab === 'top_rated'
+                                    ? 'bg-white/15 text-white font-bold'
+                                    : 'text-white/50 hover:text-white'
+                                }`}
+                              >
+                                <Award className="w-3.5 h-3.5 text-yellow-400" />
+                                <span>Melhor Avaliados</span>
+                              </button>
 
-                            <button
-                              onClick={() => setActiveTab('recent')}
-                              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold transition-all shrink-0 cursor-pointer ${
-                                activeTab === 'recent'
-                                  ? 'bg-white/15 text-white font-bold'
-                                  : 'text-white/50 hover:text-white'
-                              }`}
-                            >
-                              <Calendar className="w-3.5 h-3.5 text-emerald-400" />
-                              <span>Lançamentos</span>
-                            </button>
-                          </div>
+                              <button
+                                onClick={() => setActiveTab('gems')}
+                                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors shrink-0 cursor-pointer ${
+                                  activeTab === 'gems'
+                                    ? 'bg-white/15 text-white font-bold'
+                                    : 'text-white/50 hover:text-white'
+                                }`}
+                              >
+                                <Gem className="w-3.5 h-3.5 text-cyan-400" />
+                                <span>Pérolas</span>
+                              </button>
 
-                          {/* Filtros Auxiliares (Tipo, Nota TMDB e Busca) */}
-                          <div className="flex items-center gap-2 flex-wrap w-full xl:w-auto justify-between xl:justify-end">
+                              <button
+                                onClick={() => setActiveTab('recent')}
+                                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors shrink-0 cursor-pointer ${
+                                  activeTab === 'recent'
+                                    ? 'bg-white/15 text-white font-bold'
+                                    : 'text-white/50 hover:text-white'
+                                }`}
+                              >
+                                <Calendar className="w-3.5 h-3.5 text-emerald-400" />
+                                <span>Lançamentos</span>
+                              </button>
+                            </div>
+
                             {/* Tipo de Mídia */}
-                            <div className="flex items-center p-1 rounded-xl bg-[#14141c] border border-white/10 shrink-0">
+                            <div className="flex items-center p-1 rounded-xl bg-[#0d0d13] border border-white/[0.06] shrink-0 text-xs">
                               <button
                                 onClick={() => setMediaTypeFilter('all')}
-                                className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+                                className={`px-2.5 py-1.5 rounded-lg font-semibold transition-colors cursor-pointer ${
                                   mediaTypeFilter === 'all'
                                     ? 'bg-indigo-600 text-white'
                                     : 'text-white/40 hover:text-white'
@@ -1566,7 +1553,7 @@ export const ActorsPage: React.FC = () => {
                               </button>
                               <button
                                 onClick={() => setMediaTypeFilter('movie')}
-                                className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition-all flex items-center gap-1 cursor-pointer ${
+                                className={`px-2.5 py-1.5 rounded-lg font-semibold transition-colors flex items-center gap-1 cursor-pointer ${
                                   mediaTypeFilter === 'movie'
                                     ? 'bg-indigo-600 text-white'
                                     : 'text-white/40 hover:text-white'
@@ -1576,7 +1563,7 @@ export const ActorsPage: React.FC = () => {
                               </button>
                               <button
                                 onClick={() => setMediaTypeFilter('tv')}
-                                className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition-all flex items-center gap-1 cursor-pointer ${
+                                className={`px-2.5 py-1.5 rounded-lg font-semibold transition-colors flex items-center gap-1 cursor-pointer ${
                                   mediaTypeFilter === 'tv'
                                     ? 'bg-indigo-600 text-white'
                                     : 'text-white/40 hover:text-white'
@@ -1585,55 +1572,152 @@ export const ActorsPage: React.FC = () => {
                                 <Tv className="w-3 h-3" /> Séries
                               </button>
                             </div>
+                          </div>
 
-                            {/* Filtro por Nota TMDB */}
-                            <div className="flex items-center gap-1 p-1 rounded-xl bg-[#14141c] border border-white/10 shrink-0">
-                              <span className="text-[10px] font-bold text-white/40 uppercase tracking-wider flex items-center gap-1 pl-1.5 pr-0.5">
-                                <Star className="w-3 h-3 text-amber-400 fill-amber-400" /> Nota:
-                              </span>
-                              {[
-                                { label: 'Todas', value: 0 },
-                                { label: '8.0+', value: 8 },
-                                { label: '7.0+', value: 7 },
-                                { label: '6.0+', value: 6 },
-                              ].map((rate) => (
+                          {/* Linha 2: Lançamento, Nota TMDB, Ordenação, Ocultar Avaliados, Busca e Reset */}
+                          <div className="flex flex-wrap items-center justify-between gap-3 pt-2.5 border-t border-white/[0.05]">
+                            <div className="flex flex-wrap items-center gap-2.5">
+                              {/* Lançamento */}
+                              <div className="flex items-center bg-[#0d0d13] p-0.5 rounded-lg border border-white/[0.06] text-xs">
                                 <button
-                                  key={rate.value}
-                                  onClick={() => setMinRating(rate.value)}
-                                  className={`px-2 py-1 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
-                                    minRating === rate.value
-                                      ? 'bg-amber-500 text-zinc-950 font-bold shadow-md shadow-amber-500/20'
-                                      : 'text-white/50 hover:text-white'
+                                  type="button"
+                                  onClick={() => setReleaseFilter('all')}
+                                  className={`px-2.5 py-1 rounded-md font-semibold transition-colors cursor-pointer ${
+                                    releaseFilter === 'all' ? 'bg-white/10 text-white' : 'text-zinc-400 hover:text-white'
                                   }`}
                                 >
-                                  {rate.label}
+                                  Qualquer data
                                 </button>
-                              ))}
+                                <button
+                                  type="button"
+                                  onClick={() => setReleaseFilter('released')}
+                                  className={`px-2.5 py-1 rounded-md font-semibold transition-colors cursor-pointer ${
+                                    releaseFilter === 'released' ? 'bg-white/10 text-white' : 'text-zinc-400 hover:text-white'
+                                  }`}
+                                >
+                                  Já lançados
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setReleaseFilter('upcoming')}
+                                  className={`flex items-center gap-1 px-2.5 py-1 rounded-md font-semibold transition-colors cursor-pointer ${
+                                    releaseFilter === 'upcoming'
+                                      ? 'bg-amber-500/20 text-amber-300'
+                                      : 'text-zinc-400 hover:text-white'
+                                  }`}
+                                >
+                                  <CalendarClock className="w-3 h-3" />
+                                  <span>Não lançados</span>
+                                </button>
+                              </div>
+
+                              {/* Filtro por Nota TMDB */}
+                              <div className="flex items-center gap-1 p-0.5 rounded-lg bg-[#0d0d13] border border-white/[0.06] text-xs">
+                                <span className="text-[11px] font-semibold text-zinc-400 flex items-center gap-1 pl-2 pr-1">
+                                  <Star className="w-3 h-3 text-amber-400 fill-amber-400" /> Nota:
+                                </span>
+                                {[
+                                  { label: 'Todas', value: 0 },
+                                  { label: '8+', value: 8 },
+                                  { label: '7+', value: 7 },
+                                  { label: '6+', value: 6 },
+                                ].map((rate) => (
+                                  <button
+                                    key={rate.value}
+                                    onClick={() => setMinRating(rate.value)}
+                                    className={`px-2 py-1 rounded-md font-semibold transition-colors cursor-pointer ${
+                                      minRating === rate.value
+                                        ? 'bg-amber-500/20 text-amber-300'
+                                        : 'text-zinc-400 hover:text-white'
+                                    }`}
+                                  >
+                                    {rate.label}
+                                  </button>
+                                ))}
+                              </div>
+
+                              {/* Ordenar */}
+                              <div className="flex items-center gap-1.5">
+                                <span className="text-[11px] font-semibold text-zinc-400 flex items-center gap-1">
+                                  <ArrowUpDown className="w-3.5 h-3.5" /> Ordenar:
+                                </span>
+                                <select
+                                  value={mediaSortBy}
+                                  onChange={(e) => setMediaSortBy(e.target.value as any)}
+                                  className="bg-[#0d0d13] border border-white/[0.08] rounded-lg px-2.5 py-1 text-xs font-semibold text-zinc-200 focus:outline-none focus:border-indigo-500"
+                                >
+                                  <option value="default">Padrão da aba</option>
+                                  <option value="rating-desc">Maior nota TMDB</option>
+                                  <option value="rating-asc">Menor nota TMDB</option>
+                                  <option value="release-desc">Lançamento (mais novo)</option>
+                                  <option value="release-asc">Lançamento (mais antigo)</option>
+                                  <option value="title-asc">Título (A–Z)</option>
+                                </select>
+                              </div>
+
+                              {/* Ocultar já avaliados */}
+                              <button
+                                type="button"
+                                onClick={() => setHideRated((v) => !v)}
+                                className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold transition-colors cursor-pointer border ${
+                                  hideRated
+                                    ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
+                                    : 'bg-[#0d0d13] text-zinc-400 border-white/[0.06] hover:text-white'
+                                }`}
+                              >
+                                <EyeOff className="w-3.5 h-3.5" />
+                                <span>Ocultar avaliados</span>
+                              </button>
+
+                              {/* Busca dentro dos títulos */}
+                              <div className="relative w-full sm:w-44">
+                                <Search className="w-3.5 h-3.5 text-white/30 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                                <input
+                                  type="text"
+                                  placeholder="Filtrar títulos..."
+                                  value={titleFilter}
+                                  onChange={(e) => setTitleFilter(e.target.value)}
+                                  className="w-full pl-8 pr-7 py-1 bg-[#0d0d13] border border-white/[0.08] text-white text-xs rounded-lg focus:border-indigo-500 focus:outline-none placeholder:text-zinc-500"
+                                />
+                                {titleFilter && (
+                                  <button
+                                    onClick={() => setTitleFilter('')}
+                                    className="absolute right-2 top-1/2 -translate-y-1/2 text-white/40 hover:text-white"
+                                  >
+                                    <X className="w-3 h-3" />
+                                  </button>
+                                )}
+                              </div>
                             </div>
 
-                            {/* Busca dentro dos títulos */}
-                            <div className="relative w-full sm:w-44">
-                              <Search className="w-3.5 h-3.5 text-white/30 absolute left-2.5 top-1/2 -translate-y-1/2" />
-                              <input
-                                type="text"
-                                placeholder="Filtrar títulos..."
-                                value={titleFilter}
-                                onChange={(e) => setTitleFilter(e.target.value)}
-                                className="w-full pl-8 pr-3 py-1.5 bg-[#14141c] border border-white/10 text-white text-xs rounded-xl focus:border-indigo-500 focus:outline-none placeholder:text-white/30"
-                              />
-                              {titleFilter && (
+                            <div className="flex items-center gap-3 text-xs">
+                              <span className="text-zinc-500">
+                                Exibindo <strong className="text-zinc-200">{filteredAndSortedMedia.length}</strong>
+                              </span>
+                              {(selectedCategory !== 'all' || minRating > 0 || mediaTypeFilter !== 'all' || releaseFilter !== 'all' || hideRated || mediaSortBy !== 'default' || titleFilter || activeTab !== 'recommended') && (
                                 <button
-                                  onClick={() => setTitleFilter('')}
-                                  className="absolute right-2 top-1/2 -translate-y-1/2 text-white/40 hover:text-white"
+                                  onClick={() => {
+                                    setSelectedCategory('all');
+                                    setMinRating(0);
+                                    setMediaTypeFilter('all');
+                                    setReleaseFilter('all');
+                                    setHideRated(false);
+                                    setMediaSortBy('default');
+                                    setTitleFilter('');
+                                    setActiveTab('recommended');
+                                  }}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white/[0.05] hover:bg-white/[0.1] text-zinc-300 hover:text-white font-semibold transition-colors cursor-pointer"
+                                  title="Limpar todos os filtros aplicados"
                                 >
-                                  <X className="w-3 h-3" />
+                                  <RotateCcw className="w-3 h-3" />
+                                  <span>Limpar</span>
                                 </button>
                               )}
                             </div>
                           </div>
                         </div>
 
-                        {/* Linha 2 de Filtros: Categorias (Gêneros) */}
+                        {/* Linha 3: Categorias (Gêneros) */}
                         <div className="flex items-center gap-2 overflow-x-auto pb-1.5 pt-0.5 scrollbar-none horizontal-scroll touch-pan-x max-w-full w-full">
                           <span className="text-xs text-white/40 font-bold uppercase tracking-wider flex items-center gap-1.5 shrink-0 mr-1">
                             <Tag className="w-3.5 h-3.5 text-indigo-400" /> Categorias:
@@ -1651,9 +1735,9 @@ export const ActorsPage: React.FC = () => {
                               <button
                                 key={cat.id}
                                 onClick={() => setSelectedCategory(cat.id)}
-                                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold transition-all shrink-0 cursor-pointer border ${
+                                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold transition-colors shrink-0 cursor-pointer border ${
                                   isSelected
-                                    ? 'bg-indigo-600 text-white border-indigo-500 font-bold shadow-md shadow-indigo-950/30 scale-[1.02]'
+                                    ? 'bg-indigo-600 text-white border-indigo-500 font-bold'
                                     : 'bg-[#14141c] border-white/10 text-white/70 hover:text-white hover:border-white/20 hover:bg-white/5'
                                 }`}
                               >
@@ -1670,23 +1754,6 @@ export const ActorsPage: React.FC = () => {
                               </button>
                             );
                           })}
-
-                          {(selectedCategory !== 'all' || minRating > 0 || mediaTypeFilter !== 'all' || titleFilter || activeTab !== 'recommended') && (
-                            <button
-                              onClick={() => {
-                                setSelectedCategory('all');
-                                setMinRating(0);
-                                setMediaTypeFilter('all');
-                                setTitleFilter('');
-                                setActiveTab('recommended');
-                              }}
-                              className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold text-amber-400 hover:text-amber-300 bg-amber-500/10 border border-amber-500/20 transition-all shrink-0 cursor-pointer"
-                              title="Limpar todos os filtros aplicados"
-                            >
-                              <RotateCcw className="w-3 h-3" />
-                              <span>Redefinir Filtros</span>
-                            </button>
-                          )}
                         </div>
 
                         {/* GRID DE FILMES E SÉRIES DOS ATORES */}

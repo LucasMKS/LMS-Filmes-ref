@@ -430,11 +430,11 @@ export const RatingsPage: React.FC = () => {
             </div>
           </div>
 
-          {/* Abas, Filtros e Seletor de Layout */}
-          <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-white/[0.06]">
-            <div className="flex flex-wrap items-center gap-2.5 sm:gap-3">
-              {/* Abas */}
-              <div className="flex items-center bg-[#14141c] p-1 rounded-xl border border-white/[0.06] text-xs">
+          {/* Painel Unificado de Abas, Filtros e Ordenação */}
+          <div className="bg-[#14141c]/70 border border-white/[0.06] rounded-2xl p-3 sm:p-4 flex flex-col gap-3">
+            {/* Linha 1: Abas e Seletor de Modo de Exibição */}
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center bg-[#0d0d13] p-1 rounded-xl border border-white/[0.06] text-xs">
                 <button
                   onClick={() => setActiveTab('movies')}
                   className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-semibold transition-colors cursor-pointer ${
@@ -461,187 +461,191 @@ export const RatingsPage: React.FC = () => {
                 </button>
               </div>
 
-              {/* Divisor sutil */}
-              <div className="hidden sm:block h-5 w-px bg-white/[0.08]" />
-
-              {/* Filtro por Nota */}
-              <div className="relative flex items-center">
-                <div
-                  className={`pointer-events-none absolute left-3 flex items-center transition-colors ${
-                    selectedRating !== 'all' ? 'text-amber-400' : 'text-zinc-400'
-                  }`}
-                >
-                  <Star className={`w-3.5 h-3.5 ${selectedRating !== 'all' ? 'fill-amber-400' : ''}`} />
-                </div>
-                <select
-                  value={selectedRating}
-                  onChange={(e) => setSelectedRating(e.target.value)}
-                  className={`appearance-none text-xs font-semibold rounded-xl pl-8 pr-8 py-2 cursor-pointer transition-all focus:outline-none ${
-                    selectedRating !== 'all'
-                      ? 'bg-amber-500/10 text-amber-300 border border-amber-500/40 shadow-sm shadow-amber-500/10'
-                      : 'bg-[#14141c] text-zinc-300 border border-white/[0.08] hover:border-white/[0.15]'
-                  }`}
-                  title="Filtrar por Nota"
-                >
-                  <option value="all" className="bg-[#14141c] text-zinc-200">Todas as Notas</option>
-                  <optgroup label="Notas Mínimas" className="bg-[#14141c] text-zinc-400 font-semibold">
-                    <option value="min-9" className="bg-[#14141c] text-zinc-200 font-normal">9+ ★ (Excelente)</option>
-                    <option value="min-8" className="bg-[#14141c] text-zinc-200 font-normal">8+ ★ (Muito bom)</option>
-                    <option value="min-7" className="bg-[#14141c] text-zinc-200 font-normal">7+ ★ (Bom)</option>
-                    <option value="min-6" className="bg-[#14141c] text-zinc-200 font-normal">6+ ★ (Regular)</option>
-                  </optgroup>
-                  <optgroup label="Nota Específica" className="bg-[#14141c] text-zinc-400 font-semibold">
-                    <option value="exact-10" className="bg-[#14141c] text-zinc-200 font-normal">10 ★ (Obra-prima)</option>
-                    <option value="range-9" className="bg-[#14141c] text-zinc-200 font-normal">9 ★ (9.0 a 9.9)</option>
-                    <option value="range-8" className="bg-[#14141c] text-zinc-200 font-normal">8 ★ (8.0 a 8.9)</option>
-                    <option value="range-7" className="bg-[#14141c] text-zinc-200 font-normal">7 ★ (7.0 a 7.9)</option>
-                    <option value="range-6" className="bg-[#14141c] text-zinc-200 font-normal">6 ★ (6.0 a 6.9)</option>
-                    <option value="range-5" className="bg-[#14141c] text-zinc-200 font-normal">5 ★ (5.0 a 5.9)</option>
-                    <option value="range-under-5" className="bg-[#14141c] text-zinc-200 font-normal">Menor que 5 ★</option>
-                  </optgroup>
-                </select>
-                <div className="pointer-events-none absolute right-2.5 flex items-center text-zinc-500">
-                  <ChevronDown className="w-3.5 h-3.5" />
-                </div>
-              </div>
-
-              {/* Filtro por Ano */}
-              <div className="relative flex items-center">
-                <div
-                  className={`pointer-events-none absolute left-3 flex items-center transition-colors ${
-                    selectedYear !== 'all' ? 'text-indigo-400' : 'text-zinc-400'
-                  }`}
-                >
-                  <Calendar className="w-3.5 h-3.5" />
-                </div>
-                <select
-                  value={selectedYear}
-                  onChange={(e) => setSelectedYear(e.target.value)}
-                  className={`appearance-none text-xs font-semibold rounded-xl pl-8 pr-8 py-2 cursor-pointer transition-all focus:outline-none ${
-                    selectedYear !== 'all'
-                      ? 'bg-indigo-500/10 text-indigo-300 border border-indigo-500/40 shadow-sm shadow-indigo-500/10'
-                      : 'bg-[#14141c] text-zinc-300 border border-white/[0.08] hover:border-white/[0.15]'
-                  }`}
-                  title="Filtrar por Ano de Lançamento"
-                >
-                  <option value="all" className="bg-[#14141c] text-zinc-200">Todos os Anos</option>
-                  {availableDecades.length > 0 && (
-                    <optgroup label="Por Década" className="bg-[#14141c] text-zinc-400 font-semibold">
-                      {availableDecades.map((d) => (
-                        <option key={d.value} value={d.value} className="bg-[#14141c] text-zinc-200 font-normal">
-                          {d.label}
-                        </option>
-                      ))}
-                    </optgroup>
-                  )}
-                  {availableYears.length > 0 && (
-                    <optgroup label="Por Ano" className="bg-[#14141c] text-zinc-400 font-semibold">
-                      {availableYears.map((year) => (
-                        <option key={year} value={String(year)} className="bg-[#14141c] text-zinc-200 font-normal">
-                          {year}
-                        </option>
-                      ))}
-                    </optgroup>
-                  )}
-                </select>
-                <div className="pointer-events-none absolute right-2.5 flex items-center text-zinc-500">
-                  <ChevronDown className="w-3.5 h-3.5" />
-                </div>
-              </div>
-
-              {/* Ordenação */}
-              <div className="relative flex items-center">
-                <div className="pointer-events-none absolute left-3 flex items-center text-zinc-400">
-                  <ArrowUpDown className="w-3.5 h-3.5" />
-                </div>
-                <select
-                  value={sortBy}
-                  onChange={(e) => setSortBy(e.target.value as any)}
-                  className="appearance-none text-xs font-semibold rounded-xl pl-8 pr-8 py-2 cursor-pointer bg-[#14141c] text-zinc-300 border border-white/[0.08] hover:border-white/[0.15] focus:outline-none"
-                  title="Ordenar avaliações"
-                >
-                  <option value="rated-desc" className="bg-[#14141c]">Avaliação (mais recente)</option>
-                  <option value="rated-asc" className="bg-[#14141c]">Avaliação (mais antiga)</option>
-                  <option value="release-desc" className="bg-[#14141c]">Lançamento (mais novo)</option>
-                  <option value="release-asc" className="bg-[#14141c]">Lançamento (mais antigo)</option>
-                  <option value="rating-desc" className="bg-[#14141c]">Maior nota</option>
-                  <option value="rating-asc" className="bg-[#14141c]">Menor nota</option>
-                  <option value="rewatch-desc" className="bg-[#14141c]">Mais reassistidos</option>
-                  <option value="title-asc" className="bg-[#14141c]">Título (A–Z)</option>
-                </select>
-                <div className="pointer-events-none absolute right-2.5 flex items-center text-zinc-500">
-                  <ChevronDown className="w-3.5 h-3.5" />
-                </div>
-              </div>
-
-              {/* Toggles rápidos de QOL */}
-              <button
-                type="button"
-                onClick={() => setOnlyWithComment((v) => !v)}
-                className={`flex items-center gap-1.5 px-2.5 py-2 rounded-xl text-xs font-semibold transition-colors cursor-pointer border ${
-                  onlyWithComment
-                    ? 'bg-indigo-500/15 text-indigo-300 border-indigo-500/40'
-                    : 'bg-[#14141c] text-zinc-400 border-white/[0.08] hover:text-white'
-                }`}
-                title="Filtrar apenas avaliações com comentário"
-              >
-                <MessageSquare className="w-3.5 h-3.5" />
-                <span>Com comentário</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setOnlyRewatched((v) => !v)}
-                className={`flex items-center gap-1.5 px-2.5 py-2 rounded-xl text-xs font-semibold transition-colors cursor-pointer border ${
-                  onlyRewatched
-                    ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/40'
-                    : 'bg-[#14141c] text-zinc-400 border-white/[0.08] hover:text-white'
-                }`}
-                title="Filtrar apenas títulos reassistidos"
-              >
-                <Repeat className="w-3.5 h-3.5" />
-                <span>Reassistidos</span>
-              </button>
-
-              {/* Botão Limpar Filtros quando ativos */}
-              {(selectedRating !== 'all' || selectedYear !== 'all' || sortBy !== 'rated-desc' || onlyWithComment || onlyRewatched) && (
+              <div className="hidden lg:flex items-center gap-1 bg-[#0d0d13] p-1 rounded-xl border border-white/[0.06]">
                 <button
-                  onClick={handleResetFilters}
-                  className="flex items-center gap-1.5 px-2.5 py-2 rounded-xl text-xs font-medium text-zinc-400 hover:text-white bg-[#14141c] border border-white/[0.08] hover:border-white/[0.2] transition-colors cursor-pointer"
-                  title="Resetar filtros"
+                  onClick={() => handleViewModeChange('split')}
+                  title="Visão Lado a Lado (Filmes na Esquerda | Séries na Direita)"
+                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+                    viewMode === 'split'
+                      ? 'bg-indigo-500/20 text-indigo-300 border border-indigo-500/30'
+                      : 'text-zinc-400 hover:text-white border border-transparent'
+                  }`}
                 >
-                  <RotateCcw className="w-3 h-3 text-zinc-400" />
-                  <span>Limpar</span>
+                  <Columns2 className="w-3.5 h-3.5" />
+                  <span>Lado a Lado</span>
                 </button>
-              )}
+                <button
+                  onClick={() => handleViewModeChange('unified')}
+                  title="Grid Padrão por Aba"
+                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+                    viewMode === 'unified'
+                      ? 'bg-white/10 text-white border border-white/10'
+                      : 'text-zinc-400 hover:text-white border border-transparent'
+                  }`}
+                >
+                  <LayoutGrid className="w-3.5 h-3.5" />
+                  <span>Grid Padrão</span>
+                </button>
+              </div>
             </div>
 
-            {/* Seletor de Modo de Exibição */}
-            <div className="hidden lg:flex items-center gap-1 bg-[#14141c] p-1 rounded-xl border border-white/[0.06]">
-              <button
-                onClick={() => handleViewModeChange('split')}
-                title="Visão Lado a Lado (Filmes na Esquerda | Séries na Direita)"
-                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
-                  viewMode === 'split'
-                    ? 'bg-indigo-500/20 text-indigo-300 border border-indigo-500/30'
-                    : 'text-zinc-400 hover:text-white border border-transparent'
-                }`}
-              >
-                <Columns2 className="w-3.5 h-3.5" />
-                <span>Lado a Lado</span>
-              </button>
-              <button
-                onClick={() => handleViewModeChange('unified')}
-                title="Grid Padrão por Aba"
-                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
-                  viewMode === 'unified'
-                    ? 'bg-white/10 text-white border border-white/10'
-                    : 'text-zinc-400 hover:text-white border border-transparent'
-                }`}
-              >
-                <LayoutGrid className="w-3.5 h-3.5" />
-                <span>Grid Padrão</span>
-              </button>
+            {/* Linha 2: Nota, Ano, Order By, Toggles e Limpar */}
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-2.5 border-t border-white/[0.05]">
+              <div className="flex flex-wrap items-center gap-2.5">
+                {/* Filtro por Nota */}
+                <div className="relative flex items-center">
+                  <div
+                    className={`pointer-events-none absolute left-2.5 flex items-center transition-colors ${
+                      selectedRating !== 'all' ? 'text-amber-400' : 'text-zinc-400'
+                    }`}
+                  >
+                    <Star className={`w-3.5 h-3.5 ${selectedRating !== 'all' ? 'fill-amber-400' : ''}`} />
+                  </div>
+                  <select
+                    value={selectedRating}
+                    onChange={(e) => setSelectedRating(e.target.value)}
+                    className={`appearance-none text-xs font-semibold rounded-lg pl-8 pr-7 py-1.5 cursor-pointer transition-all focus:outline-none ${
+                      selectedRating !== 'all'
+                        ? 'bg-amber-500/15 text-amber-300 border border-amber-500/40'
+                        : 'bg-[#0d0d13] text-zinc-200 border border-white/[0.08] hover:border-white/[0.15]'
+                    }`}
+                    title="Filtrar por Nota"
+                  >
+                    <option value="all" className="bg-[#14141c] text-zinc-200">Todas as Notas</option>
+                    <optgroup label="Notas Mínimas" className="bg-[#14141c] text-zinc-400 font-semibold">
+                      <option value="min-9" className="bg-[#14141c] text-zinc-200 font-normal">9+ ★ (Excelente)</option>
+                      <option value="min-8" className="bg-[#14141c] text-zinc-200 font-normal">8+ ★ (Muito bom)</option>
+                      <option value="min-7" className="bg-[#14141c] text-zinc-200 font-normal">7+ ★ (Bom)</option>
+                      <option value="min-6" className="bg-[#14141c] text-zinc-200 font-normal">6+ ★ (Regular)</option>
+                    </optgroup>
+                    <optgroup label="Nota Específica" className="bg-[#14141c] text-zinc-400 font-semibold">
+                      <option value="exact-10" className="bg-[#14141c] text-zinc-200 font-normal">10 ★ (Obra-prima)</option>
+                      <option value="range-9" className="bg-[#14141c] text-zinc-200 font-normal">9 ★ (9.0 a 9.9)</option>
+                      <option value="range-8" className="bg-[#14141c] text-zinc-200 font-normal">8 ★ (8.0 a 8.9)</option>
+                      <option value="range-7" className="bg-[#14141c] text-zinc-200 font-normal">7 ★ (7.0 a 7.9)</option>
+                      <option value="range-6" className="bg-[#14141c] text-zinc-200 font-normal">6 ★ (6.0 a 6.9)</option>
+                      <option value="range-5" className="bg-[#14141c] text-zinc-200 font-normal">5 ★ (5.0 a 5.9)</option>
+                      <option value="range-under-5" className="bg-[#14141c] text-zinc-200 font-normal">Menor que 5 ★</option>
+                    </optgroup>
+                  </select>
+                  <div className="pointer-events-none absolute right-2 flex items-center text-zinc-500">
+                    <ChevronDown className="w-3.5 h-3.5" />
+                  </div>
+                </div>
+
+                {/* Filtro por Ano */}
+                <div className="relative flex items-center">
+                  <div
+                    className={`pointer-events-none absolute left-2.5 flex items-center transition-colors ${
+                      selectedYear !== 'all' ? 'text-indigo-400' : 'text-zinc-400'
+                    }`}
+                  >
+                    <Calendar className="w-3.5 h-3.5" />
+                  </div>
+                  <select
+                    value={selectedYear}
+                    onChange={(e) => setSelectedYear(e.target.value)}
+                    className={`appearance-none text-xs font-semibold rounded-lg pl-8 pr-7 py-1.5 cursor-pointer transition-all focus:outline-none ${
+                      selectedYear !== 'all'
+                        ? 'bg-indigo-500/15 text-indigo-300 border border-indigo-500/40'
+                        : 'bg-[#0d0d13] text-zinc-200 border border-white/[0.08] hover:border-white/[0.15]'
+                    }`}
+                    title="Filtrar por Ano de Lançamento"
+                  >
+                    <option value="all" className="bg-[#14141c] text-zinc-200">Todos os Anos</option>
+                    {availableDecades.length > 0 && (
+                      <optgroup label="Por Década" className="bg-[#14141c] text-zinc-400 font-semibold">
+                        {availableDecades.map((d) => (
+                          <option key={d.value} value={d.value} className="bg-[#14141c] text-zinc-200 font-normal">
+                            {d.label}
+                          </option>
+                        ))}
+                      </optgroup>
+                    )}
+                    {availableYears.length > 0 && (
+                      <optgroup label="Por Ano" className="bg-[#14141c] text-zinc-400 font-semibold">
+                        {availableYears.map((year) => (
+                          <option key={year} value={String(year)} className="bg-[#14141c] text-zinc-200 font-normal">
+                            {year}
+                          </option>
+                        ))}
+                      </optgroup>
+                    )}
+                  </select>
+                  <div className="pointer-events-none absolute right-2 flex items-center text-zinc-500">
+                    <ChevronDown className="w-3.5 h-3.5" />
+                  </div>
+                </div>
+
+                {/* Ordenação */}
+                <div className="flex items-center gap-1.5">
+                  <span className="text-[11px] font-semibold text-zinc-400 flex items-center gap-1">
+                    <ArrowUpDown className="w-3.5 h-3.5 text-zinc-400" /> Ordenar:
+                  </span>
+                  <select
+                    value={sortBy}
+                    onChange={(e) => setSortBy(e.target.value as any)}
+                    className="bg-[#0d0d13] border border-white/[0.08] rounded-lg px-2.5 py-1.5 text-xs font-semibold text-zinc-200 focus:outline-none focus:border-indigo-500 cursor-pointer"
+                    title="Ordenar avaliações"
+                  >
+                    <option value="rated-desc" className="bg-[#14141c]">Avaliação (mais recente)</option>
+                    <option value="rated-asc" className="bg-[#14141c]">Avaliação (mais antiga)</option>
+                    <option value="release-desc" className="bg-[#14141c]">Lançamento (mais novo)</option>
+                    <option value="release-asc" className="bg-[#14141c]">Lançamento (mais antigo)</option>
+                    <option value="rating-desc" className="bg-[#14141c]">Maior nota</option>
+                    <option value="rating-asc" className="bg-[#14141c]">Menor nota</option>
+                    <option value="rewatch-desc" className="bg-[#14141c]">Mais reassistidos</option>
+                    <option value="title-asc" className="bg-[#14141c]">Título (A–Z)</option>
+                  </select>
+                </div>
+
+                {/* Toggles rápidos de QOL */}
+                <div className="flex items-center bg-[#0d0d13] p-0.5 rounded-lg border border-white/[0.06] text-xs">
+                  <button
+                    type="button"
+                    onClick={() => setOnlyWithComment((v) => !v)}
+                    className={`flex items-center gap-1.5 px-2.5 py-1 rounded-md font-semibold transition-colors cursor-pointer ${
+                      onlyWithComment
+                        ? 'bg-indigo-500/20 text-indigo-300'
+                        : 'text-zinc-400 hover:text-white'
+                    }`}
+                    title="Filtrar apenas avaliações com comentário"
+                  >
+                    <MessageSquare className="w-3 h-3" />
+                    <span>Com comentário</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setOnlyRewatched((v) => !v)}
+                    className={`flex items-center gap-1.5 px-2.5 py-1 rounded-md font-semibold transition-colors cursor-pointer ${
+                      onlyRewatched
+                        ? 'bg-emerald-500/20 text-emerald-300'
+                        : 'text-zinc-400 hover:text-white'
+                    }`}
+                    title="Filtrar apenas títulos reassistidos"
+                  >
+                    <Repeat className="w-3 h-3" />
+                    <span>Reassistidos</span>
+                  </button>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-3 text-xs">
+                <span className="text-zinc-500">
+                  Exibindo <strong className="text-zinc-200">{totalCount}</strong>{' '}
+                  {totalCount === 1 ? 'item' : 'itens'}
+                </span>
+                {(selectedRating !== 'all' || selectedYear !== 'all' || sortBy !== 'rated-desc' || onlyWithComment || onlyRewatched || searchQuery.trim().length > 0) && (
+                  <button
+                    type="button"
+                    onClick={handleResetFilters}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white/[0.05] hover:bg-white/[0.1] text-zinc-300 hover:text-white font-semibold transition-colors cursor-pointer"
+                  >
+                    <RotateCcw className="w-3 h-3" /> Limpar filtros
+                  </button>
+                )}
+              </div>
             </div>
           </div>
         </div>
