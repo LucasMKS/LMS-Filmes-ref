@@ -73,7 +73,7 @@ export const MediaCard: React.FC<MediaCardProps> = ({
     releaseDate && /^\d{4}/.test(releaseDate.trim())
       ? parseInt(releaseDate.trim().slice(0, 4), 10)
       : null;
-  const isUpcoming = Boolean(releaseDate && releaseDate.trim() && !isMediaReleased(releaseDate));
+  const isUpcoming = !isMediaReleased(releaseDate);
   const detailUrl = type === 'movie' ? `/filmes/${id}` : `/series/${id}`;
   const hasUserRating = userRating && userRating.rating && Number(userRating.rating) > 0;
 
@@ -267,7 +267,7 @@ export const MediaCard: React.FC<MediaCardProps> = ({
           </Link>
           <div className="flex items-center justify-between gap-2">
             <p className="text-xs font-medium text-white/35 truncate">
-              {year ? year : 'Em breve'}
+              {year ? year : 'Sem data'}
             </p>
             {isUpcoming && (
               <span className="shrink-0 px-1.5 py-0.5 rounded-md bg-amber-500/15 border border-amber-500/30 text-[10px] font-bold text-amber-300">

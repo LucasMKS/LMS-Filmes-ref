@@ -409,7 +409,10 @@ export const WatchlistPage: React.FC = () => {
   const rouletteMovies = useMemo(
     () =>
       sortedMovies
-        .filter((m): m is EnrichedWatchlistMovie & { details: TmdbMovie } => Boolean(m.details))
+        .filter(
+          (m): m is EnrichedWatchlistMovie & { details: TmdbMovie } =>
+            Boolean(m.details) && isMediaReleased(m.details?.release_date)
+        )
         .map((m) => ({
           id: m.movieId,
           title: m.details.title,
@@ -422,7 +425,10 @@ export const WatchlistPage: React.FC = () => {
   const rouletteSeries = useMemo(
     () =>
       sortedSeries
-        .filter((s): s is EnrichedWatchlistSerie & { details: TmdbSerie } => Boolean(s.details))
+        .filter(
+          (s): s is EnrichedWatchlistSerie & { details: TmdbSerie } =>
+            Boolean(s.details) && isMediaReleased(s.details?.first_air_date)
+        )
         .map((s) => ({
           id: s.serieId,
           title: s.details.name,
@@ -431,6 +437,13 @@ export const WatchlistPage: React.FC = () => {
         })),
     [sortedSeries]
   );
+
+  const rouletteAvailableCount =
+    rouletteType === 'movie'
+      ? rouletteMovies.length
+      : rouletteType === 'serie'
+        ? rouletteSeries.length
+        : rouletteMovies.length + rouletteSeries.length;
 
   const spinRoulette = (selectedType: 'all' | 'movie' | 'serie') => {
     clearSpinInterval();
@@ -445,10 +458,10 @@ export const WatchlistPage: React.FC = () => {
       setIsSpinning(false);
       toast.error(
         selectedType === 'movie'
-          ? 'Nenhum filme disponível nos filtros atuais para sortear!'
+          ? 'Nenhum filme já lançado disponível nos filtros atuais para sortear!'
           : selectedType === 'serie'
-            ? 'Nenhuma série disponível nos filtros atuais para sortear!'
-            : 'Nenhum título disponível nos filtros atuais para sortear!'
+            ? 'Nenhuma série já lançada disponível nos filtros atuais para sortear!'
+            : 'Nenhum título já lançado disponível nos filtros atuais para sortear!'
       );
       return;
     }
@@ -469,7 +482,7 @@ export const WatchlistPage: React.FC = () => {
 
   const handleOpenRoulette = () => {
     if (rouletteMovies.length + rouletteSeries.length === 0) {
-      toast.error('Nenhum título disponível nos filtros atuais para sortear!');
+      toast.error('Nenhum título já lançado disponível nos filtros atuais para sortear!');
       return;
     }
     const initialType: 'all' | 'movie' | 'serie' =
@@ -478,13 +491,18 @@ export const WatchlistPage: React.FC = () => {
         : filterType === 'serie' && rouletteSeries.length > 0
           ? 'serie'
           : 'all';
+    clearSpinInterval();
+    setIsSpinning(false);
+    setRandomItem(null);
     setRouletteType(initialType);
-    spinRoulette(initialType);
+    setIsRandomDialogOpen(true);
   };
 
   const handleRouletteTypeChange = (nextType: 'all' | 'movie' | 'serie') => {
+    clearSpinInterval();
+    setIsSpinning(false);
+    setRandomItem(null);
     setRouletteType(nextType);
-    spinRoulette(nextType);
   };
 
   const handleCloseRoulette = () => {
@@ -1008,7 +1026,7 @@ export const WatchlistPage: React.FC = () => {
       </div>
 
       {/* Modal da Roleta da Watchlist */}
-      {isRandomDialogOpen && randomItem && (
+      {isRandomDialogOpen && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/80 backdrop-blur-sm animate-fade-in overflow-y-auto"
           onClick={handleCloseRoulette}
@@ -1018,10 +1036,18 @@ export const WatchlistPage: React.FC = () => {
             onClick={(e) => e.stopPropagation()}
           >
             <h2 className="mb-1.5 text-xl sm:text-2xl font-black text-white">
-              {isSpinning ? 'Sorteando da Watchlist...' : 'O Escolhido foi:'}
+              {isSpinning
+                ? 'Sorteando da Watchlist...'
+                : randomItem
+                  ? 'O Escolhido foi:'
+                  : 'Roleta da Watchlist'}
             </h2>
             <p className="text-zinc-400 text-xs mb-4">
-              {isSpinning ? 'Procurando a melhor opção para hoje...' : 'Que tal dar o play agora?'}
+              {isSpinning
+                ? 'Procurando a melhor opção para hoje...'
+                : randomItem
+                  ? 'Que tal dar o play agora?'
+                  : 'Escolha o tipo e sorteie entre os títulos já lançados'}
             </p>
 
             {/* Seletor de Tipo da Roleta: Ambos / Filmes / Séries */}
@@ -1029,7 +1055,7 @@ export const WatchlistPage: React.FC = () => {
               <button
                 type="button"
                 onClick={() => handleRouletteTypeChange('all')}
-                disabled={rouletteMovies.length + rouletteSeries.length === 0}
+                disabled={isSpinning || rouletteMovies.length + rouletteSeries.length === 0}
                 className={`flex items-center justify-center gap-1 px-2 py-1.5 rounded-lg font-semibold transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${
                   rouletteType === 'all'
                     ? 'bg-emerald-500 text-zinc-950 font-bold'
@@ -1042,7 +1068,7 @@ export const WatchlistPage: React.FC = () => {
               <button
                 type="button"
                 onClick={() => handleRouletteTypeChange('movie')}
-                disabled={rouletteMovies.length === 0}
+                disabled={isSpinning || rouletteMovies.length === 0}
                 className={`flex items-center justify-center gap-1 px-2 py-1.5 rounded-lg font-semibold transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${
                   rouletteType === 'movie'
                     ? 'bg-purple-600 text-white font-bold'
@@ -1056,7 +1082,7 @@ export const WatchlistPage: React.FC = () => {
               <button
                 type="button"
                 onClick={() => handleRouletteTypeChange('serie')}
-                disabled={rouletteSeries.length === 0}
+                disabled={isSpinning || rouletteSeries.length === 0}
                 className={`flex items-center justify-center gap-1 px-2 py-1.5 rounded-lg font-semibold transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${
                   rouletteType === 'serie'
                     ? 'bg-violet-600 text-white font-bold'
@@ -1069,53 +1095,105 @@ export const WatchlistPage: React.FC = () => {
               </button>
             </div>
 
-            <div className="relative aspect-[2/3] w-44 mx-auto mb-6 rounded-2xl overflow-hidden shadow-2xl border border-white/10">
-              {randomItem.poster ? (
-                <img
-                  src={`https://image.tmdb.org/t/p/w500${randomItem.poster}`}
-                  alt={randomItem.title}
-                  className={`w-full h-full object-cover transition-all duration-300 ${isSpinning ? 'blur-[2px] scale-105' : ''}`}
-                />
-              ) : (
-                <div className="w-full h-full bg-zinc-900 flex items-center justify-center">
-                  {randomItem.type === 'movie' ? (
-                    <Film className="w-12 h-12 text-zinc-700" />
+            {randomItem ? (
+              <>
+                <div className="relative aspect-[2/3] w-44 mx-auto mb-6 rounded-2xl overflow-hidden shadow-2xl border border-white/10">
+                  {randomItem.poster ? (
+                    <img
+                      src={`https://image.tmdb.org/t/p/w500${randomItem.poster}`}
+                      alt={randomItem.title}
+                      className={`w-full h-full object-cover transition-all duration-300 ${isSpinning ? 'blur-[2px] scale-105' : ''}`}
+                    />
                   ) : (
-                    <Tv className="w-12 h-12 text-zinc-700" />
+                    <div className="w-full h-full bg-zinc-900 flex items-center justify-center">
+                      {randomItem.type === 'movie' ? (
+                        <Film className="w-12 h-12 text-zinc-700" />
+                      ) : (
+                        <Tv className="w-12 h-12 text-zinc-700" />
+                      )}
+                    </div>
                   )}
+                  <div className="absolute top-2 right-2 px-2 py-0.5 rounded-lg text-[10px] font-bold bg-black/80 text-white border border-white/10">
+                    {randomItem.type === 'movie' ? 'Filme' : 'Série'}
+                  </div>
                 </div>
-              )}
-              <div className="absolute top-2 right-2 px-2 py-0.5 rounded-lg text-[10px] font-bold bg-black/80 text-white border border-white/10">
-                {randomItem.type === 'movie' ? 'Filme' : 'Série'}
-              </div>
-            </div>
 
-            <h3 className="text-lg font-extrabold text-white mb-6 line-clamp-2">{randomItem.title}</h3>
+                <h3 className="text-lg font-extrabold text-white mb-6 line-clamp-2">{randomItem.title}</h3>
 
-            <div className="flex flex-col sm:flex-row gap-2 justify-center">
-              <Link
-                to={randomItem.type === 'movie' ? `/filmes/${randomItem.id}` : `/series/${randomItem.id}`}
-                onClick={handleCloseRoulette}
-                className="flex-1 py-2.5 px-4 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-bold text-sm transition-colors"
-              >
-                Ver Detalhes
-              </Link>
-              <button
-                type="button"
-                onClick={() => spinRoulette(rouletteType)}
-                disabled={isSpinning}
-                className="py-2.5 px-4 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] text-zinc-200 font-semibold text-sm transition-colors disabled:opacity-50"
-              >
-                Sortear Outro
-              </button>
-              <button
-                type="button"
-                onClick={handleCloseRoulette}
-                className="py-2.5 px-4 rounded-xl bg-transparent hover:bg-white/[0.05] text-zinc-400 font-semibold text-sm transition-colors"
-              >
-                Fechar
-              </button>
-            </div>
+                <div className="flex flex-col sm:flex-row gap-2 justify-center">
+                  <Link
+                    to={randomItem.type === 'movie' ? `/filmes/${randomItem.id}` : `/series/${randomItem.id}`}
+                    onClick={handleCloseRoulette}
+                    className={`flex-1 py-2.5 px-4 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-bold text-sm transition-colors ${
+                      isSpinning ? 'pointer-events-none opacity-50' : ''
+                    }`}
+                  >
+                    Ver Detalhes
+                  </Link>
+                  <button
+                    type="button"
+                    onClick={() => spinRoulette(rouletteType)}
+                    disabled={isSpinning}
+                    className="py-2.5 px-4 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] text-zinc-200 font-semibold text-sm transition-colors disabled:opacity-50"
+                  >
+                    Sortear Outro
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleCloseRoulette}
+                    className="py-2.5 px-4 rounded-xl bg-transparent hover:bg-white/[0.05] text-zinc-400 font-semibold text-sm transition-colors"
+                  >
+                    Fechar
+                  </button>
+                </div>
+              </>
+            ) : (
+              <>
+                <div className="aspect-[2/3] w-44 mx-auto mb-6 rounded-2xl border border-dashed border-white/15 bg-[#0d0d13]/80 flex flex-col items-center justify-center p-4 gap-3">
+                  <div className="w-14 h-14 rounded-2xl bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center text-emerald-400">
+                    <Dices className="w-7 h-7" />
+                  </div>
+                  <div className="space-y-1">
+                    <p className="text-sm font-bold text-zinc-200">
+                      {rouletteAvailableCount}{' '}
+                      {rouletteType === 'movie'
+                        ? rouletteAvailableCount === 1
+                          ? 'filme'
+                          : 'filmes'
+                        : rouletteType === 'serie'
+                          ? rouletteAvailableCount === 1
+                            ? 'série'
+                            : 'séries'
+                          : rouletteAvailableCount === 1
+                            ? 'título'
+                            : 'títulos'}
+                    </p>
+                    <p className="text-[11px] text-zinc-500 leading-snug">
+                      Apenas títulos já lançados entram no sorteio
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex flex-col sm:flex-row gap-2 justify-center">
+                  <button
+                    type="button"
+                    onClick={() => spinRoulette(rouletteType)}
+                    disabled={rouletteAvailableCount === 0}
+                    className="flex-1 inline-flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-bold text-sm transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                  >
+                    <Dices className="w-4 h-4" />
+                    Sortear
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleCloseRoulette}
+                    className="py-2.5 px-4 rounded-xl bg-transparent hover:bg-white/[0.05] text-zinc-400 font-semibold text-sm transition-colors"
+                  >
+                    Fechar
+                  </button>
+                </div>
+              </>
+            )}
           </div>
         </div>
       )}
