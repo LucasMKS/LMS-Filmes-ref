@@ -189,8 +189,8 @@ export const RatingModal: React.FC<RatingModalProps> = ({
           comment: comment.trim() || undefined,
           rewatchCount,
         });
-        // Remove automaticamente da Watchlist ao avaliar ou reavaliar
-        useWatchlistStore.getState().removeSerieWatchlist(mediaId);
+        // Mantém a série acompanhada no LifeOS com status COMPLETED (sem removê-la)
+        useWatchlistStore.getState().markSerieCompleted(mediaId);
       }
       toast.success('Avaliação salva com sucesso!');
       onSuccess?.();

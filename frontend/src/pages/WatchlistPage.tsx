@@ -1,3 +1,4 @@
+import { useAuthStore } from '../store/useAuthStore';
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { Link } from 'react-router-dom';
 import { watchlistApi, movieApi, serieApi } from '../services/api';
@@ -24,6 +25,7 @@ import {
   Trash2,
   Users,
   RotateCcw,
+  Radio,
 } from 'lucide-react';
 import { toast } from 'sonner';
 
@@ -44,8 +46,9 @@ type EnrichedWatchlistSerie = WatchlistSerie & {
 export const WatchlistPage: React.FC = () => {
   const { movieRatings, serieRatings } = useUserRatingsStore();
   const watchlistStore = useWatchlistStore();
+  const owner = useAuthStore(state => state.user?.id);
 
-  const [filterType, setFilterType] = useState<'all' | 'movie' | 'serie'>('all');
+  const [filterType, setFilterType] = useState<'all' | 'movie' | 'serie' | 'completed'>('all');
   const [releaseFilter, setReleaseFilter] = useState<ReleaseFilter>('all');
   const [minRating, setMinRating] = useState<MinRatingFilter>('all');
   const [sortBy, setSortBy] = useState<SortOption>('added-desc');
@@ -57,7 +60,7 @@ export const WatchlistPage: React.FC = () => {
 
   const [movieItems, setMovieItems] = useState<EnrichedWatchlistMovie[]>(() => {
     try {
-      const cached = sessionStorage.getItem('lms_wl_cached_movies');
+      const cached = sessionStorage.getItem('lms_wl_cached_movies:' + owner);
       return cached ? JSON.parse(cached) : [];
     } catch {
       return [];
@@ -65,7 +68,7 @@ export const WatchlistPage: React.FC = () => {
   });
   const [serieItems, setSerieItems] = useState<EnrichedWatchlistSerie[]>(() => {
     try {
-      const cached = sessionStorage.getItem('lms_wl_cached_series');
+      const cached = sessionStorage.getItem('lms_wl_cached_series:' + owner);
       return cached ? JSON.parse(cached) : [];
     } catch {
       return [];
@@ -74,8 +77,8 @@ export const WatchlistPage: React.FC = () => {
 
   const [loading, setLoading] = useState(() => {
     try {
-      const hasMovies = sessionStorage.getItem('lms_wl_cached_movies');
-      const hasSeries = sessionStorage.getItem('lms_wl_cached_series');
+      const hasMovies = sessionStorage.getItem('lms_wl_cached_movies:' + owner);
+      const hasSeries = sessionStorage.getItem('lms_wl_cached_series:' + owner);
       return !(hasMovies || hasSeries);
     } catch {
       return true;
@@ -190,8 +193,8 @@ export const WatchlistPage: React.FC = () => {
       setSerieItems(loadedSeries);
 
       try {
-        sessionStorage.setItem('lms_wl_cached_movies', JSON.stringify(loadedMovies));
-        sessionStorage.setItem('lms_wl_cached_series', JSON.stringify(loadedSeries));
+        sessionStorage.setItem('lms_wl_cached_movies:' + owner, JSON.stringify(loadedMovies));
+        sessionStorage.setItem('lms_wl_cached_series:' + owner, JSON.stringify(loadedSeries));
       } catch {
         // quota exceeded or private mode
       }
@@ -209,7 +212,7 @@ export const WatchlistPage: React.FC = () => {
       setMovieItems((prev) => {
         const next = prev.filter((m) => m.movieId !== movieId);
         try {
-          sessionStorage.setItem('lms_wl_cached_movies', JSON.stringify(next));
+          sessionStorage.setItem('lms_wl_cached_movies:' + owner, JSON.stringify(next));
         } catch {}
         return next;
       });
@@ -226,7 +229,7 @@ export const WatchlistPage: React.FC = () => {
       setSerieItems((prev) => {
         const next = prev.filter((s) => s.serieId !== serieId);
         try {
-          sessionStorage.setItem('lms_wl_cached_series', JSON.stringify(next));
+          sessionStorage.setItem('lms_wl_cached_series:' + owner, JSON.stringify(next));
         } catch {}
         return next;
       });
@@ -261,11 +264,21 @@ export const WatchlistPage: React.FC = () => {
     }
   };
 
+  const activeSerieItems = useMemo(
+    () => serieItems.filter((s) => (s.status || '').toUpperCase() !== 'COMPLETED'),
+    [serieItems]
+  );
+
+  const completedSerieItems = useMemo(
+    () => serieItems.filter((s) => (s.status || '').toUpperCase() === 'COMPLETED'),
+    [serieItems]
+  );
+
   const upcomingCount = useMemo(() => {
     const mCount = movieItems.filter((m) => m.details && !isMediaReleased(m.details.release_date)).length;
-    const sCount = serieItems.filter((s) => s.details && !isMediaReleased(s.details.first_air_date)).length;
+    const sCount = activeSerieItems.filter((s) => s.details && !isMediaReleased(s.details.first_air_date)).length;
     return mCount + sCount;
-  }, [movieItems, serieItems]);
+  }, [movieItems, activeSerieItems]);
 
   const hasActiveFilters =
     filterType !== 'all' ||
@@ -306,7 +319,7 @@ export const WatchlistPage: React.FC = () => {
   }, [movieItems, q, matchedMediaKeys, releaseFilter, minRatingNum]);
 
   const filteredSeries = useMemo(() => {
-    return serieItems.filter((item) => {
+    return activeSerieItems.filter((item) => {
       const name = (item.details?.name || item.fallbackMovie?.title || '').toLowerCase();
       if (q) {
         const titleMatches = name.includes(q);
@@ -323,7 +336,27 @@ export const WatchlistPage: React.FC = () => {
 
       return true;
     });
-  }, [serieItems, q, matchedMediaKeys, releaseFilter, minRatingNum]);
+  }, [activeSerieItems, q, matchedMediaKeys, releaseFilter, minRatingNum]);
+
+  const filteredCompletedSeries = useMemo(() => {
+    return completedSerieItems.filter((item) => {
+      const name = (item.details?.name || item.fallbackMovie?.title || '').toLowerCase();
+      if (q) {
+        const titleMatches = name.includes(q);
+        const actorMatches = matchedMediaKeys.has(`tv-${item.serieId}`);
+        if (!titleMatches && !actorMatches) return false;
+      }
+
+      const relDate = item.details?.first_air_date || item.fallbackMovie?.release_date;
+      if (releaseFilter === 'released' && !isMediaReleased(relDate)) return false;
+      if (releaseFilter === 'upcoming' && isMediaReleased(relDate)) return false;
+
+      const vote = item.details?.vote_average ?? item.fallbackMovie?.vote_average ?? 0;
+      if (minRatingNum > 0 && vote < minRatingNum) return false;
+
+      return true;
+    });
+  }, [completedSerieItems, q, matchedMediaKeys, releaseFilter, minRatingNum]);
 
   type UnifiedItem =
     | { type: 'movie'; data: EnrichedWatchlistMovie }
@@ -394,6 +427,10 @@ export const WatchlistPage: React.FC = () => {
 
   const unifiedList = useMemo(() => {
     const list: UnifiedItem[] = [];
+    if (filterType === 'completed') {
+      filteredCompletedSeries.forEach((s) => list.push({ type: 'serie', data: s }));
+      return sortUnified(list);
+    }
     if (filterType === 'all' || filterType === 'movie') {
       filteredMovies.forEach((m) => list.push({ type: 'movie', data: m }));
     }
@@ -401,7 +438,7 @@ export const WatchlistPage: React.FC = () => {
       filteredSeries.forEach((s) => list.push({ type: 'serie', data: s }));
     }
     return sortUnified(list);
-  }, [filterType, filteredMovies, filteredSeries, sortBy]);
+  }, [filterType, filteredMovies, filteredSeries, filteredCompletedSeries, sortBy]);
 
   const totalCount = unifiedList.length;
   const visibleItems = unifiedList.slice(0, visibleLimit);
@@ -671,6 +708,7 @@ export const WatchlistPage: React.FC = () => {
         voteAverage={item.details.vote_average || 0}
         releaseDate={item.details.first_air_date}
         type="serie"
+        watchlistStatusInitial={item.status || 'PLANNING'}
         userRating={serieRatings[item.serieId] || null}
         onWatchlistChange={(_, status) => {
           if (!status) handleRemoveSerie(item.serieId);
@@ -688,7 +726,7 @@ export const WatchlistPage: React.FC = () => {
             <div>
               <h1 className="text-2xl font-black text-white flex items-center gap-2">
                 <Bookmark className="w-6 h-6 text-emerald-400" />
-                Minha Watchlist ({movieItems.length + serieItems.length})
+                Minha Watchlist ({movieItems.length + activeSerieItems.length})
               </h1>
               <p className="text-xs text-zinc-400 mt-1">
                 Filmes e séries que você quer assistir
@@ -761,6 +799,17 @@ export const WatchlistPage: React.FC = () => {
                   >
                     <Tv className="w-3.5 h-3.5" /> Séries ({filteredSeries.length})
                   </button>
+                  {(completedSerieItems.length > 0 || filterType === 'completed') && (
+                    <button
+                      onClick={() => setFilterType('completed')}
+                      title="Séries concluídas/avaliadas que continuam sincronizadas com o LifeOS"
+                      className={`flex items-center gap-1 px-3 py-1.5 rounded-lg font-semibold transition-colors ${
+                        filterType === 'completed' ? 'bg-sky-600 text-white font-bold' : 'text-zinc-400 hover:text-white'
+                      }`}
+                    >
+                      <Radio className="w-3.5 h-3.5" /> Acompanhando ({filteredCompletedSeries.length})
+                    </button>
+                  )}
                 </div>
 
                 {/* Release Status Filter */}
@@ -911,11 +960,20 @@ export const WatchlistPage: React.FC = () => {
           </div>
         </div>
 
+        {filterType === 'completed' && (
+          <div className="mb-6 flex items-center gap-2.5 rounded-xl border border-sky-500/20 bg-sky-500/10 px-4 py-3 text-xs text-sky-200">
+            <Radio className="w-4 h-4 text-sky-400 shrink-0" />
+            <span>
+              Séries concluídas que continuam sincronizadas com o <strong>LifeOS</strong> para acompanhar novas temporadas, histórico de episódios e rewatch. Elas não aparecem na Roleta nem na aba principal da Watchlist.
+            </span>
+          </div>
+        )}
+
         {loading ? (
           <div className="flex items-center justify-center py-20">
             <div className="w-10 h-10 border-4 border-emerald-500 border-t-transparent rounded-full animate-spin" />
           </div>
-        ) : filteredMovies.length === 0 && filteredSeries.length === 0 ? (
+        ) : (filterType === 'completed' ? filteredCompletedSeries.length === 0 : filteredMovies.length === 0 && filteredSeries.length === 0) ? (
           <div className="text-center py-20 bg-[#14141c]/50 rounded-2xl border border-white/[0.06]">
             <Bookmark className="w-12 h-12 text-zinc-600 mx-auto mb-3" />
             <h3 className="text-lg font-bold text-zinc-300">Nenhum título encontrado</h3>
@@ -934,7 +992,7 @@ export const WatchlistPage: React.FC = () => {
               </button>
             )}
           </div>
-        ) : viewMode === 'split' ? (
+        ) : viewMode === 'split' && filterType !== 'completed' ? (
           /* MODO LADO A LADO (SPLIT VIEW) */
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
             {/* Coluna da Esquerda: Filmes */}

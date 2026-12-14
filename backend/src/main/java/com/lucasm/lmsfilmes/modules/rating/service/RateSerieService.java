@@ -72,12 +72,23 @@ public class RateSerieService {
 
         RatingSerie saved = serieRatingRepository.save(serie);
 
-        // Remove automaticamente da watchlist ao avaliar ou re-avaliar
+        // Mantém a série na tabela watchlist_series com status COMPLETED para acompanhamento
+        // persistente no LifeOS (histórico de episódios, novas temporadas e rewatch),
+        // sem poluir a aba ativa da Watchlist no LMS Filmes.
         try {
-            watchlistSerieRepository.findByUserIdAndSerieId(userId, request.getSerieId())
-                    .ifPresent(watchlistSerieRepository::delete);
+            com.lucasm.lmsfilmes.modules.favorite.model.WatchlistSerie ws = watchlistSerieRepository
+                    .findByUserIdAndSerieId(userId, request.getSerieId())
+                    .orElseGet(() -> {
+                        com.lucasm.lmsfilmes.modules.favorite.model.WatchlistSerie created =
+                                new com.lucasm.lmsfilmes.modules.favorite.model.WatchlistSerie();
+                        created.setUserId(userId);
+                        created.setSerieId(request.getSerieId());
+                        return created;
+                    });
+            ws.setStatus(com.lucasm.lmsfilmes.modules.favorite.model.WatchlistStatus.COMPLETED);
+            watchlistSerieRepository.save(ws);
         } catch (Exception e) {
-            log.warn("Não foi possível remover série {} da watchlist: {}", request.getSerieId(), e.getMessage());
+            log.warn("Não foi possível atualizar série {} para COMPLETED na watchlist: {}", request.getSerieId(), e.getMessage());
         }
 
         if (!"lifeos".equalsIgnoreCase(syncSource)) {

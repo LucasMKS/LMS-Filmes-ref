@@ -26,7 +26,8 @@ import {
   Play, 
   Layers, 
   Edit3,
-  ExternalLink
+  ExternalLink,
+  Radio
 } from 'lucide-react';
 import { toast } from 'sonner';
 
@@ -42,8 +43,11 @@ export const SerieDetailsPage: React.FC = () => {
   const setSerieFavorite = useFavoritesStore((state) => state.setSerieFavorite);
 
   const isInWatchlist = useWatchlistStore((state) => state.inWatchlist(serieId, 'serie'));
+  const serieWatchlistStatus = useWatchlistStore((state) => state.getSerieStatus(serieId));
   const toggleWatchlist = useWatchlistStore((state) => state.toggleWatchlist);
   const setSerieWatchlist = useWatchlistStore((state) => state.setSerieWatchlist);
+  const setSerieTrackingStatus = useWatchlistStore((state) => state.setSerieTrackingStatus);
+  const isCompletedTracking = serieWatchlistStatus === 'COMPLETED';
 
   const [serie, setSerie] = useState<TmdbSerieDetail | null>(null);
   const [fallbackMovie, setFallbackMovie] = useState<TmdbMovie | null>(null);
@@ -122,8 +126,9 @@ export const SerieDetailsPage: React.FC = () => {
         setSerieFavorite(serieId, isFav);
       }
       if (watchRes.status === 'fulfilled') {
-        const inList = Boolean(watchRes.value.data && watchRes.value.data.status);
-        setSerieWatchlist(serieId, inList);
+        const status = watchRes.value.data?.status ?? null;
+        const inList = Boolean(watchRes.value.data && (watchRes.value.data.isWatchlist ?? status));
+        setSerieWatchlist(serieId, inList, status);
       }
       if (rateRes.status === 'fulfilled' && rateRes.value.data) {
         setUserRating(rateRes.value.data.rating);
@@ -165,11 +170,17 @@ export const SerieDetailsPage: React.FC = () => {
       return;
     }
     try {
+      if (!isInWatchlist && userRating !== null) {
+        await setSerieTrackingStatus(serieId, 'COMPLETED');
+        toast.success('Série adicionada ao acompanhamento do LifeOS!');
+        return;
+      }
+      const wasCompleted = isCompletedTracking;
       const isNowIn = await toggleWatchlist(serieId, 'serie');
       if (isNowIn) {
         toast.success('Adicionado à watchlist!');
       } else {
-        toast.info('Removido da watchlist');
+        toast.info(wasCompleted ? 'Parou de acompanhar no LifeOS' : 'Removido da watchlist');
       }
     } catch (err) {
       toast.error('Erro ao atualizar watchlist');
@@ -567,19 +578,41 @@ export const SerieDetailsPage: React.FC = () => {
                 </button>
               )}
 
-              {/* Watchlist toggle button */}
+              {/* Watchlist / LifeOS Tracking toggle button */}
               <button
                 type="button"
                 onClick={handleToggleWatchlist}
                 className={`flex items-center gap-2 px-4 py-2.5 text-sm font-semibold rounded-xl border transition-all cursor-pointer ${
-                  isInWatchlist
-                    ? 'bg-emerald-500/20 border-emerald-500/50 text-emerald-400 hover:bg-emerald-500/30'
-                    : 'bg-zinc-900 border-zinc-800 text-zinc-300 hover:text-white hover:bg-zinc-800'
+                  isCompletedTracking
+                    ? 'bg-sky-500/20 border-sky-500/50 text-sky-300 hover:bg-sky-500/30'
+                    : isInWatchlist
+                      ? 'bg-emerald-500/20 border-emerald-500/50 text-emerald-400 hover:bg-emerald-500/30'
+                      : 'bg-zinc-900 border-zinc-800 text-zinc-300 hover:text-white hover:bg-zinc-800'
                 }`}
-                title={isInWatchlist ? 'Remover da Watchlist' : 'Adicionar à Watchlist'}
+                title={
+                  isCompletedTracking
+                    ? 'Série acompanhada no LifeOS (novas temporadas e rewatch). Clique para parar de acompanhar.'
+                    : isInWatchlist
+                      ? 'Remover da Watchlist'
+                      : userRating !== null
+                        ? 'Acompanhar no LifeOS para receber novas temporadas e controlar rewatch'
+                        : 'Adicionar à Watchlist'
+                }
               >
-                <Bookmark className={`w-4 h-4 ${isInWatchlist ? 'fill-emerald-400 text-emerald-400' : ''}`} />
-                <span>{isInWatchlist ? 'Na Watchlist' : 'Quero Assistir'}</span>
+                {isCompletedTracking || (!isInWatchlist && userRating !== null) ? (
+                  <Radio className={`w-4 h-4 ${isCompletedTracking ? 'text-sky-300' : 'text-sky-400'}`} />
+                ) : (
+                  <Bookmark className={`w-4 h-4 ${isInWatchlist ? 'fill-emerald-400 text-emerald-400' : ''}`} />
+                )}
+                <span>
+                  {isCompletedTracking
+                    ? 'Acompanhando'
+                    : isInWatchlist
+                      ? 'Na Watchlist'
+                      : userRating !== null
+                        ? 'Acompanhar no LifeOS'
+                        : 'Quero Assistir'}
+                </span>
               </button>
 
               {/* Favorite button */}

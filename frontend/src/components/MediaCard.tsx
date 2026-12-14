@@ -53,10 +53,16 @@ export const MediaCard: React.FC<MediaCardProps> = ({
       ? state.watchlistMovieIds.has(Number(id))
       : state.watchlistSerieIds.has(Number(id))
   );
+  const serieWatchlistStatus = useWatchlistStore((state) =>
+    type === 'serie' ? state.serieStatuses[Number(id)] || null : null
+  );
   const toggleWatchlistStore = useWatchlistStore((state) => state.toggleWatchlist);
 
   const isFavorite = isFavoriteInitial !== undefined ? isFavoriteInitial : isFavInStore;
   const inWatchlist = watchlistStatusInitial !== undefined ? Boolean(watchlistStatusInitial) : isInWatchlistStore;
+  const isCompletedTracking =
+    type === 'serie' &&
+    ((watchlistStatusInitial ?? serieWatchlistStatus)?.toUpperCase() === 'COMPLETED');
 
   const [loadingFav, setLoadingFav] = useState(false);
   const [loadingWatchlist, setLoadingWatchlist] = useState(false);
@@ -194,13 +200,27 @@ export const MediaCard: React.FC<MediaCardProps> = ({
             type="button"
             onClick={handleToggleWatchlist}
             disabled={loadingWatchlist}
-            aria-label={inWatchlist ? 'Remover da Watchlist' : 'Adicionar à Watchlist'}
+            aria-label={
+              isCompletedTracking
+                ? 'Parar de acompanhar no LifeOS'
+                : inWatchlist
+                  ? 'Remover da Watchlist'
+                  : 'Adicionar à Watchlist'
+            }
             className={`h-8 w-8 rounded-full border transition-all duration-300 hover:scale-110 flex items-center justify-center ${
-              inWatchlist
-                ? 'border-emerald-500/50 bg-emerald-600/90 text-white shadow-[0_4px_12px_rgba(16,185,129,0.35)] backdrop-blur-sm hover:bg-emerald-500'
-                : 'border-white/10 bg-[#0a0a0f]/60 text-white/60 backdrop-blur-sm hover:bg-[#0a0a0f]/90 hover:text-white hover:border-white/20'
+              isCompletedTracking
+                ? 'border-sky-500/50 bg-sky-600/90 text-white shadow-[0_4px_12px_rgba(2,132,199,0.35)] backdrop-blur-sm hover:bg-sky-500'
+                : inWatchlist
+                  ? 'border-emerald-500/50 bg-emerald-600/90 text-white shadow-[0_4px_12px_rgba(16,185,129,0.35)] backdrop-blur-sm hover:bg-emerald-500'
+                  : 'border-white/10 bg-[#0a0a0f]/60 text-white/60 backdrop-blur-sm hover:bg-[#0a0a0f]/90 hover:text-white hover:border-white/20'
             }`}
-            title={inWatchlist ? 'Na Watchlist' : 'Adicionar à Watchlist'}
+            title={
+              isCompletedTracking
+                ? 'Acompanhando no LifeOS (Concluída) • Clique para parar'
+                : inWatchlist
+                  ? 'Na Watchlist'
+                  : 'Adicionar à Watchlist'
+            }
           >
             <Bookmark className={`h-3.5 w-3.5 ${inWatchlist ? 'fill-current' : ''}`} />
           </button>

@@ -149,6 +149,7 @@ public class WatchlistService {
         ws.setStatus(status);
         watchlistSerieRepository.save(ws);
         eventPublisher.publishEvent(new CatalogSyncEvent(serieId, null, null, true));
+        lifeOsWebhookClient.notifyWatchlistChanged(String.valueOf(userId), "SERIES", serieId, true);
         return new WatchlistStatusResponse(true, status);
     }
 
@@ -188,7 +189,10 @@ public class WatchlistService {
         Long userId = authService.getUserIdByIdentifier(email);
         if (userId != null) {
             watchlistMovieRepository.findByUserIdAndMovieId(userId, movieId)
-                    .ifPresent(watchlistMovieRepository::delete);
+                    .ifPresent(wm -> {
+                        watchlistMovieRepository.delete(wm);
+                        lifeOsWebhookClient.notifyWatchlistChanged(String.valueOf(userId), "MOVIE", movieId, false);
+                    });
         }
     }
 
@@ -197,7 +201,10 @@ public class WatchlistService {
         Long userId = authService.getUserIdByIdentifier(email);
         if (userId != null) {
             watchlistSerieRepository.findByUserIdAndSerieId(userId, serieId)
-                    .ifPresent(watchlistSerieRepository::delete);
+                    .ifPresent(ws -> {
+                        watchlistSerieRepository.delete(ws);
+                        lifeOsWebhookClient.notifyWatchlistChanged(String.valueOf(userId), "SERIES", serieId, false);
+                    });
         }
     }
 
