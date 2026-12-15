@@ -177,12 +177,12 @@ export const watchlistApi = {
   getUserMovies: async () => apiClient.get<WatchlistMovieItem[]>('/watchlist/movies'),
   getUserSeries: async () => apiClient.get<WatchlistSerieItem[]>('/watchlist/series'),
   setMovieStatus: async (movieId: number, status: string) =>
-    apiClient.post<WatchlistMovieItem>('/watchlist/movie', { movieId, status }),
+    apiClient.patch<WatchlistStatusResponse>('/watchlist/movie/status', { movieId, status }),
   removeMovie: async (movieId: number) => apiClient.delete<SimpleApiResponse>(`/watchlist/movie/${movieId}`),
   checkMovie: async (movieId: number) => apiClient.get<WatchlistStatusResponse>(`/watchlist/movie/status/${movieId}`),
 
   setSerieStatus: async (serieId: number, status: string) =>
-    apiClient.post<WatchlistSerieItem>('/watchlist/serie', { serieId, status }),
+    apiClient.patch<WatchlistStatusResponse>('/watchlist/serie/status', { serieId, status }),
   removeSerie: async (serieId: number) => apiClient.delete<SimpleApiResponse>(`/watchlist/serie/${serieId}`),
   checkSerie: async (serieId: number) => apiClient.get<WatchlistStatusResponse>(`/watchlist/serie/status/${serieId}`),
 };

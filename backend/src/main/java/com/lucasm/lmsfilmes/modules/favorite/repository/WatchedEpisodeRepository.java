@@ -15,6 +15,8 @@ public interface WatchedEpisodeRepository extends JpaRepository<WatchedEpisode, 
     List<WatchedEpisode> findByUserIdAndSerieIdOrderBySeasonNumberAscEpisodeNumberAsc(
             String userId, String serieId);
 
+    List<WatchedEpisode> findByUserIdAndSerieIdIn(String userId, List<String> serieIds);
+
     long countByUserIdAndSerieId(String userId, String serieId);
 
     void deleteByUserIdAndSerieIdAndSeasonNumberAndEpisodeNumber(

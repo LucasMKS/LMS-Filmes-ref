@@ -25,6 +25,7 @@ public class WatchlistService {
 
     private final WatchlistMovieRepository watchlistMovieRepository;
     private final WatchlistSerieRepository watchlistSerieRepository;
+    private final com.lucasm.lmsfilmes.modules.rating.repository.SerieRatingRepository ratings;
     private final AuthService authService;
     private final ApplicationEventPublisher eventPublisher;
     private final LifeOsWebhookClient lifeOsWebhookClient;
@@ -72,6 +73,7 @@ public class WatchlistService {
         wm.setStatus(status);
         watchlistMovieRepository.save(wm);
         eventPublisher.publishEvent(new CatalogSyncEvent(movieId, null, null, false));
+        lifeOsWebhookClient.notifyWatchlistChanged(String.valueOf(userId), "MOVIE", movieId, true);
         return new WatchlistStatusResponse(true, status);
     }
 
@@ -113,24 +115,13 @@ public class WatchlistService {
         Long userId = authService.getUserIdByIdentifier(email);
         if (userId == null) throw new ResourceNotFoundException("Usuário não encontrado: " + email);
 
-        WatchlistStatus finalStatus = status != null ? status : WatchlistStatus.PLAN_TO_WATCH;
-        Optional<WatchlistSerie> opt = watchlistSerieRepository.findByUserIdAndSerieId(userId, serieId);
-
-        if (opt.isPresent()) {
-            watchlistSerieRepository.delete(opt.get());
-            lifeOsWebhookClient.notifyWatchlistChanged(String.valueOf(userId), "SERIES", serieId, false);
+        Optional<WatchlistSerie> current = watchlistSerieRepository.findByUserIdAndSerieId(userId, serieId);
+        if (current.isPresent() && current.get().getStatus() != WatchlistStatus.DROPPED) {
+            watchlistSerieRepository.delete(current.get());
+            lifeOsWebhookClient.notifyWatchlistChanged(userId.toString(), "SERIES", serieId, false);
             return new WatchlistStatusResponse(false, null);
-        } else {
-            WatchlistSerie ws = new WatchlistSerie();
-            ws.setUserId(userId);
-            ws.setSerieId(serieId);
-            ws.setStatus(finalStatus);
-            watchlistSerieRepository.save(ws);
-
-            eventPublisher.publishEvent(new CatalogSyncEvent(serieId, null, null, true));
-            lifeOsWebhookClient.notifyWatchlistChanged(String.valueOf(userId), "SERIES", serieId, true);
-            return new WatchlistStatusResponse(true, finalStatus);
         }
+        return updateSerieStatus(serieId, status == null ? WatchlistStatus.PLAN_TO_WATCH : status, email);
     }
 
     @Transactional
@@ -146,11 +137,17 @@ public class WatchlistService {
                     return newWs;
                 });
 
+        // Reassistir e adiar no LifeOS não recolocam uma série avaliada na fila do LMS.
+        if (status != WatchlistStatus.DROPPED && status != WatchlistStatus.COMPLETED
+                && ratings.findBySerieIdAndUserId(serieId, userId).filter(r -> r.getRating() != null).isPresent()) {
+            status = WatchlistStatus.COMPLETED;
+        }
         ws.setStatus(status);
         watchlistSerieRepository.save(ws);
         eventPublisher.publishEvent(new CatalogSyncEvent(serieId, null, null, true));
-        lifeOsWebhookClient.notifyWatchlistChanged(String.valueOf(userId), "SERIES", serieId, true);
-        return new WatchlistStatusResponse(true, status);
+        boolean followed = status != WatchlistStatus.DROPPED;
+        lifeOsWebhookClient.notifyWatchlistChanged(String.valueOf(userId), "SERIES", serieId, followed);
+        return new WatchlistStatusResponse(followed, followed ? status : null);
     }
 
     public WatchlistStatusResponse getSerieWatchlistStatus(String serieId, String email) {
@@ -158,6 +155,7 @@ public class WatchlistService {
         if (userId == null) return new WatchlistStatusResponse(false, null);
 
         return watchlistSerieRepository.findByUserIdAndSerieId(userId, serieId)
+                .filter(ws -> ws.getStatus() != WatchlistStatus.DROPPED)
                 .map(ws -> new WatchlistStatusResponse(true, ws.getStatus()))
                 .orElse(new WatchlistStatusResponse(false, null));
     }
@@ -173,6 +171,7 @@ public class WatchlistService {
             map.put(id, new WatchlistStatusResponse(false, null));
         }
         for (WatchlistSerie ws : list) {
+            if (ws.getStatus() == WatchlistStatus.DROPPED) continue;
             map.put(ws.getSerieId(), new WatchlistStatusResponse(true, ws.getStatus()));
         }
         return map;
@@ -181,7 +180,8 @@ public class WatchlistService {
     public List<WatchlistSerie> getUserWatchlistSeries(String email) {
         Long userId = authService.getUserIdByIdentifier(email);
         if (userId == null) return List.of();
-        return watchlistSerieRepository.findByUserIdOrderByAddedAtDesc(userId);
+        return watchlistSerieRepository.findByUserIdOrderByAddedAtDesc(userId).stream()
+                .filter(item -> item.getStatus() != WatchlistStatus.DROPPED).toList();
     }
 
     @Transactional

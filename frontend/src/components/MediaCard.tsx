@@ -118,11 +118,12 @@ export const MediaCard: React.FC<MediaCardProps> = ({
     setLoadingWatchlist(true);
     try {
       const nextIn = await toggleWatchlistStore(id, type);
-      onWatchlistChange?.(id, nextIn ? 'PLANNING' : null);
+      const status = nextIn ? (type === 'serie' ? useWatchlistStore.getState().getSerieStatus(id) : 'PLANNING') : null;
+      onWatchlistChange?.(id, status);
       if (nextIn) {
-        toast.success('Adicionado à watchlist!');
+        toast.success(status === 'COMPLETED' ? 'Acompanhando no LifeOS' : 'Adicionado à watchlist!');
       } else {
-        toast.info('Removido da watchlist');
+        toast.info(isCompletedTracking ? 'Parou de acompanhar no LifeOS' : 'Removido da watchlist');
       }
     } catch {
       toast.error('Erro ao atualizar watchlist');
@@ -216,7 +217,7 @@ export const MediaCard: React.FC<MediaCardProps> = ({
             }`}
             title={
               isCompletedTracking
-                ? 'Acompanhando no LifeOS (Concluída) • Clique para parar'
+                ? 'Acompanhando no LifeOS • Clique para parar'
                 : inWatchlist
                   ? 'Na Watchlist'
                   : 'Adicionar à Watchlist'

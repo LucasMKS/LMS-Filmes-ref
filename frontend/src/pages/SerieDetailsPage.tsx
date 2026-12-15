@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useParams, Link, useNavigate } from 'react-router-dom';
 import { 
   serieApi, 
@@ -61,6 +61,8 @@ export const SerieDetailsPage: React.FC = () => {
   const [seasonRatings, setSeasonRatings] = useState<RatedSeason[]>([]);
 
   // Modals
+  const statusRequest = useRef(0);
+  const [changingTracking, setChangingTracking] = useState(false);
   const [isRatingModalOpen, setIsRatingModalOpen] = useState(false);
   const [isListModalOpen, setIsListModalOpen] = useState(false);
   const [showTrailerModal, setShowTrailerModal] = useState(false);
@@ -84,6 +86,12 @@ export const SerieDetailsPage: React.FC = () => {
       }
     }
     window.scrollTo(0, 0);
+    const refresh = () => { if (isAuthenticated && !document.hidden) void checkUserStatus(); };
+    document.addEventListener('visibilitychange', refresh);
+    return () => {
+      statusRequest.current++;
+      document.removeEventListener('visibilitychange', refresh);
+    };
   }, [serieId, isAuthenticated]);
 
   const loadSerieDetails = async () => {
@@ -112,6 +120,7 @@ export const SerieDetailsPage: React.FC = () => {
   };
 
   const checkUserStatus = async () => {
+    const request = ++statusRequest.current;
     try {
       const [favRes, watchRes, rateRes, seasonsRateRes] = await Promise.allSettled([
         favoriteApi.checkSerie(serieId),
@@ -120,6 +129,7 @@ export const SerieDetailsPage: React.FC = () => {
         ratingApi.getSerieSeasonRatings(serieId),
       ]);
 
+      if (request !== statusRequest.current) return;
       if (favRes.status === 'fulfilled' && favRes.value.data) {
         const data = favRes.value.data as any;
         const isFav = Boolean(data.isFavorite ?? data.favorite);
@@ -170,6 +180,8 @@ export const SerieDetailsPage: React.FC = () => {
       return;
     }
     try {
+      statusRequest.current++;
+      setChangingTracking(true);
       if (!isInWatchlist && userRating !== null) {
         await setSerieTrackingStatus(serieId, 'COMPLETED');
         toast.success('Série adicionada ao acompanhamento do LifeOS!');
@@ -184,6 +196,8 @@ export const SerieDetailsPage: React.FC = () => {
       }
     } catch (err) {
       toast.error('Erro ao atualizar watchlist');
+    } finally {
+      setChangingTracking(false);
     }
   };
 
@@ -581,6 +595,7 @@ export const SerieDetailsPage: React.FC = () => {
               {/* Watchlist / LifeOS Tracking toggle button */}
               <button
                 type="button"
+                disabled={changingTracking}
                 onClick={handleToggleWatchlist}
                 className={`flex items-center gap-2 px-4 py-2.5 text-sm font-semibold rounded-xl border transition-all cursor-pointer ${
                   isCompletedTracking
@@ -606,7 +621,7 @@ export const SerieDetailsPage: React.FC = () => {
                 )}
                 <span>
                   {isCompletedTracking
-                    ? 'Acompanhando'
+                    ? 'Acompanhando no LifeOS'
                     : isInWatchlist
                       ? 'Na Watchlist'
                       : userRating !== null

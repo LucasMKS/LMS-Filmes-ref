@@ -67,13 +67,8 @@ public class RateMovieService {
 
         RatingMovie saved = movieRatingRepository.save(movie);
 
-        // Remove automaticamente da watchlist ao avaliar ou re-avaliar
-        try {
-            watchlistMovieRepository.findByUserIdAndMovieId(userId, request.getMovieId())
-                    .ifPresent(watchlistMovieRepository::delete);
-        } catch (Exception e) {
-            log.warn("Não foi possível remover filme {} da watchlist: {}", request.getMovieId(), e.getMessage());
-        }
+        watchlistMovieRepository.findByUserIdAndMovieId(userId, request.getMovieId())
+                .ifPresent(watchlistMovieRepository::delete);
 
         lifeOsWebhookClient.notifyMediaRated(
                 String.valueOf(userId),

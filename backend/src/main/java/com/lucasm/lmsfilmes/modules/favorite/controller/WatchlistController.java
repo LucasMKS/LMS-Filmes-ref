@@ -62,14 +62,14 @@ public class WatchlistController {
     public ResponseEntity<WatchlistStatusResponse> getMovieWatchlistStatusParam(
             @RequestParam String movieId,
             Authentication authentication) {
-        return ResponseEntity.ok(watchlistService.getMovieWatchlistStatus(movieId, authentication.getName()));
+        return ResponseEntity.ok().cacheControl(org.springframework.http.CacheControl.noStore()).body(watchlistService.getMovieWatchlistStatus(movieId, authentication.getName()));
     }
 
     @GetMapping({"/movies/status/{movieId}", "/movie/status/{movieId}"})
     public ResponseEntity<WatchlistStatusResponse> getMovieWatchlistStatus(
             @PathVariable String movieId,
             Authentication authentication) {
-        return ResponseEntity.ok(watchlistService.getMovieWatchlistStatus(movieId, authentication.getName()));
+        return ResponseEntity.ok().cacheControl(org.springframework.http.CacheControl.noStore()).body(watchlistService.getMovieWatchlistStatus(movieId, authentication.getName()));
     }
 
     @DeleteMapping({"/movies/{movieId}", "/movie/{movieId}"})
@@ -84,12 +84,12 @@ public class WatchlistController {
     public ResponseEntity<Map<String, WatchlistStatusResponse>> getMovieWatchlistStatuses(
             @RequestParam List<String> movieIds,
             Authentication authentication) {
-        return ResponseEntity.ok(watchlistService.getMovieWatchlistStatuses(movieIds, authentication.getName()));
+        return ResponseEntity.ok().cacheControl(org.springframework.http.CacheControl.noStore()).body(watchlistService.getMovieWatchlistStatuses(movieIds, authentication.getName()));
     }
 
     @GetMapping({"/movies", "/movie"})
     public ResponseEntity<List<WatchlistMovie>> getUserWatchlistMovies(Authentication authentication) {
-        return ResponseEntity.ok(watchlistService.getUserWatchlistMovies(authentication.getName()));
+        return ResponseEntity.ok().cacheControl(org.springframework.http.CacheControl.noStore()).body(watchlistService.getUserWatchlistMovies(authentication.getName()));
     }
 
     // --- SÉRIES ---
@@ -134,14 +134,14 @@ public class WatchlistController {
     public ResponseEntity<WatchlistStatusResponse> getSerieWatchlistStatusParam(
             @RequestParam String serieId,
             Authentication authentication) {
-        return ResponseEntity.ok(watchlistService.getSerieWatchlistStatus(serieId, authentication.getName()));
+        return ResponseEntity.ok().cacheControl(org.springframework.http.CacheControl.noStore()).body(watchlistService.getSerieWatchlistStatus(serieId, authentication.getName()));
     }
 
     @GetMapping({"/series/status/{serieId}", "/serie/status/{serieId}"})
     public ResponseEntity<WatchlistStatusResponse> getSerieWatchlistStatus(
             @PathVariable String serieId,
             Authentication authentication) {
-        return ResponseEntity.ok(watchlistService.getSerieWatchlistStatus(serieId, authentication.getName()));
+        return ResponseEntity.ok().cacheControl(org.springframework.http.CacheControl.noStore()).body(watchlistService.getSerieWatchlistStatus(serieId, authentication.getName()));
     }
 
     @DeleteMapping({"/series/{serieId}", "/serie/{serieId}"})
@@ -156,11 +156,11 @@ public class WatchlistController {
     public ResponseEntity<Map<String, WatchlistStatusResponse>> getSerieWatchlistStatuses(
             @RequestParam List<String> serieIds,
             Authentication authentication) {
-        return ResponseEntity.ok(watchlistService.getSerieWatchlistStatuses(serieIds, authentication.getName()));
+        return ResponseEntity.ok().cacheControl(org.springframework.http.CacheControl.noStore()).body(watchlistService.getSerieWatchlistStatuses(serieIds, authentication.getName()));
     }
 
     @GetMapping({"/series", "/serie"})
     public ResponseEntity<List<WatchlistSerie>> getUserWatchlistSeries(Authentication authentication) {
-        return ResponseEntity.ok(watchlistService.getUserWatchlistSeries(authentication.getName()));
+        return ResponseEntity.ok().cacheControl(org.springframework.http.CacheControl.noStore()).body(watchlistService.getUserWatchlistSeries(authentication.getName()));
     }
 }

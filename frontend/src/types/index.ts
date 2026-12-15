@@ -216,7 +216,7 @@ export interface TmdbPersonCredits {
   crew: TmdbCreditItem[];
 }
 
-export type WatchlistStatus = 'PLANNING' | 'WATCHING' | 'COMPLETED' | 'DROPPED';
+export type WatchlistStatus = 'PLAN_TO_WATCH' | 'PLANNING' | 'WATCHING' | 'COMPLETED' | 'DROPPED';
 
 export interface WatchlistStatusResponse {
   isWatchlist?: boolean;

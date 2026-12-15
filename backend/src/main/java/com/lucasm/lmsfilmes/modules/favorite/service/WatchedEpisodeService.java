@@ -150,6 +150,20 @@ public class WatchedEpisodeService {
         }
     }
 
+    public record Progress(int seasonNumber, int episodeNumber, java.time.LocalDateTime watchedAt) {}
+
+    @Transactional(readOnly = true)
+    public java.util.Map<String, List<Progress>> getProgress(List<String> ids, String email) {
+        Long userId = authService.getUserIdByIdentifier(email);
+        if (userId == null) throw new org.springframework.security.access.AccessDeniedException("Usuário desconhecido");
+        java.util.Map<String, List<Progress>> result = new java.util.LinkedHashMap<>();
+        for (String id : ids) result.put(id, new java.util.ArrayList<>());
+        for (WatchedEpisode ep : watchedEpisodeRepository.findByUserIdAndSerieIdIn(userId.toString(), ids)) {
+            result.get(ep.getSerieId()).add(new Progress(ep.getSeasonNumber(), ep.getEpisodeNumber(), ep.getWatchedAt()));
+        }
+        return result;
+    }
+
     public List<WatchedEpisode> getWatchedEpisodes(String serieId, String email) {
         Long userId = authService.getUserIdByIdentifier(email);
         if (userId == null) return List.of();

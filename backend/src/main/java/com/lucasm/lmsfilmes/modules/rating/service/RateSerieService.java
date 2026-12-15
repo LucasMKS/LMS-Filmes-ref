@@ -72,24 +72,7 @@ public class RateSerieService {
 
         RatingSerie saved = serieRatingRepository.save(serie);
 
-        // Mantém a série na tabela watchlist_series com status COMPLETED para acompanhamento
-        // persistente no LifeOS (histórico de episódios, novas temporadas e rewatch),
-        // sem poluir a aba ativa da Watchlist no LMS Filmes.
-        try {
-            com.lucasm.lmsfilmes.modules.favorite.model.WatchlistSerie ws = watchlistSerieRepository
-                    .findByUserIdAndSerieId(userId, request.getSerieId())
-                    .orElseGet(() -> {
-                        com.lucasm.lmsfilmes.modules.favorite.model.WatchlistSerie created =
-                                new com.lucasm.lmsfilmes.modules.favorite.model.WatchlistSerie();
-                        created.setUserId(userId);
-                        created.setSerieId(request.getSerieId());
-                        return created;
-                    });
-            ws.setStatus(com.lucasm.lmsfilmes.modules.favorite.model.WatchlistStatus.COMPLETED);
-            watchlistSerieRepository.save(ws);
-        } catch (Exception e) {
-            log.warn("Não foi possível atualizar série {} para COMPLETED na watchlist: {}", request.getSerieId(), e.getMessage());
-        }
+        watchlistSerieRepository.trackRated(userId, request.getSerieId());
 
         if (!"lifeos".equalsIgnoreCase(syncSource)) {
             lifeOsWebhookClient.notifyMediaRated(

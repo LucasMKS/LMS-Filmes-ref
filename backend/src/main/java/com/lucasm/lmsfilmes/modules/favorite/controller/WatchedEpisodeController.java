@@ -50,6 +50,16 @@ public class WatchedEpisodeController {
         return ResponseEntity.noContent().build();
     }
 
+    @PostMapping("/progress")
+    public ResponseEntity<java.util.Map<String, List<WatchedEpisodeService.Progress>>> progress(
+            @RequestBody List<String> ids, Authentication authentication) {
+        if (ids.isEmpty() || ids.size() > 25 || ids.stream().anyMatch(id -> id == null || id.isBlank())) {
+            return ResponseEntity.badRequest().build();
+        }
+        return ResponseEntity.ok().cacheControl(org.springframework.http.CacheControl.noStore())
+                .body(watchedEpisodeService.getProgress(ids, authentication.getName()));
+    }
+
     @GetMapping("/serie/{serieId}")
     public ResponseEntity<List<WatchedEpisode>> getWatchedEpisodes(
             @PathVariable String serieId,

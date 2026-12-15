@@ -1,0 +1,82 @@
+import { createRequire } from 'node:module';
+import { preview } from 'vite';
+import assert from 'node:assert/strict';
+
+const { chromium, expect } = createRequire(import.meta.url)('@playwright/test');
+const origin = 'http://127.0.0.1:4187';
+const server = await preview({ configFile: false, preview: { host: '127.0.0.1', port: 4187, strictPort: true } });
+let browser;
+try {
+  browser = await chromium.launch({ channel: process.env.BROWSER_CHANNEL || 'chrome' });
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 }, serviceWorkers: 'block' });
+  page.setDefaultTimeout(5500);
+  const errors = [];
+  page.on('pageerror', e => errors.push(e.message));
+  await page.context().addCookies([{ name: 'auth_token', value: 'fake.fixture', url: origin }]);
+  await page.addInitScript(() => {
+    localStorage.setItem('user_data', JSON.stringify({ id: 7, nickname: 'Lucas', name: 'Lucas' }));
+    sessionStorage.setItem('lms_wl_cached_series:7', JSON.stringify([{ serieId: '42', status: 'PLANNING' }]));
+  });
+  const titles = Object.fromEntries([11, 42].map(id => [id, {
+    id, name: 'Série ' + id, first_air_date: '2021-12-01', vote_average: 8,
+    genres: [], seasons: [], credits: {cast: [], crew: []}, networks: [], status: 'Returning Series',
+  }]));
+  const writes = [];
+  let following = true;
+  let rating = 8;
+  await page.route('**/*', async route => {
+    const req = route.request();
+    const url = new URL(req.url());
+    if (!['fetch', 'xhr'].includes(req.resourceType())) {
+      if (url.origin === origin && !url.pathname.startsWith('/api/')) return route.continue();
+      return route.abort();
+    }
+    const path = url.pathname.replace(/^\/api/, '');
+    const method = req.method();
+    if (method !== 'GET') writes.push(method + ' ' + path);
+    if (path === '/watchlist/serie/42' && method === 'DELETE') following = false;
+    if (path === '/watchlist/serie/status' && method === 'PATCH') following = req.postDataJSON().status === 'COMPLETED';
+    if (path === '/rate/serie' && method === 'POST') {
+      rating = req.postDataJSON().rating;
+      following = true;
+    }
+    const status = { isWatchlist: following, status: following ? 'COMPLETED' : null };
+    const rated = { serieId: '42', rating, rewatchCount: 0 };
+    const values = {
+      '/watchlist/series': [{ serieId: '11', status: 'PLAN_TO_WATCH' },
+        ...(following ? [{ serieId: '42', status: 'COMPLETED' }] : [])],
+      '/watchlist/serie/status/42': status, '/watchlist/serie/status': status,
+      '/series/batch': titles, '/series/42': titles[42], '/series/42/recommendations': { results: [] },
+      '/rate/serie': rated, '/rate/serie/42': rated, '/rate/serie/user': [rated],
+    };
+    await route.fulfill({ json: values[path] ?? [] });
+  });
+  const button = name => page.getByRole('button', { name }).first();
+  const tracking = button(/^Acompanhando no LifeOS$/);
+  await page.goto(origin + '/watchlist');
+  await expect(page.getByText('Série 11', {exact:true}).first()).toBeVisible();
+  await expect(page.getByText('Série 42', {exact:true})).toHaveCount(0);
+  await button(/Acompanhando \(1\)/).click();
+  await expect(page.getByText('Série 42', {exact:true}).first()).toBeVisible();
+  await page.goto(origin + '/series/42');
+  await expect(tracking).toBeVisible();
+  await button(/Minha Nota/i).click();
+  await page.getByTitle('Nota 9', {exact:true}).click();
+  await button('Salvar Avaliação').click();
+  await expect(button(/Minha Nota.*9/)).toBeVisible();
+  await expect(tracking).toBeVisible();
+  await page.reload();
+  await expect(tracking).toBeVisible();
+  await tracking.click();
+  await expect(button(/^Acompanhar no LifeOS$/)).toBeVisible();
+  await page.reload();
+  await button(/^Acompanhar no LifeOS$/).click();
+  await expect(tracking).toBeVisible();
+  assert.equal(rating, 9);
+  assert.deepEqual(writes, ['POST /rate/serie', 'DELETE /watchlist/serie/42', 'PATCH /watchlist/serie/status']);
+  assert.deepEqual(errors, []);
+  console.log('OK — watchlist, avaliação, recarga, remoção e retomada');
+} finally {
+  await browser?.close();
+  await server.close();
+}

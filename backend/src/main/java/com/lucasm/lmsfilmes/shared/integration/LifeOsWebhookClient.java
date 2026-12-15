@@ -5,6 +5,8 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.MediaType;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.scheduling.annotation.Async;
+import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.transaction.event.TransactionalEventListener;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 
@@ -25,7 +27,11 @@ public class LifeOsWebhookClient {
     private final String internalSyncKey;
     private final boolean enabled;
 
+    private final ApplicationEventPublisher events;
+    public record Delivery(Map<String, Object> payload) {}
+
     public LifeOsWebhookClient(
+            ApplicationEventPublisher events,
             @Value("${app.lifeos-url:http://lifeos-backend:8080}") String lifeOsBaseUrl,
             @Value("${app.internal-sync-key:${jwt.auth.secret:}}") String internalSyncKey,
             @Value("${app.lifeos-webhook-enabled:true}") boolean enabled) {
@@ -37,11 +43,11 @@ public class LifeOsWebhookClient {
                 .baseUrl(lifeOsBaseUrl)
                 .requestFactory(factory)
                 .build();
+        this.events = events;
         this.internalSyncKey = internalSyncKey;
         this.enabled = enabled && lifeOsBaseUrl != null && !lifeOsBaseUrl.isBlank();
     }
 
-    @Async
     public void notifyEpisodeWatched(String userId, String serieId, Integer seasonNumber, Integer episodeNumber) {
         Map<String, Object> payload = new HashMap<>();
         payload.put("event", "EPISODE_WATCHED");
@@ -50,10 +56,9 @@ public class LifeOsWebhookClient {
         payload.put("mediaId", serieId);
         payload.put("seasonNumber", seasonNumber);
         payload.put("episodeNumber", episodeNumber);
-        send(payload);
+        events.publishEvent(new Delivery(payload));
     }
 
-    @Async
     public void notifyEpisodeUnwatched(String userId, String serieId, Integer seasonNumber, Integer episodeNumber) {
         Map<String, Object> payload = new HashMap<>();
         payload.put("event", "EPISODE_UNWATCHED");
@@ -62,20 +67,18 @@ public class LifeOsWebhookClient {
         payload.put("mediaId", serieId);
         payload.put("seasonNumber", seasonNumber);
         payload.put("episodeNumber", episodeNumber);
-        send(payload);
+        events.publishEvent(new Delivery(payload));
     }
 
-    @Async
     public void notifyWatchlistChanged(String userId, String mediaType, String mediaId, boolean added) {
         Map<String, Object> payload = new HashMap<>();
         payload.put("event", added ? "WATCHLIST_ADDED" : "WATCHLIST_REMOVED");
         payload.put("userId", userId);
         payload.put("mediaType", mediaType);
         payload.put("mediaId", mediaId);
-        send(payload);
+        events.publishEvent(new Delivery(payload));
     }
 
-    @Async
     public void notifyMediaRated(String userId, String mediaType, String mediaId, Double rating, Integer rewatchCount) {
         Map<String, Object> payload = new HashMap<>();
         payload.put("event", "SERIES".equalsIgnoreCase(mediaType) ? "SERIE_RATED" : "MOVIE_RATED");
@@ -84,10 +87,13 @@ public class LifeOsWebhookClient {
         payload.put("mediaId", mediaId);
         if (rating != null) payload.put("rating", rating);
         if (rewatchCount != null) payload.put("rewatchCount", rewatchCount);
-        send(payload);
+        events.publishEvent(new Delivery(payload));
     }
 
-    private void send(Map<String, Object> payload) {
+    @Async
+    @TransactionalEventListener(fallbackExecution = true)
+    public void send(Delivery delivery) {
+        Map<String, Object> payload = delivery.payload();
         if (!enabled || internalSyncKey == null || internalSyncKey.isBlank()) {
             return;
         }

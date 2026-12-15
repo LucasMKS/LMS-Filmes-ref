@@ -58,32 +58,10 @@ export const WatchlistPage: React.FC = () => {
 
   const { matchedMediaKeys, matchedActorNames, searchingActors } = useActorMediaSearch(searchQuery);
 
-  const [movieItems, setMovieItems] = useState<EnrichedWatchlistMovie[]>(() => {
-    try {
-      const cached = sessionStorage.getItem('lms_wl_cached_movies:' + owner);
-      return cached ? JSON.parse(cached) : [];
-    } catch {
-      return [];
-    }
-  });
-  const [serieItems, setSerieItems] = useState<EnrichedWatchlistSerie[]>(() => {
-    try {
-      const cached = sessionStorage.getItem('lms_wl_cached_series:' + owner);
-      return cached ? JSON.parse(cached) : [];
-    } catch {
-      return [];
-    }
-  });
-
-  const [loading, setLoading] = useState(() => {
-    try {
-      const hasMovies = sessionStorage.getItem('lms_wl_cached_movies:' + owner);
-      const hasSeries = sessionStorage.getItem('lms_wl_cached_series:' + owner);
-      return !(hasMovies || hasSeries);
-    } catch {
-      return true;
-    }
-  });
+  const [movieItems, setMovieItems] = useState<EnrichedWatchlistMovie[]>([]);
+  const [serieItems, setSerieItems] = useState<EnrichedWatchlistSerie[]>([]);
+  const [loading, setLoading] = useState(true);
+  const requestId = useRef(0);
 
   // Roleta Aleatória
   const [randomItem, setRandomItem] = useState<{
@@ -120,8 +98,14 @@ export const WatchlistPage: React.FC = () => {
     if (saved === 'split' || saved === 'unified') {
       setViewMode(saved);
     }
-    loadWatchlist();
-  }, []);
+    void loadWatchlist();
+    const refresh = () => { if (!document.hidden) void loadWatchlist(); };
+    document.addEventListener('visibilitychange', refresh);
+    return () => {
+      requestId.current++;
+      document.removeEventListener('visibilitychange', refresh);
+    };
+  }, [owner]);
 
   const handleViewModeChange = (mode: 'split' | 'unified') => {
     setViewMode(mode);
@@ -133,12 +117,15 @@ export const WatchlistPage: React.FC = () => {
   }, [searchQuery, filterType, releaseFilter, minRating, sortBy, viewMode]);
 
   const loadWatchlist = async () => {
+    const request = ++requestId.current;
     try {
       const [moviesRes, seriesRes] = await Promise.all([
         watchlistApi.getUserMovies(),
         watchlistApi.getUserSeries(),
       ]);
 
+      if (request !== requestId.current) return;
+      watchlistStore.applySnapshot(moviesRes.data, seriesRes.data);
       const movieIds = (moviesRes.data || []).map((m) => m.movieId).filter(Boolean);
       const serieIds = (seriesRes.data || []).map((s) => s.serieId).filter(Boolean);
 
@@ -189,19 +176,14 @@ export const WatchlistPage: React.FC = () => {
         };
       });
 
+      if (request !== requestId.current) return;
       setMovieItems(loadedMovies);
       setSerieItems(loadedSeries);
 
-      try {
-        sessionStorage.setItem('lms_wl_cached_movies:' + owner, JSON.stringify(loadedMovies));
-        sessionStorage.setItem('lms_wl_cached_series:' + owner, JSON.stringify(loadedSeries));
-      } catch {
-        // quota exceeded or private mode
-      }
     } catch {
-      toast.error('Erro ao carregar watchlist');
+      if (request === requestId.current) toast.error('Erro ao carregar watchlist');
     } finally {
-      setLoading(false);
+      if (request === requestId.current) setLoading(false);
     }
   };
 
@@ -209,13 +191,7 @@ export const WatchlistPage: React.FC = () => {
     try {
       await watchlistApi.removeMovie(movieId);
       watchlistStore.removeMovieWatchlist(movieId);
-      setMovieItems((prev) => {
-        const next = prev.filter((m) => m.movieId !== movieId);
-        try {
-          sessionStorage.setItem('lms_wl_cached_movies:' + owner, JSON.stringify(next));
-        } catch {}
-        return next;
-      });
+      setMovieItems(prev => prev.filter(m => m.movieId !== movieId));
       toast.info('Removido da watchlist');
     } catch {
       toast.error('Erro ao remover');
@@ -226,13 +202,7 @@ export const WatchlistPage: React.FC = () => {
     try {
       await watchlistApi.removeSerie(serieId);
       watchlistStore.removeSerieWatchlist(serieId);
-      setSerieItems((prev) => {
-        const next = prev.filter((s) => s.serieId !== serieId);
-        try {
-          sessionStorage.setItem('lms_wl_cached_series:' + owner, JSON.stringify(next));
-        } catch {}
-        return next;
-      });
+      setSerieItems(prev => prev.filter(s => s.serieId !== serieId));
       toast.info('Removido da watchlist');
     } catch {
       toast.error('Erro ao remover');
@@ -265,7 +235,7 @@ export const WatchlistPage: React.FC = () => {
   };
 
   const activeSerieItems = useMemo(
-    () => serieItems.filter((s) => (s.status || '').toUpperCase() !== 'COMPLETED'),
+    () => serieItems.filter((s) => s.status !== 'COMPLETED' && s.status !== 'DROPPED'),
     [serieItems]
   );
 
@@ -617,7 +587,7 @@ export const WatchlistPage: React.FC = () => {
         type="movie"
         userRating={movieRatings[item.movieId] || null}
         onWatchlistChange={(_, status) => {
-          if (!status) handleRemoveMovie(item.movieId);
+          if (!status) setMovieItems(prev => prev.filter(m => m.movieId !== item.movieId));
         }}
       />
     );
@@ -711,7 +681,7 @@ export const WatchlistPage: React.FC = () => {
         watchlistStatusInitial={item.status || 'PLANNING'}
         userRating={serieRatings[item.serieId] || null}
         onWatchlistChange={(_, status) => {
-          if (!status) handleRemoveSerie(item.serieId);
+          if (!status) setSerieItems(prev => prev.filter(s => s.serieId !== item.serieId));
         }}
       />
     );
@@ -964,7 +934,7 @@ export const WatchlistPage: React.FC = () => {
           <div className="mb-6 flex items-center gap-2.5 rounded-xl border border-sky-500/20 bg-sky-500/10 px-4 py-3 text-xs text-sky-200">
             <Radio className="w-4 h-4 text-sky-400 shrink-0" />
             <span>
-              Séries concluídas que continuam sincronizadas com o <strong>LifeOS</strong> para acompanhar novas temporadas, histórico de episódios e rewatch. Elas não aparecem na Roleta nem na aba principal da Watchlist.
+              Séries acompanhadas pelo <strong>LifeOS</strong> para acompanhar novas temporadas, histórico de episódios e rewatch. Elas não aparecem na Roleta nem na aba principal da Watchlist.
             </span>
           </div>
         )}
