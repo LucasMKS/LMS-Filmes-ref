@@ -1,4 +1,6 @@
-import axios from 'axios';
+import { forgetAccount } from '../utils/storage';
+import axios, { type AxiosResponse } from 'axios';
+import { mapLimited } from '../utils/parallel';
 import Cookies from 'js-cookie';
 import {
   AuthResponse,
@@ -28,29 +30,53 @@ import {
 } from '../types';
 
 export const apiClient = axios.create({
+  timeout: 20_000,
   baseURL: import.meta.env.VITE_API_URL || '/api',
   headers: {
     'Content-Type': 'application/json',
   },
 });
 
+// Apenas leituras simultâneas da mesma conta compartilham a resposta.
+const pending = new Map<string, { token?:string; promise:Promise<AxiosResponse> }>();
+function sharedGet<T>(path:string) {
+  const token = Cookies.get('auth_token');
+  const current = pending.get(path);
+  if (current && current.token === token) return current.promise as Promise<AxiosResponse<T>>;
+  const promise = apiClient.get<T>(path).finally(() => {
+    if (pending.get(path)?.promise === promise) pending.delete(path);
+  });
+  pending.set(path, {token, promise});
+  return promise;
+}
+
 apiClient.interceptors.request.use((config) => {
-  const token = Cookies.get('auth_token') || localStorage.getItem('auth_token');
-  if (token) {
+  if (config.method !== 'get') pending.clear();
+  const base = new URL(apiClient.defaults.baseURL || '/api', window.location.origin);
+  const destination = new URL(apiClient.getUri(config), window.location.origin);
+  if (destination.origin !== base.origin) throw new Error('Destino de API inválido');
+  const token = Cookies.get('auth_token');
+  if (token && !config.url?.startsWith('/auth/')) {
     config.headers.Authorization = `Bearer ${token}`;
   }
   return config;
 });
 
 apiClient.interceptors.response.use(
-  (response) => response,
+  response => {
+    const sent = response.config.headers.Authorization;
+    if (sent && sent !== 'Bearer ' + Cookies.get('auth_token')) {
+      throw new axios.CanceledError('Sessão alterada');
+    }
+    return response;
+  },
   (error) => {
-    if (error.response?.status === 401) {
+    const token = Cookies.get('auth_token');
+    if (error.response?.status === 401 && token && error.config?.headers?.Authorization === 'Bearer ' + token) {
       Cookies.remove('auth_token', { path: '/' });
-      localStorage.removeItem('auth_token');
-      localStorage.removeItem('user_data');
+      forgetAccount();
       if (window.location.pathname !== '/login' && window.location.pathname !== '/cadastro') {
-        window.location.href = '/login';
+        window.location.replace('/login');
       }
     }
     return Promise.reject(error);
@@ -77,6 +103,24 @@ export const authApi = {
   },
 };
 
+// Dois lotes por tipo. Uma falha de rede não equivale a um ID inexistente.
+async function catalogBatch<T>(kind:'movies'|'series', ids:(number|string)[], signal?:AbortSignal) {
+  const unique = Array.from(new Set(ids.map(String).filter(id => /^[1-9][0-9]*$/.test(id))));
+  const chunks:string[][] = [];
+  for (let i=0; i<unique.length; i+=40) chunks.push(unique.slice(i,i+40));
+  const data:Record<string,T> = {};
+  const failed = new Set<string>();
+  await mapLimited(chunks, 2, async chunk => {
+    try {
+      const response = await apiClient.get<Record<string,T>>('/'+kind+'/batch?ids='+chunk.join(','), {signal});
+      for (const id of chunk) if (response.data?.[id]) data[id] = response.data[id];
+    } catch {
+      for (const id of chunk) failed.add(id);
+    }
+  }, signal);
+  return { data, failed };
+}
+
 // --- MOVIES API ---
 export const movieApi = {
   getPopular: async (page = 1) => apiClient.get<TmdbPage<TmdbMovie>>(`/movies/popular?page=${page}`),
@@ -86,25 +130,8 @@ export const movieApi = {
   search: async (query: string, page = 1) =>
     apiClient.get<TmdbPage<TmdbMovie>>(`/movies/search?query=${encodeURIComponent(query)}&page=${page}`),
   getDetails: async (id: number) => apiClient.get<TmdbMovie>(`/movies/${id}`),
-  getRecommendations: async (id: number) => apiClient.get<TmdbPage<TmdbMovie>>(`/movies/${id}/recommendations`),
-  getBatch: async (ids: (number | string)[]) => {
-    if (!ids || ids.length === 0) return { data: {} as Record<string, TmdbMovie> };
-    const chunkSize = 40;
-    const chunks: (number | string)[][] = [];
-    for (let i = 0; i < ids.length; i += chunkSize) {
-      chunks.push(ids.slice(i, i + chunkSize));
-    }
-    const results = await Promise.all(
-      chunks.map((chunk) =>
-        apiClient
-          .get<Record<string, TmdbMovie>>(`/movies/batch?ids=${chunk.join(',')}`)
-          .then((res) => res.data || {})
-          .catch(() => ({} as Record<string, TmdbMovie>))
-      )
-    );
-    const merged = Object.assign({}, ...results);
-    return { data: merged };
-  },
+  getRecommendations: async (id: number, signal?:AbortSignal) => apiClient.get<TmdbPage<TmdbMovie>>(`/movies/${id}/recommendations`, {signal}),
+  getBatch: (ids:(number|string)[], signal?:AbortSignal) => catalogBatch<TmdbMovie>('movies',ids,signal),
 };
 export const moviesApi = movieApi;
 
@@ -117,27 +144,10 @@ export const serieApi = {
   search: async (query: string, page = 1) =>
     apiClient.get<TmdbPage<TmdbSerie>>(`/series/search?query=${encodeURIComponent(query)}&page=${page}`),
   getDetails: async (id: number) => apiClient.get<TmdbSerie>(`/series/${id}`),
-  getSeasonDetails: async (id: number, seasonNumber: number) =>
-    apiClient.get<TmdbSeason>(`/series/${id}/season/${seasonNumber}`),
-  getRecommendations: async (id: number) => apiClient.get<TmdbPage<TmdbSerie>>(`/series/${id}/recommendations`),
-  getBatch: async (ids: (number | string)[]) => {
-    if (!ids || ids.length === 0) return { data: {} as Record<string, TmdbSerie> };
-    const chunkSize = 40;
-    const chunks: (number | string)[][] = [];
-    for (let i = 0; i < ids.length; i += chunkSize) {
-      chunks.push(ids.slice(i, i + chunkSize));
-    }
-    const results = await Promise.all(
-      chunks.map((chunk) =>
-        apiClient
-          .get<Record<string, TmdbSerie>>(`/series/batch?ids=${chunk.join(',')}`)
-          .then((res) => res.data || {})
-          .catch(() => ({} as Record<string, TmdbSerie>))
-      )
-    );
-    const merged = Object.assign({}, ...results);
-    return { data: merged };
-  },
+  getSeasonDetails: async (id: number, seasonNumber: number, signal?:AbortSignal) =>
+    apiClient.get<TmdbSeason>(`/series/${id}/season/${seasonNumber}`,{signal}),
+  getRecommendations: async (id: number, signal?:AbortSignal) => apiClient.get<TmdbPage<TmdbSerie>>(`/series/${id}/recommendations`, {signal}),
+  getBatch: (ids:(number|string)[], signal?:AbortSignal) => catalogBatch<TmdbSerie>('series',ids,signal),
 };
 export const seriesApi = serieApi;
 
@@ -153,13 +163,13 @@ export const actorsApi = actorApi;
 
 // --- FAVORITES API ---
 export const favoriteApi = {
-  getUserMovies: async () => apiClient.get<FavoriteMovieItem[]>('/favorite/movie'),
+  getUserMovies: async () => sharedGet<FavoriteMovieItem[]>('/favorite/movie'),
   addMovie: async (movieId: number, favorite?: boolean) =>
     apiClient.post<FavoriteStatusResponse>('/favorite/movie', { movieId, favorite }),
   removeMovie: async (movieId: number) => apiClient.delete<SimpleApiResponse>(`/favorite/movie/${movieId}`),
   checkMovie: async (movieId: number) => apiClient.get<FavoriteStatusResponse>(`/favorite/movie/check/${movieId}`),
 
-  getUserSeries: async () => apiClient.get<FavoriteSerieItem[]>('/favorite/serie'),
+  getUserSeries: async () => sharedGet<FavoriteSerieItem[]>('/favorite/serie'),
   addSerie: async (serieId: number, favorite?: boolean) =>
     apiClient.post<FavoriteStatusResponse>('/favorite/serie', { serieId, favorite }),
   removeSerie: async (serieId: number) => apiClient.delete<SimpleApiResponse>(`/favorite/serie/${serieId}`),
@@ -174,8 +184,8 @@ export const favoritesApi = favoriteApi;
 
 // --- WATCHLIST API ---
 export const watchlistApi = {
-  getUserMovies: async () => apiClient.get<WatchlistMovieItem[]>('/watchlist/movies'),
-  getUserSeries: async () => apiClient.get<WatchlistSerieItem[]>('/watchlist/series'),
+  getUserMovies: async () => sharedGet<WatchlistMovieItem[]>('/watchlist/movies'),
+  getUserSeries: async () => sharedGet<WatchlistSerieItem[]>('/watchlist/series'),
   setMovieStatus: async (movieId: number, status: string) =>
     apiClient.patch<WatchlistStatusResponse>('/watchlist/movie/status', { movieId, status }),
   removeMovie: async (movieId: number) => apiClient.delete<SimpleApiResponse>(`/watchlist/movie/${movieId}`),
@@ -210,7 +220,7 @@ export const ratingApi = {
     rewatchCount?: number;
   }) => apiClient.post<RatedMovie>('/rate/movie', payload),
   getMovieRating: async (movieId: number) => apiClient.get<RatedMovie>(`/rate/movie/${movieId}`),
-  getUserMovieRatings: async () => apiClient.get<RatedMovie[]>('/rate/movie/user'),
+  getUserMovieRatings: async () => sharedGet<RatedMovie[]>('/rate/movie/user'),
   deleteMovieRating: async (movieId: number) => apiClient.delete<SimpleApiResponse>(`/rate/movie/${movieId}`),
 
   rateSerie: async (payload: {
@@ -222,7 +232,7 @@ export const ratingApi = {
     rewatchCount?: number;
   }) => apiClient.post<RatedSerie>('/rate/serie', payload),
   getSerieRating: async (serieId: number) => apiClient.get<RatedSerie>(`/rate/serie/${serieId}`),
-  getUserSerieRatings: async () => apiClient.get<RatedSerie[]>('/rate/serie/user'),
+  getUserSerieRatings: async () => sharedGet<RatedSerie[]>('/rate/serie/user'),
   deleteSerieRating: async (serieId: number) => apiClient.delete<SimpleApiResponse>(`/rate/serie/${serieId}`),
 
   rateEpisode: async (payload: {
@@ -232,7 +242,7 @@ export const ratingApi = {
     rating: number;
     comment?: string;
   }) => apiClient.post<RatedEpisode>('/rate/episode', payload),
-  getUserEpisodeRatings: async () => apiClient.get<RatedEpisode[]>('/rate/episodes'),
+  getUserEpisodeRatings: async () => sharedGet<RatedEpisode[]>('/rate/episodes'),
   getSeasonEpisodeRatings: async (serieId: number, seasonNumber: number) =>
     apiClient.get<RatedEpisode[]>(`/rate/episode/serie/${serieId}/season/${seasonNumber}`),
   deleteEpisodeRating: async (serieId: number | string, seasonNumber: number, episodeNumber: number) =>
@@ -257,7 +267,7 @@ export const ratingsApi = ratingApi;
 export const customListApi = {
   getUserLists: async () => apiClient.get<CustomList[]>('/favorite/custom-lists'),
   getList: async (id: number) => apiClient.get<CustomList>(`/favorite/custom-lists/${id}`),
-  createList: async (payload: { name: string; description?: string; isPublic?: boolean }) =>
+  createList: async (payload: { name: string; description?: string }) =>
     apiClient.post<CustomList>('/favorite/custom-lists', payload),
   updateList: async (id: number, payload: { name: string; description?: string }) =>
     apiClient.put<CustomList>(`/favorite/custom-lists/${id}`, payload),
@@ -291,7 +301,7 @@ export const customListsApi = customListApi;
 export const actorListApi = {
   getUserLists: async () => apiClient.get<ActorList[]>('/favorite/actor-lists'),
   getList: async (id: number) => apiClient.get<ActorList>(`/favorite/actor-lists/${id}`),
-  createList: async (payload: { name: string; description?: string; isPublic?: boolean }) =>
+  createList: async (payload: { name: string; description?: string }) =>
     apiClient.post<ActorList>('/favorite/actor-lists', payload),
   updateList: async (id: number, payload: { name: string; description?: string }) =>
     apiClient.put<ActorList>(`/favorite/actor-lists/${id}`, payload),

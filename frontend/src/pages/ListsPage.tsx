@@ -1,3 +1,5 @@
+import { CatalogImage } from '../components/CatalogImage';
+import { Modal } from '../components/Modal';
 import React, { useState, useEffect, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { customListApi, actorListApi } from '../services/api';
@@ -22,10 +24,12 @@ export const ListsPage: React.FC = () => {
   const [activeTab, setActiveTab] = useState<'media' | 'actors'>('media');
   const [mediaLists, setMediaLists] = useState<CustomList[]>([]);
   const [actorLists, setActorLists] = useState<ActorList[]>([]);
+  const [partial, setPartial] = useState(false);
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
 
   // Modais de Criação e Edição
+  const [dialogError, setDialogError] = useState('');
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
   const [createType, setCreateType] = useState<'media' | 'actors'>('media');
   const [nameInput, setNameInput] = useState('');
@@ -39,16 +43,6 @@ export const ListsPage: React.FC = () => {
   // Modal de Exclusão
   const [deletingList, setDeletingList] = useState<{ id: number; type: 'media' | 'actors'; name: string } | null>(null);
 
-  useEffect(() => {
-    if (isCreateModalOpen || isRenameModalOpen || !!deletingList) {
-      document.body.style.overflow = 'hidden';
-    } else {
-      document.body.style.overflow = '';
-    }
-    return () => {
-      document.body.style.overflow = '';
-    };
-  }, [isCreateModalOpen, isRenameModalOpen, deletingList]);
 
   useEffect(() => {
     loadLists();
@@ -56,10 +50,11 @@ export const ListsPage: React.FC = () => {
 
   const loadLists = async () => {
     setLoading(true);
+    setPartial(false);
     try {
       const [mRes, aRes] = await Promise.all([
-        customListApi.getUserLists().catch(() => ({ data: [] })),
-        actorListApi.getUserLists().catch(() => ({ data: [] })),
+        customListApi.getUserLists().catch(() => { setPartial(true); return { data: [] }; }),
+        actorListApi.getUserLists().catch(() => { setPartial(true); return { data: [] }; }),
       ]);
       setMediaLists(mRes.data || []);
       setActorLists(aRes.data || []);
@@ -77,20 +72,22 @@ export const ListsPage: React.FC = () => {
     setIsCreateModalOpen(true);
   };
 
+  useEffect(() => { setDialogError(''); }, [isCreateModalOpen, isRenameModalOpen, deletingList]);
+
   const handleCreateList = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!nameInput.trim()) {
-      toast.error('Por favor, informe o nome da lista.');
+      setDialogError('Por favor, informe o nome da lista.');
       return;
     }
 
+    setDialogError('');
     setSubmitting(true);
     try {
       if (createType === 'media') {
         const res = await customListApi.createList({
           name: nameInput.trim(),
           description: descInput.trim() || undefined,
-          isPublic: true,
         });
         setMediaLists([res.data, ...mediaLists]);
         toast.success(`Lista "${res.data.name}" criada com sucesso!`);
@@ -98,16 +95,17 @@ export const ListsPage: React.FC = () => {
         const res = await actorListApi.createList({
           name: nameInput.trim(),
           description: descInput.trim() || undefined,
-          isPublic: true,
         });
         setActorLists([res.data, ...actorLists]);
         toast.success(`Lista de atores "${res.data.name}" criada com sucesso!`);
       }
+      setActiveTab(createType);
+      setSearchQuery("");
       setIsCreateModalOpen(false);
       setNameInput('');
       setDescInput('');
     } catch {
-      toast.error('Erro ao criar lista.');
+      setDialogError('Erro ao criar lista.');
     } finally {
       setSubmitting(false);
     }
@@ -130,6 +128,7 @@ export const ListsPage: React.FC = () => {
     e.preventDefault();
     if (!editingList || !nameInput.trim()) return;
 
+    setDialogError('');
     setSubmitting(true);
     try {
       if (editingList.type === 'media') {
@@ -150,7 +149,7 @@ export const ListsPage: React.FC = () => {
       setIsRenameModalOpen(false);
       setEditingList(null);
     } catch {
-      toast.error('Erro ao atualizar lista.');
+      setDialogError('Erro ao atualizar lista.');
     } finally {
       setSubmitting(false);
     }
@@ -168,6 +167,7 @@ export const ListsPage: React.FC = () => {
   const handleConfirmDelete = async () => {
     if (!deletingList) return;
 
+    setDialogError('');
     setSubmitting(true);
     try {
       if (deletingList.type === 'media') {
@@ -181,7 +181,7 @@ export const ListsPage: React.FC = () => {
       }
       setDeletingList(null);
     } catch {
-      toast.error('Erro ao excluir lista.');
+      setDialogError('Erro ao excluir lista.');
     } finally {
       setSubmitting(false);
     }
@@ -190,12 +190,12 @@ export const ListsPage: React.FC = () => {
   // Helper para URL de poster/backdrop
   const getMediaImageUrl = (item: CustomListItem, preferBackdrop = false) => {
     const path = preferBackdrop ? item.backdropPath || item.posterPath : item.posterPath || item.backdropPath;
-    if (!path) return 'https://images.unsplash.com/photo-1485846234645-a62644f84728?auto=format&fit=crop&q=80&w=500';
+    if (!path) return '';
     return path.startsWith('http') ? path : `https://image.tmdb.org/t/p/w500${path}`;
   };
 
   const getActorImageUrl = (item: ActorListItem) => {
-    if (!item.profilePath) return 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&q=80&w=200';
+    if (!item.profilePath) return '';
     return item.profilePath.startsWith('http') ? item.profilePath : `https://image.tmdb.org/t/p/w185${item.profilePath}`;
   };
 
@@ -215,7 +215,7 @@ export const ListsPage: React.FC = () => {
 
     if (count === 1) {
       return (
-        <img
+        <CatalogImage
           src={getMediaImageUrl(items[0], true)}
           alt={items[0].title || 'Capa'}
           className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
@@ -228,7 +228,7 @@ export const ListsPage: React.FC = () => {
         <div className="grid grid-cols-2 gap-0.5 w-full h-full">
           {items.slice(0, 2).map((item, idx) => (
             <div key={idx} className="relative w-full h-full bg-white/5 overflow-hidden">
-              <img
+              <CatalogImage
                 src={getMediaImageUrl(item)}
                 alt={item.title || 'Capa'}
                 className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
@@ -244,7 +244,7 @@ export const ListsPage: React.FC = () => {
         <div className="grid grid-cols-3 gap-0.5 w-full h-full">
           {items.slice(0, 3).map((item, idx) => (
             <div key={idx} className="relative w-full h-full bg-white/5 overflow-hidden">
-              <img
+              <CatalogImage
                 src={getMediaImageUrl(item)}
                 alt={item.title || 'Capa'}
                 className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
@@ -259,7 +259,7 @@ export const ListsPage: React.FC = () => {
       <div className="grid grid-cols-2 gap-0.5 w-full h-full">
         {items.slice(0, 4).map((item, idx) => (
           <div key={idx} className="relative w-full h-full bg-white/5 overflow-hidden">
-            <img
+            <CatalogImage
               src={getMediaImageUrl(item, true)}
               alt={item.title || 'Capa'}
               className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
@@ -285,7 +285,7 @@ export const ListsPage: React.FC = () => {
 
     if (count === 1) {
       return (
-        <img
+        <CatalogImage person
           src={getActorImageUrl(items[0])}
           alt={items[0].name || 'Ator'}
           className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
@@ -298,7 +298,7 @@ export const ListsPage: React.FC = () => {
         <div className="grid grid-cols-2 gap-0.5 w-full h-full">
           {items.slice(0, 2).map((item, idx) => (
             <div key={idx} className="relative w-full h-full bg-white/5 overflow-hidden">
-              <img
+              <CatalogImage person
                 src={getActorImageUrl(item)}
                 alt={item.name || 'Ator'}
                 className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
@@ -314,7 +314,7 @@ export const ListsPage: React.FC = () => {
         <div className="grid grid-cols-3 gap-0.5 w-full h-full">
           {items.slice(0, 3).map((item, idx) => (
             <div key={idx} className="relative w-full h-full bg-white/5 overflow-hidden">
-              <img
+              <CatalogImage person
                 src={getActorImageUrl(item)}
                 alt={item.name || 'Ator'}
                 className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
@@ -329,7 +329,7 @@ export const ListsPage: React.FC = () => {
       <div className="grid grid-cols-2 gap-0.5 w-full h-full">
         {items.slice(0, 4).map((item, idx) => (
           <div key={idx} className="relative w-full h-full bg-white/5 overflow-hidden">
-            <img
+            <CatalogImage person
               src={getActorImageUrl(item)}
               alt={item.name || 'Ator'}
               className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
@@ -354,21 +354,21 @@ export const ListsPage: React.FC = () => {
   }, [actorLists, searchQuery]);
 
   return (
-    <div className="min-h-screen bg-[#09090b] text-white selection:bg-purple-500/30 pb-16">
-      <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-12">
+    <div className="lm-collections">
+      <div className="lm-wrap">
         {/* Cabeçalho da Página */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-8 border-b border-white/[0.06]">
+        <div className="lm-collection-title">
           <div>
             <div className="flex items-center gap-3">
-              <div className="bg-purple-500/10 border border-purple-500/20 p-2.5 rounded-2xl">
+              <div className="lm-collection-icon">
                 <FolderHeart className="w-6 h-6 text-purple-400" />
               </div>
               <div>
                 <h1 className="text-2xl sm:text-3xl font-extrabold text-white tracking-tight">
-                  Listas Personalizadas
+                  Minhas listas
                 </h1>
                 <p className="text-sm text-white/50 font-medium mt-0.5">
-                  Crie, organize e compartilhe suas seleções de filmes, séries e atores.
+                  Organize seus filmes, séries e artistas favoritos.
                 </p>
               </div>
             </div>
@@ -376,7 +376,7 @@ export const ListsPage: React.FC = () => {
 
           <button
             onClick={() => handleOpenCreateModal(activeTab)}
-            className="bg-purple-600 hover:bg-purple-500 text-white font-bold rounded-2xl h-11 px-5 shadow-lg shadow-purple-900/20 flex items-center gap-2 self-start sm:self-auto transition-all hover:scale-[1.02] cursor-pointer"
+            className="lm-action font-bold rounded-2xl h-11 px-5 shadow-lg shadow-purple-900/20 flex items-center gap-2 self-start sm:self-auto transition-all hover:scale-[1.02] cursor-pointer"
           >
             <Plus className="w-4 h-4 stroke-[2.5]" />
             Nova Lista
@@ -384,10 +384,13 @@ export const ListsPage: React.FC = () => {
         </div>
 
         {/* Barra de Filtros & Abas */}
-        <div className="mt-8 flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-2">
+        {partial && <div className="lm-history-error" role="alert">
+          Algumas listas não carregaram. <button onClick={loadLists}>Tentar novamente</button>
+        </div>}
+        <div className="lm-collection-filter">
           {/* Tabs */}
-          <div className="flex items-center gap-2 bg-[#14141c] p-1.5 rounded-2xl border border-white/[0.06] text-xs">
-            <button
+          <div className="lm-switch">
+            <button aria-pressed={activeTab==='media'}
               onClick={() => setActiveTab('media')}
               className={`flex items-center gap-2 px-4 py-2 rounded-xl font-bold transition-all cursor-pointer ${
                 activeTab === 'media'
@@ -398,7 +401,7 @@ export const ListsPage: React.FC = () => {
               <Film className="w-4 h-4" />
               Filmes & Séries ({mediaLists.length})
             </button>
-            <button
+            <button aria-pressed={activeTab==='actors'}
               onClick={() => setActiveTab('actors')}
               className={`flex items-center gap-2 px-4 py-2 rounded-xl font-bold transition-all cursor-pointer ${
                 activeTab === 'actors'
@@ -414,7 +417,7 @@ export const ListsPage: React.FC = () => {
           {/* Busca de Lista */}
           <div className="relative w-full sm:w-72">
             <Search className="w-4 h-4 text-white/30 absolute left-3.5 top-1/2 -translate-y-1/2" />
-            <input
+            <input aria-label="Buscar por nome da lista"
               type="text"
               placeholder="Buscar por nome da lista..."
               value={searchQuery}
@@ -422,7 +425,7 @@ export const ListsPage: React.FC = () => {
               className="w-full pl-10 pr-4 py-2 bg-[#14141c] border border-white/10 text-white placeholder:text-white/30 text-xs rounded-2xl focus:border-purple-500 focus:outline-none"
             />
             {searchQuery && (
-              <button
+              <button aria-label="Limpar busca"
                 onClick={() => setSearchQuery('')}
                 className="absolute right-3 top-1/2 -translate-y-1/2 text-white/40 hover:text-white text-xs"
               >
@@ -472,7 +475,7 @@ export const ListsPage: React.FC = () => {
                 {!searchQuery && (
                   <button
                     onClick={() => handleOpenCreateModal('media')}
-                    className="bg-purple-600 hover:bg-purple-500 text-white font-bold rounded-2xl px-6 h-11 shadow-lg shadow-purple-900/20 inline-flex items-center gap-2 cursor-pointer"
+                    className="lm-action font-bold rounded-2xl px-6 h-11 shadow-lg shadow-purple-900/20 inline-flex items-center gap-2 cursor-pointer"
                   >
                     <Plus className="w-4 h-4" />
                     Criar minha primeira lista
@@ -581,7 +584,7 @@ export const ListsPage: React.FC = () => {
                 {!searchQuery && (
                   <button
                     onClick={() => handleOpenCreateModal('actors')}
-                    className="bg-purple-600 hover:bg-purple-500 text-white font-bold rounded-2xl px-6 h-11 shadow-lg shadow-purple-900/20 inline-flex items-center gap-2 cursor-pointer"
+                    className="lm-action font-bold rounded-2xl px-6 h-11 shadow-lg shadow-purple-900/20 inline-flex items-center gap-2 cursor-pointer"
                   >
                     <Plus className="w-4 h-4" />
                     Criar lista de atores
@@ -660,19 +663,21 @@ export const ListsPage: React.FC = () => {
             )
           )}
         </div>
-      </main>
+      </div>
 
       {/* Modal: Criar Nova Lista */}
       {isCreateModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/80 backdrop-blur-sm animate-in fade-in duration-200 overflow-y-auto">
+        <Modal title="Criar lista" className="lm-list-form" close={()=>{if (!submitting) setIsCreateModalOpen(false);}}>
           <div className="bg-[#12121a] border border-white/10 text-white rounded-2xl sm:rounded-3xl p-5 sm:p-6 w-full max-w-md shadow-2xl space-y-4 max-h-[90dvh] overflow-y-auto">
+            {dialogError && <p className="lm-modal-error" role="alert">{dialogError}</p>}
             <div className="flex items-center justify-between pb-3 border-b border-white/10">
               <div className="flex items-center gap-2">
                 <FolderHeart className="w-5 h-5 text-purple-400" />
                 <h3 className="text-lg font-bold text-white">Criar Nova Lista</h3>
               </div>
               <button
-                onClick={() => setIsCreateModalOpen(false)}
+                aria-label="Fechar"
+                disabled={submitting} onClick={() => setIsCreateModalOpen(false)}
                 className="text-white/40 hover:text-white transition-colors"
               >
                 <X className="w-5 h-5" />
@@ -709,8 +714,8 @@ export const ListsPage: React.FC = () => {
               </div>
 
               <div className="space-y-1.5">
-                <label className="text-xs font-semibold text-white/70">Nome da Lista *</label>
-                <input
+                <label htmlFor="criar-nome" className="text-xs font-semibold text-white/70">Nome da Lista *</label>
+                <input id="criar-nome"
                   type="text"
                   placeholder="Ex: Favoritos de Suspense, Maratona 2026..."
                   value={nameInput}
@@ -721,8 +726,8 @@ export const ListsPage: React.FC = () => {
               </div>
 
               <div className="space-y-1.5">
-                <label className="text-xs font-semibold text-white/70">Descrição (opcional)</label>
-                <textarea
+                <label htmlFor="criar-descricao" className="text-xs font-semibold text-white/70">Descrição (opcional)</label>
+                <textarea id="criar-descricao"
                   placeholder="Breve descrição sobre o conteúdo ou objetivo desta lista..."
                   value={descInput}
                   onChange={(e) => setDescInput(e.target.value)}
@@ -734,7 +739,7 @@ export const ListsPage: React.FC = () => {
               <div className="flex gap-2.5 pt-2">
                 <button
                   type="button"
-                  onClick={() => setIsCreateModalOpen(false)}
+                  disabled={submitting} onClick={() => setIsCreateModalOpen(false)}
                   className="flex-1 py-2.5 rounded-2xl border border-white/10 text-white/70 hover:text-white hover:bg-white/5 text-xs font-semibold transition-all cursor-pointer"
                 >
                   Cancelar
@@ -749,20 +754,22 @@ export const ListsPage: React.FC = () => {
               </div>
             </form>
           </div>
-        </div>
+        </Modal>
       )}
 
       {/* Modal: Renomear / Editar Lista */}
       {isRenameModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/80 backdrop-blur-sm animate-in fade-in duration-200 overflow-y-auto">
+        <Modal title="Editar lista" className="lm-list-form" close={()=>{if (!submitting) setIsRenameModalOpen(false);}}>
           <div className="bg-[#12121a] border border-white/10 text-white rounded-2xl sm:rounded-3xl p-5 sm:p-6 w-full max-w-md shadow-2xl space-y-4 max-h-[90dvh] overflow-y-auto">
+            {dialogError && <p className="lm-modal-error" role="alert">{dialogError}</p>}
             <div className="flex items-center justify-between pb-3 border-b border-white/10">
               <div className="flex items-center gap-2">
                 <Pencil className="w-5 h-5 text-purple-400" />
                 <h3 className="text-lg font-bold text-white">Editar Lista</h3>
               </div>
               <button
-                onClick={() => setIsRenameModalOpen(false)}
+                aria-label="Fechar"
+                disabled={submitting} onClick={() => setIsRenameModalOpen(false)}
                 className="text-white/40 hover:text-white transition-colors"
               >
                 <X className="w-5 h-5" />
@@ -771,8 +778,8 @@ export const ListsPage: React.FC = () => {
 
             <form onSubmit={handleUpdateList} className="space-y-4">
               <div className="space-y-1.5">
-                <label className="text-xs font-semibold text-white/70">Nome da Lista *</label>
-                <input
+                <label htmlFor="editar-nome" className="text-xs font-semibold text-white/70">Nome da Lista *</label>
+                <input id="editar-nome"
                   type="text"
                   value={nameInput}
                   onChange={(e) => setNameInput(e.target.value)}
@@ -782,8 +789,8 @@ export const ListsPage: React.FC = () => {
               </div>
 
               <div className="space-y-1.5">
-                <label className="text-xs font-semibold text-white/70">Descrição</label>
-                <textarea
+                <label htmlFor="editar-descricao" className="text-xs font-semibold text-white/70">Descrição</label>
+                <textarea id="editar-descricao"
                   value={descInput}
                   onChange={(e) => setDescInput(e.target.value)}
                   rows={3}
@@ -794,7 +801,7 @@ export const ListsPage: React.FC = () => {
               <div className="flex gap-2.5 pt-2">
                 <button
                   type="button"
-                  onClick={() => setIsRenameModalOpen(false)}
+                  disabled={submitting} onClick={() => setIsRenameModalOpen(false)}
                   className="flex-1 py-2.5 rounded-2xl border border-white/10 text-white/70 hover:text-white hover:bg-white/5 text-xs font-semibold transition-all cursor-pointer"
                 >
                   Cancelar
@@ -809,13 +816,14 @@ export const ListsPage: React.FC = () => {
               </div>
             </form>
           </div>
-        </div>
+        </Modal>
       )}
 
       {/* Modal: Confirmar Exclusão */}
       {deletingList && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/80 backdrop-blur-sm animate-in fade-in duration-200 overflow-y-auto">
+        <Modal title="Excluir lista" className="lm-list-form" close={()=>{if (!submitting) setDeletingList(null);}}>
           <div className="bg-[#12121a] border border-white/10 text-white rounded-2xl sm:rounded-3xl p-5 sm:p-6 w-full max-w-sm shadow-2xl space-y-4 text-center max-h-[90dvh] overflow-y-auto">
+            {dialogError && <p className="lm-modal-error" role="alert">{dialogError}</p>}
             <div className="w-12 h-12 rounded-full bg-red-500/10 border border-red-500/20 flex items-center justify-center mx-auto text-red-400">
               <Trash2 className="w-6 h-6" />
             </div>
@@ -828,7 +836,7 @@ export const ListsPage: React.FC = () => {
             <div className="flex gap-2 pt-2">
               <button
                 type="button"
-                onClick={() => setDeletingList(null)}
+                disabled={submitting} onClick={() => setDeletingList(null)}
                 className="flex-1 py-2.5 rounded-2xl border border-white/10 text-white/70 hover:text-white hover:bg-white/5 text-xs font-semibold transition-all cursor-pointer"
               >
                 Cancelar
@@ -843,7 +851,7 @@ export const ListsPage: React.FC = () => {
               </button>
             </div>
           </div>
-        </div>
+        </Modal>
       )}
     </div>
   );

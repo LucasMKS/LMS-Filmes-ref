@@ -1,3 +1,5 @@
+import { CatalogImage } from '../components/CatalogImage';
+import { calendarDate } from '../utils/calendar';
 import React, { useState, useEffect } from 'react';
 import { useParams, Link, useNavigate } from 'react-router-dom';
 import { actorApi } from '../services/api';
@@ -107,11 +109,11 @@ export const ActorDetailsPage: React.FC = () => {
         {/* Profile Info */}
         <div className="flex flex-col md:flex-row gap-8 items-start bg-zinc-900/40 border border-zinc-800 rounded-2xl p-6 mb-12 w-full min-w-0">
           <div className="w-48 sm:w-60 flex-shrink-0 mx-auto md:mx-0 rounded-2xl overflow-hidden border-2 border-zinc-800 bg-zinc-950">
-            <img
+            <CatalogImage person
               src={
                 actor.profile_path
                   ? `https://image.tmdb.org/t/p/w500${actor.profile_path}`
-                  : 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&q=80&w=500'
+                  : ''
               }
               alt={actor.name}
               className="w-full h-auto object-cover"
@@ -129,8 +131,8 @@ export const ActorDetailsPage: React.FC = () => {
                 <div className="flex items-center gap-1.5 px-3 py-1 bg-zinc-900 rounded-lg border border-zinc-800">
                   <Calendar className="w-4 h-4 text-zinc-400" />
                   <span>
-                    Nascimento: {new Date(actor.birthday).toLocaleDateString('pt-BR')}
-                    {actor.deathday && ` — Falecimento: ${new Date(actor.deathday).toLocaleDateString('pt-BR')}`}
+                    Nascimento: {calendarDate(actor.birthday)}
+                    {actor.deathday && ` — Falecimento: ${calendarDate(actor.deathday)}`}
                   </span>
                 </div>
               )}

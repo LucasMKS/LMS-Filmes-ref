@@ -1,3 +1,8 @@
+import { CatalogImage } from '../components/CatalogImage';
+import { useQuery } from '@tanstack/react-query';
+import { RatingModal, AddToListModal } from '../components/DeferredDialogs';
+import { Backdrop, Poster, TitleIntro, Trailer } from '../components/DetailIntro';
+import { calendarYear } from '../utils/calendar';
 import React, { useState, useEffect } from 'react';
 import { useParams, Link, useNavigate } from 'react-router-dom';
 import { 
@@ -6,10 +11,8 @@ import {
   watchlistApi, 
   ratingApi 
 } from '../services/api';
-import { TmdbMovieDetail, TmdbMovie } from '../types';
+import { TmdbMovieDetail } from '../types';
 import { MediaCard } from '../components/MediaCard';
-import { RatingModal } from '../components/RatingModal';
-import { AddToListModal } from '../components/AddToListModal';
 import { useAuthStore } from '../store/useAuthStore';
 import { useUserRatingsStore } from '../store/useUserRatingsStore';
 import { useFavoritesStore } from '../store/useFavoritesStore';
@@ -18,15 +21,10 @@ import {
   Star, 
   Heart, 
   Bookmark, 
-  Calendar, 
-  Clock, 
   DollarSign, 
   Play, 
   ListPlus, 
-  Check, 
   Tv, 
-  Share2, 
-  ArrowLeft,
   MessageSquare,
   Edit3
 } from 'lucide-react';
@@ -34,9 +32,10 @@ import { toast } from 'sonner';
 
 export const MovieDetailsPage: React.FC = () => {
   const { id } = useParams<{ id: string }>();
-  const navigate = useNavigate();
   const movieId = Number(id);
+  const navigate = useNavigate();
   const { isAuthenticated } = useAuthStore();
+  const signIn = () => navigate('/login', {state:{from: window.location.pathname + window.location.search}});
   const { movieRatings } = useUserRatingsStore();
 
   const isFavorite = useFavoritesStore((state) => state.isFavorite(movieId, 'movie'));
@@ -48,7 +47,12 @@ export const MovieDetailsPage: React.FC = () => {
   const setMovieWatchlist = useWatchlistStore((state) => state.setMovieWatchlist);
 
   const [movie, setMovie] = useState<TmdbMovieDetail | null>(null);
-  const [recommendations, setRecommendations] = useState<TmdbMovie[]>([]);
+  const { data:recommendations = [] } = useQuery({
+    queryKey:['recommendations','movie',movieId],
+    enabled:!!movie,
+    queryFn: async ({signal}) => (await movieApi.getRecommendations(movieId,signal)).data.results ?? [],
+    retry:false,
+  });
   const [loading, setLoading] = useState(true);
 
   // User relations state
@@ -60,17 +64,6 @@ export const MovieDetailsPage: React.FC = () => {
   const [isRatingModalOpen, setIsRatingModalOpen] = useState(false);
   const [isListModalOpen, setIsListModalOpen] = useState(false);
   const [showTrailerModal, setShowTrailerModal] = useState(false);
-
-  useEffect(() => {
-    if (showTrailerModal) {
-      document.body.style.overflow = 'hidden';
-    } else {
-      document.body.style.overflow = '';
-    }
-    return () => {
-      document.body.style.overflow = '';
-    };
-  }, [showTrailerModal]);
 
   useEffect(() => {
     if (movieId) {
@@ -85,14 +78,9 @@ export const MovieDetailsPage: React.FC = () => {
   const loadMovieDetails = async () => {
     setLoading(true);
     try {
-      const [detailRes, recRes] = await Promise.all([
-        movieApi.getDetails(movieId),
-        movieApi.getRecommendations(movieId),
-      ]);
+      const detailRes = await movieApi.getDetails(movieId);
       setMovie(detailRes.data);
-      setRecommendations(recRes.data.results || []);
     } catch (err) {
-      console.error('Erro ao carregar filme:', err);
       toast.error('Erro ao carregar detalhes do filme');
     } finally {
       setLoading(false);
@@ -130,7 +118,7 @@ export const MovieDetailsPage: React.FC = () => {
 
   const handleToggleFavorite = async () => {
     if (!isAuthenticated) {
-      toast.error('Faça login para favoritar');
+      signIn();
       return;
     }
     try {
@@ -147,7 +135,7 @@ export const MovieDetailsPage: React.FC = () => {
 
   const handleToggleWatchlist = async () => {
     if (!isAuthenticated) {
-      toast.error('Faça login para gerenciar sua watchlist');
+      signIn();
       return;
     }
     try {
@@ -188,84 +176,17 @@ export const MovieDetailsPage: React.FC = () => {
   const watchProviders = movie['watch/providers']?.results?.BR;
 
   return (
-    <div className="min-h-screen pb-20 w-full max-w-full overflow-x-hidden">
-      {/* Hero Backdrop */}
-      <div className="relative w-full h-[400px] sm:h-[520px] overflow-hidden">
-        <div
-          className="absolute inset-0 bg-cover bg-center filter blur-[2px] scale-105"
-          style={{
-            backgroundImage: `url(https://image.tmdb.org/t/p/w1280${movie.backdrop_path || movie.poster_path})`,
-          }}
-        />
-        <div className="absolute inset-0 bg-gradient-to-t from-zinc-950 via-zinc-950/80 to-transparent" />
-        <div className="absolute inset-0 bg-gradient-to-r from-zinc-950 via-zinc-950/60 to-transparent" />
-
-        <div className="relative max-w-7xl mx-auto h-full px-4 sm:px-6 lg:px-8 flex items-end pb-8">
-          <button
-            type="button"
-            onClick={() => {
-              if (window.history.length > 1) {
-                navigate(-1);
-              } else {
-                navigate('/');
-              }
-            }}
-            className="absolute top-6 left-4 sm:left-6 lg:left-8 flex items-center gap-2 px-3 py-1.5 rounded-lg bg-zinc-900/80 hover:bg-zinc-800 text-zinc-300 hover:text-white backdrop-blur-md text-sm transition-colors border border-zinc-800 shadow-md cursor-pointer"
-          >
-            <ArrowLeft className="w-4 h-4" />
-            Voltar
-          </button>
-        </div>
-      </div>
-
-      {/* Main Content Info */}
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 -mt-32 sm:-mt-44 relative z-10 w-full min-w-0">
-        <div className="flex flex-col md:flex-row gap-8 items-start w-full min-w-0">
-          {/* Poster */}
-          <div className="w-48 sm:w-64 flex-shrink-0 mx-auto md:mx-0 rounded-2xl overflow-hidden shadow-2xl border-2 border-zinc-800 bg-zinc-900">
-            <img
-              src={`https://image.tmdb.org/t/p/w500${movie.poster_path}`}
-              alt={movie.title}
-              className="w-full h-auto object-cover"
-            />
+    <div className="lm-detail">
+      <Backdrop item={movie} />
+      <div className="lm-wrap lm-detail-content">
+        <div className="lm-detail-layout">
+          <div className="lm-side">
+            <Poster path={movie.poster_path} />
           </div>
-
-          {/* Details */}
-          <div className="flex-1 w-full min-w-0 space-y-4">
-            <div>
-              <h1 className="text-3xl sm:text-4xl lg:text-5xl font-black text-white tracking-tight">
-                {movie.title}
-              </h1>
-              {movie.tagline && (
-                <p className="text-zinc-400 italic text-sm sm:text-base mt-1">"{movie.tagline}"</p>
-              )}
-            </div>
-
-            {/* Badges and Stats */}
-            <div className="flex flex-wrap items-center gap-2 sm:gap-3 text-xs sm:text-sm text-zinc-300 w-full min-w-0">
-              <div className="flex items-center gap-1.5 px-3 py-1 bg-amber-500/20 text-amber-400 font-bold rounded-lg border border-amber-500/30">
-                <Star className="w-4 h-4 fill-amber-400" />
-                <span>{movie.vote_average.toFixed(1)}</span>
-                <span className="text-zinc-500 font-normal">({movie.vote_count})</span>
-              </div>
-
-              {movie.release_date && (
-                <div className="flex items-center gap-1.5 px-3 py-1 bg-zinc-900 rounded-lg border border-zinc-800">
-                  <Calendar className="w-4 h-4 text-zinc-400" />
-                  <span>{new Date(movie.release_date).toLocaleDateString('pt-BR')}</span>
-                </div>
-              )}
-
-              {movie.runtime && (
-                <div className="flex items-center gap-1.5 px-3 py-1 bg-zinc-900 rounded-lg border border-zinc-800">
-                  <Clock className="w-4 h-4 text-zinc-400" />
-                  <span>{movie.runtime} min</span>
-                </div>
-              )}
-            </div>
-
+          <div className="lm-body">
+            <TitleIntro item={movie} />
             {/* Genres */}
-            <div className="flex flex-wrap gap-2">
+            <div className="lm-genres">
               {movie.genres?.map((g) => (
                 <span
                   key={g.id}
@@ -277,7 +198,7 @@ export const MovieDetailsPage: React.FC = () => {
             </div>
 
             {/* Action Bar */}
-            <div className="flex flex-wrap items-center gap-2 sm:gap-3 pt-2 w-full min-w-0">
+            <div className="lm-detail-buttons">
               {/* Watch Trailer */}
               {trailer && (
                 <button
@@ -290,8 +211,8 @@ export const MovieDetailsPage: React.FC = () => {
               )}
 
               {/* Rate button */}
-              <button
-                onClick={() => setIsRatingModalOpen(true)}
+              <button data-rate
+                onClick={isAuthenticated ? () => setIsRatingModalOpen(true) : signIn}
                 className={`flex items-center gap-2 px-5 py-2.5 text-sm rounded-xl transition-all shadow-md cursor-pointer ${
                   userRating
                     ? 'bg-indigo-500/15 hover:bg-indigo-500/25 text-indigo-300 border border-indigo-500/40 font-semibold shadow-sm hover:scale-[1.02]'
@@ -331,7 +252,7 @@ export const MovieDetailsPage: React.FC = () => {
 
               {/* Add to Custom List */}
               <button
-                onClick={() => setIsListModalOpen(true)}
+                onClick={isAuthenticated ? () => setIsListModalOpen(true) : signIn}
                 className="flex items-center gap-1.5 px-3 py-2 bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-zinc-300 hover:text-white text-xs font-semibold rounded-xl transition-colors cursor-pointer"
               >
                 <ListPlus className="w-4 h-4 text-indigo-400" />
@@ -340,7 +261,7 @@ export const MovieDetailsPage: React.FC = () => {
             </div>
 
             {/* Overview */}
-            <div className="pt-2">
+            <div className="lm-overview">
               <h3 className="text-base font-bold text-white mb-1.5">Sinopse</h3>
               <p className="text-zinc-300 text-sm leading-relaxed max-w-3xl">
                 {movie.overview || 'Nenhuma sinopse disponível em português.'}
@@ -369,7 +290,7 @@ export const MovieDetailsPage: React.FC = () => {
                     </div>
                     <button
                       type="button"
-                      onClick={() => setIsRatingModalOpen(true)}
+                      onClick={isAuthenticated ? () => setIsRatingModalOpen(true) : signIn}
                       className="flex items-center gap-1.5 text-xs text-zinc-400 hover:text-indigo-300 font-medium transition-colors cursor-pointer"
                     >
                       <Edit3 className="w-3.5 h-3.5" />
@@ -406,7 +327,7 @@ export const MovieDetailsPage: React.FC = () => {
                         <div className="flex flex-wrap gap-2.5">
                           {watchProviders.flatrate.map((provider) => (
                             <div key={provider.provider_id} className="flex items-center gap-2 bg-zinc-900 px-3 py-1.5 rounded-xl border border-zinc-800 shadow-sm">
-                              <img
+                              <img loading="lazy" decoding="async"
                                 src={`https://image.tmdb.org/t/p/w92${provider.logo_path}`}
                                 alt={provider.provider_name}
                                 className="w-6 h-6 rounded-lg"
@@ -424,7 +345,7 @@ export const MovieDetailsPage: React.FC = () => {
                         <div className="flex flex-wrap gap-2.5">
                           {watchProviders.rent.map((provider) => (
                             <div key={provider.provider_id} className="flex items-center gap-2 bg-zinc-900 px-3 py-1.5 rounded-xl border border-zinc-800 shadow-sm">
-                              <img
+                              <img loading="lazy" decoding="async"
                                 src={`https://image.tmdb.org/t/p/w92${provider.logo_path}`}
                                 alt={provider.provider_name}
                                 className="w-6 h-6 rounded-lg"
@@ -442,7 +363,7 @@ export const MovieDetailsPage: React.FC = () => {
                         <div className="flex flex-wrap gap-2.5">
                           {watchProviders.buy.map((provider) => (
                             <div key={provider.provider_id} className="flex items-center gap-2 bg-zinc-900 px-3 py-1.5 rounded-xl border border-zinc-800 shadow-sm">
-                              <img
+                              <img loading="lazy" decoding="async"
                                 src={`https://image.tmdb.org/t/p/w92${provider.logo_path}`}
                                 alt={provider.provider_name}
                                 className="w-6 h-6 rounded-lg"
@@ -472,11 +393,11 @@ export const MovieDetailsPage: React.FC = () => {
                   className="flex-shrink-0 w-28 group text-center"
                 >
                   <div className="w-28 h-36 rounded-xl overflow-hidden bg-zinc-900 border border-zinc-800 group-hover:border-indigo-500/50 transition-colors">
-                    <img
+                    <CatalogImage person loading="lazy" decoding="async"
                       src={
                         actor.profile_path
                           ? `https://image.tmdb.org/t/p/w185${actor.profile_path}`
-                          : 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&q=80&w=200'
+                          : ''
                       }
                       alt={actor.name}
                       className="w-full h-full object-cover group-hover:scale-105 transition-transform"
@@ -515,24 +436,7 @@ export const MovieDetailsPage: React.FC = () => {
       </div>
 
       {/* Trailer Modal */}
-      {showTrailerModal && trailer && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/90 backdrop-blur-md">
-          <div className="relative w-full max-w-4xl aspect-video bg-zinc-950 rounded-2xl overflow-hidden border border-zinc-800 shadow-2xl">
-            <button
-              onClick={() => setShowTrailerModal(false)}
-              className="absolute top-4 right-4 z-10 px-3 py-1.5 bg-zinc-900/80 hover:bg-zinc-800 text-white rounded-lg text-xs font-bold border border-zinc-700"
-            >
-              Fechar
-            </button>
-            <iframe
-              src={`https://www.youtube.com/embed/${trailer.key}?autoplay=1`}
-              title="YouTube trailer"
-              allow="autoplay; encrypted-media; fullscreen"
-              className="w-full h-full"
-            />
-          </div>
-        </div>
-      )}
+      {showTrailerModal && trailer && <Trailer video={trailer.key} close={() => setShowTrailerModal(false)} />}
 
       {/* Modals */}
       <RatingModal
@@ -558,7 +462,7 @@ export const MovieDetailsPage: React.FC = () => {
         posterPath={movie.poster_path}
         backdropPath={movie.backdrop_path}
         voteAverage={movie.vote_average}
-        releaseYear={movie.release_date ? new Date(movie.release_date).getFullYear().toString() : undefined}
+        releaseYear={movie.release_date ? calendarYear(movie.release_date) : undefined}
       />
     </div>
   );

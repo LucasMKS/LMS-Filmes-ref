@@ -21,6 +21,8 @@ interface UserRatingsState {
   clearRatings: () => void;
 }
 
+let generation = 0;
+
 export const useUserRatingsStore = create<UserRatingsState>((set, get) => ({
   movieRatings: {},
   serieRatings: {},
@@ -31,12 +33,14 @@ export const useUserRatingsStore = create<UserRatingsState>((set, get) => ({
     if (get().isLoading) return;
     if (get().isLoaded && !force) return;
 
+    const session = generation;
     set({ isLoading: true });
     try {
       const [moviesRes, seriesRes] = await Promise.all([
         ratingApi.getUserMovieRatings().catch(() => ({ data: [] as RatedMovie[] })),
         ratingApi.getUserSerieRatings().catch(() => ({ data: [] as RatedSerie[] })),
       ]);
+      if (session !== generation) return;
 
       const moviesMap: Record<number, UserRatingItem> = {};
       (moviesRes.data || []).forEach((m) => {
@@ -67,7 +71,7 @@ export const useUserRatingsStore = create<UserRatingsState>((set, get) => ({
         isLoading: false,
       });
     } catch {
-      set({ isLoading: false });
+      if (session === generation) set({ isLoading: false });
     }
   },
 
@@ -95,11 +99,13 @@ export const useUserRatingsStore = create<UserRatingsState>((set, get) => ({
       return { serieRatings: next };
     }),
 
-  clearRatings: () =>
+  clearRatings: () => {
+    generation++;
     set({
       movieRatings: {},
       serieRatings: {},
       isLoaded: false,
       isLoading: false,
-    }),
+    });
+  },
 }));

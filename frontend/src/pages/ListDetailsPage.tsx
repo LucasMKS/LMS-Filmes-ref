@@ -1,3 +1,5 @@
+import { CatalogImage } from '../components/CatalogImage';
+import { calendarYear } from '../utils/calendar';
 import React, { useState, useEffect, useMemo } from 'react';
 import { useParams, Link, useLocation, useNavigate, Navigate } from 'react-router-dom';
 import { customListApi, actorListApi, movieApi, serieApi, actorApi } from '../services/api';
@@ -90,7 +92,7 @@ export const ListDetailsPage: React.FC = () => {
             posterPath: m.poster_path || null,
             backdropPath: m.backdrop_path || null,
             voteAverage: m.vote_average,
-            releaseYear: m.release_date ? new Date(m.release_date).getFullYear().toString() : undefined,
+            releaseYear: m.release_date ? calendarYear(m.release_date) : undefined,
           }));
 
           const seriesList = (seriesRes.data?.results || []).slice(0, 5).map((s: any) => ({
@@ -100,13 +102,13 @@ export const ListDetailsPage: React.FC = () => {
             posterPath: s.poster_path || null,
             backdropPath: s.backdrop_path || null,
             voteAverage: s.vote_average,
-            releaseYear: s.first_air_date ? new Date(s.first_air_date).getFullYear().toString() : undefined,
+            releaseYear: s.first_air_date ? calendarYear(s.first_air_date) : undefined,
           }));
 
           setAddItemSearchResults([...moviesList, ...seriesList]);
         }
       } catch (err) {
-        console.error('Erro na busca de títulos:', err);
+        console.error('Erro na busca de títulos');
       } finally {
         setIsSearchingAddItem(false);
       }
@@ -476,7 +478,7 @@ export const ListDetailsPage: React.FC = () => {
                         const inList = loadedActors.some((a) => a.id === result.id);
                         const profileUrl = result.profile_path
                           ? `https://image.tmdb.org/t/p/w92${result.profile_path}`
-                          : 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&q=80&w=92';
+                          : '';
 
                         return (
                           <div
@@ -484,7 +486,7 @@ export const ListDetailsPage: React.FC = () => {
                             className="flex items-center justify-between p-2 rounded-xl bg-white/[0.04] border border-white/5 hover:bg-white/[0.08] transition-all"
                           >
                             <div className="flex items-center gap-3 min-w-0">
-                              <img src={profileUrl} alt={result.name} className="w-8 h-10 rounded-lg object-cover bg-white/5 shrink-0 border border-white/10" />
+                              <CatalogImage person src={profileUrl} alt={result.name} className="w-8 h-10 rounded-lg object-cover bg-white/5 shrink-0 border border-white/10" />
                               <div className="min-w-0">
                                 <h5 className="text-xs font-bold text-white line-clamp-1">{result.name}</h5>
                                 <span className="text-[10px] text-white/40">{result.known_for_department || 'Ator'}</span>
@@ -507,7 +509,7 @@ export const ListDetailsPage: React.FC = () => {
                       const inList = loadedMedia.some((m) => m.id === result.id && m.type === result.type);
                       const posterUrl = result.posterPath
                         ? `https://image.tmdb.org/t/p/w92${result.posterPath}`
-                        : 'https://images.unsplash.com/photo-1485846234645-a62644f84728?auto=format&fit=crop&q=80&w=200';
+                        : '';
 
                       return (
                         <div
@@ -515,7 +517,7 @@ export const ListDetailsPage: React.FC = () => {
                           className="flex items-center justify-between p-2 rounded-xl bg-white/[0.04] border border-white/5 hover:bg-white/[0.08] transition-all"
                         >
                           <div className="flex items-center gap-3 min-w-0">
-                            <img src={posterUrl} alt={result.title} className="w-8 h-11 rounded-lg object-cover bg-white/5 shrink-0 border border-white/10" />
+                            <CatalogImage src={posterUrl} alt={result.title} className="w-8 h-11 rounded-lg object-cover bg-white/5 shrink-0 border border-white/10" />
                             <div className="min-w-0">
                               <div className="flex items-center gap-1.5">
                                 <span className={`text-[9px] px-1.5 py-0.2 rounded font-semibold border ${
@@ -760,11 +762,11 @@ export const ListDetailsPage: React.FC = () => {
                 className="group relative flex flex-col rounded-xl overflow-hidden bg-zinc-900/60 border border-zinc-800/80 hover:border-zinc-700 transition-all"
               >
                 <Link to={`/atores/${actor.id}`} className="aspect-[2/3] w-full overflow-hidden bg-zinc-950">
-                  <img
+                  <CatalogImage person
                     src={
                       actor.profile_path
                         ? `https://image.tmdb.org/t/p/w185${actor.profile_path}`
-                        : 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&q=80&w=200'
+                        : ''
                     }
                     alt={actor.name}
                     className="w-full h-full object-cover group-hover:scale-105 transition-transform"

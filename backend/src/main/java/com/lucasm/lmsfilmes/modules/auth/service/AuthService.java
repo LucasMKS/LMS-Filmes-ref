@@ -13,14 +13,17 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.ApplicationEventPublisher;
-import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.BadCredentialsException;
-import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.HexFormat;
 import java.util.Optional;
+import java.util.regex.Pattern;
 import java.util.UUID;
 
 @Slf4j
@@ -37,7 +40,31 @@ public class AuthService {
     @Value("${frontend.base-url:http://localhost:3000}")
     private String frontendUrl;
 
+    // Os links enviados antes da atualização também contêm um UUID.
+    private static final Pattern RESET_CODE = Pattern.compile("[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}");
+
+    private static String digest(String token) {
+        try {
+            byte[] bytes = MessageDigest.getInstance("SHA-256").digest(token.getBytes(StandardCharsets.UTF_8));
+            return HexFormat.of().formatHex(bytes);
+        } catch (NoSuchAlgorithmException ex) {
+            throw new IllegalStateException(ex);
+        }
+    }
+
+    private static void validateNewPassword(String password) {
+        if (password == null || password.isBlank() || password.length() < 6) {
+            throw new IllegalArgumentException("Use ao menos 6 caracteres na senha");
+        }
+        if (password.getBytes(StandardCharsets.UTF_8).length > 72) {
+            throw new IllegalArgumentException("A senha ultrapassa o limite de 72 bytes");
+        }
+    }
+
     public AuthResponseDTO login(AuthDTO dto) {
+        if (dto.getPassword() == null || dto.getPassword().isEmpty()) {
+            throw new BadCredentialsException("Credenciais inválidas");
+        }
         String identifier = dto.getEmail();
         if (identifier == null || identifier.isBlank()) {
             identifier = dto.getNickname();
@@ -68,7 +95,12 @@ public class AuthService {
 
     @Transactional
     public AuthResponseDTO register(AuthDTO dto) {
-        if (userRepository.existsByEmailIgnoreCase(dto.getEmail())) {
+        validateNewPassword(dto.getPassword());
+        if (dto.getEmail() == null || dto.getEmail().isBlank() || dto.getEmail().trim().length() > 254
+                || dto.getEmail().trim().indexOf('@') <= 0 || dto.getEmail().trim().endsWith("@")) {
+            throw new IllegalArgumentException("E-mail inválido");
+        }
+        if (userRepository.existsByEmailIgnoreCase(dto.getEmail().trim())) {
             throw new IllegalArgumentException("Este e-mail já está em uso");
         }
         if (dto.getNickname() != null && userRepository.existsByNicknameIgnoreCase(dto.getNickname())) {
@@ -108,12 +140,13 @@ public class AuthService {
 
         userRepository.findByEmailIgnoreCase(email.trim()).ifPresent(user -> {
             tokenRepository.deleteByUser(user);
+            tokenRepository.flush();
 
             String token = UUID.randomUUID().toString();
-            PasswordResetToken resetToken = new PasswordResetToken(token, user, 60); // 60 minutos
+            PasswordResetToken resetToken = new PasswordResetToken(digest(token), user, 60); // 60 minutos
             tokenRepository.save(resetToken);
 
-            String resetLink = frontendUrl + "/reset-password?token=" + token;
+            String resetLink = frontendUrl.replaceFirst("/+$", "") + "/recuperar-senha#token=" + token;
 
             // Publica evento em memória (envio assíncrono do e-mail de redefinição!)
             eventPublisher.publishEvent(new PasswordResetEvent(user.getEmail(), resetLink));
@@ -124,19 +157,22 @@ public class AuthService {
 
     @Transactional
     public ApiResponseDTO resetPassword(String token, String newPassword) {
-        PasswordResetToken resetToken = tokenRepository.findByToken(token)
+        validateNewPassword(newPassword);
+        if (token == null || !RESET_CODE.matcher(token).matches()) {
+            throw new ResourceNotFoundException("Token inválido ou expirado");
+        }
+        PasswordResetToken resetToken = tokenRepository.findByToken(digest(token))
+                .or(() -> tokenRepository.findByToken(token)) // UUIDs legados, com validade de 60 minutos.
                 .orElseThrow(() -> new ResourceNotFoundException("Token inválido ou expirado"));
 
-        if (resetToken.isExpired()) {
-            tokenRepository.delete(resetToken);
-            throw new IllegalArgumentException("Token expirado");
+        // Somente a transação que consumiu o registro pode substituir a senha.
+        if (resetToken.isExpired() || tokenRepository.consume(resetToken.getId()) != 1) {
+            throw new ResourceNotFoundException("Token inválido ou expirado");
         }
 
         User user = resetToken.getUser();
         user.setPassword(passwordEncoder.encode(newPassword));
         userRepository.save(user);
-
-        tokenRepository.delete(resetToken);
 
         return new ApiResponseDTO(true, "Senha redefinida com sucesso!");
     }

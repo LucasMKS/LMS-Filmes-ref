@@ -4,27 +4,29 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Toaster } from 'sonner';
 
 import { Navbar } from './components/Navbar';
-import { HomePage } from './pages/HomePage';
-import { MovieDetailsPage } from './pages/MovieDetailsPage';
-import { SeriesPage } from './pages/SeriesPage';
-import { SerieDetailsPage } from './pages/SerieDetailsPage';
-import { SeasonDetailsPage } from './pages/SeasonDetailsPage';
-import { ActorsPage } from './pages/ActorsPage';
-import { ActorDetailsPage } from './pages/ActorDetailsPage';
-import { WatchlistPage } from './pages/WatchlistPage';
-import { FavoritesPage } from './pages/FavoritesPage';
-import { RatingsPage } from './pages/RatingsPage';
-import { ListsPage } from './pages/ListsPage';
-import { ListDetailsPage } from './pages/ListDetailsPage';
-import { LoginPage } from './pages/LoginPage';
-import { RegisterPage } from './pages/RegisterPage';
-import { ResetPasswordPage } from './pages/ResetPasswordPage';
+const HomePage = React.lazy(() => import('./pages/HomePage').then(m => ({ default: m.HomePage })));
+const MovieDetailsPage = React.lazy(() => import('./pages/MovieDetailsPage').then(m => ({ default: m.MovieDetailsPage })));
+const SeriesPage = React.lazy(() => import('./pages/SeriesPage').then(m => ({ default: m.SeriesPage })));
+const SerieDetailsPage = React.lazy(() => import('./pages/SerieDetailsPage').then(m => ({ default: m.SerieDetailsPage })));
+const SeasonDetailsPage = React.lazy(() => import('./pages/SeasonDetailsPage').then(m => ({ default: m.SeasonDetailsPage })));
+const ActorsPage = React.lazy(() => import('./pages/ActorsPage').then(m => ({ default: m.ActorsPage })));
+const ActorDetailsPage = React.lazy(() => import('./pages/ActorDetailsPage').then(m => ({ default: m.ActorDetailsPage })));
+const WatchlistPage = React.lazy(() => import('./pages/WatchlistPage').then(m => ({ default: m.WatchlistPage })));
+const FavoritesPage = React.lazy(() => import('./pages/FavoritesPage').then(m => ({ default: m.FavoritesPage })));
+const RatingsPage = React.lazy(() => import('./pages/RatingsPage').then(m => ({ default: m.RatingsPage })));
+const ListsPage = React.lazy(() => import('./pages/ListsPage').then(m => ({ default: m.ListsPage })));
+const ListDetailsPage = React.lazy(() => import('./pages/ListDetailsPage').then(m => ({ default: m.ListDetailsPage })));
+const LoginPage = React.lazy(() => import('./pages/LoginPage').then(m => ({ default: m.LoginPage })));
+const RegisterPage = React.lazy(() => import('./pages/RegisterPage').then(m => ({ default: m.RegisterPage })));
+const ResetPasswordPage = React.lazy(() => import('./pages/ResetPasswordPage').then(m => ({ default: m.ResetPasswordPage })));
 
 import { useAuthStore } from './store/useAuthStore';
 import { useUserRatingsStore } from './store/useUserRatingsStore';
 import { useFavoritesStore } from './store/useFavoritesStore';
 import { useWatchlistStore } from './store/useWatchlistStore';
+import Cookies from 'js-cookie';
 import { Film } from 'lucide-react';
+import { PageBoundary } from './components/PageBoundary';
 
 const ScrollToTop: React.FC = () => {
   const { pathname } = useLocation();
@@ -49,9 +51,10 @@ const queryClient = new QueryClient({
 
 // Protected Route Guard
 const ProtectedRoute: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const { isAuthenticated } = useAuthStore();
+  const { pathname, search } = useLocation();
+  const isAuthenticated = useAuthStore(s => s.isAuthenticated);
   if (!isAuthenticated) {
-    return <Navigate to="/login" replace />;
+    return <Navigate to="/login" state={{from: pathname + search}} replace />;
   }
   return <>{children}</>;
 };
@@ -60,12 +63,12 @@ const ProtectedRoute: React.FC<{ children: React.ReactNode }> = ({ children }) =
 const Footer: React.FC = () => {
   return (
     <footer className="border-t border-zinc-800 bg-zinc-950/80 py-8 mt-auto">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col md:flex-row items-center justify-between gap-4 text-xs text-zinc-500">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col md:flex-row items-center justify-between gap-4 text-xs text-zinc-400">
         <div className="flex items-center gap-2.5">
-          <div className="w-6 h-6 rounded-lg bg-indigo-500/20 text-indigo-400 flex items-center justify-center font-bold">
+          <div className="w-6 h-6 rounded-lg bg-amber-500/10 text-amber-300 flex items-center justify-center font-bold">
             <Film className="w-3.5 h-3.5" />
           </div>
-          <span className="font-semibold text-zinc-300">LMS<span className="text-indigo-400">Filmes</span></span>
+          <span className="font-semibold text-zinc-300">LMS<span className="text-amber-300">Filmes</span></span>
           <span className="hidden sm:inline text-zinc-600">•</span>
           <span className="hidden sm:inline">Catálogo e Recomendações de Cinema e Séries</span>
         </div>
@@ -75,7 +78,7 @@ const Footer: React.FC = () => {
             href="https://www.themoviedb.org/"
             target="_blank"
             rel="noreferrer"
-            className="text-indigo-400 hover:text-indigo-300 hover:underline"
+            className="text-amber-300 hover:text-amber-200 hover:underline"
           >
             TMDB API
           </a>
@@ -87,16 +90,34 @@ const Footer: React.FC = () => {
 };
 
 export const App: React.FC = () => {
-  const { initialize, isAuthenticated } = useAuthStore();
-  const { fetchRatings } = useUserRatingsStore();
-  const { fetchFavorites } = useFavoritesStore();
-  const { fetchWatchlist } = useWatchlistStore();
+  const isAuthenticated = useAuthStore(s => s.isAuthenticated);
+  const token = useAuthStore(s => s.token);
+  useEffect(() => {
+    const initialCookie = Cookies.get('auth_token') || null;
+    const check = () => {
+      if (!document.hidden && (Cookies.get('auth_token') || null) !== (token || initialCookie)) {
+        window.location.reload();
+      }
+    };
+    const storage = (event:StorageEvent) => {
+      if (!event.key || event.key === 'user_data') check();
+    };
+    window.addEventListener('storage',storage);
+    window.addEventListener('pageshow',check);
+    document.addEventListener('visibilitychange',check);
+    return () => {
+      window.removeEventListener('storage',storage);
+      window.removeEventListener('pageshow',check);
+      document.removeEventListener('visibilitychange',check);
+    };
+  },[token]);
+  const fetchRatings = useUserRatingsStore(state => state.fetchRatings);
+  const fetchFavorites = useFavoritesStore(state => state.fetchFavorites);
+  const fetchWatchlist = useWatchlistStore(state => state.fetchWatchlist);
+
 
   useEffect(() => {
-    initialize();
-  }, [initialize]);
-
-  useEffect(() => {
+    if (!isAuthenticated) queryClient.clear();
     if (isAuthenticated) {
       fetchRatings();
       fetchFavorites();
@@ -110,7 +131,9 @@ export const App: React.FC = () => {
         <ScrollToTop />
         <div className="min-h-screen flex flex-col bg-zinc-950 text-zinc-100 selection:bg-amber-500/30 selection:text-amber-300 font-sans antialiased w-full max-w-full overflow-x-hidden">
           <Navbar />
-          <main className="flex-1 w-full max-w-full min-w-0">
+          <main id="conteudo" tabIndex={-1} className="flex-1 w-full max-w-full min-w-0">
+            <PageBoundary>
+            <React.Suspense fallback={<p className="p-8 text-zinc-300" role="status">Carregando página…</p>}>
             <Routes>
               {/* Public Media Catalog */}
               <Route path="/" element={<HomePage />} />
@@ -184,10 +207,13 @@ export const App: React.FC = () => {
               <Route path="/login" element={<LoginPage />} />
               <Route path="/cadastro" element={<RegisterPage />} />
               <Route path="/recuperar-senha" element={<ResetPasswordPage />} />
+              <Route path="/reset-password" element={<ResetPasswordPage />} />
 
               {/* Catch-all redirect */}
               <Route path="*" element={<Navigate to="/" replace />} />
             </Routes>
+            </React.Suspense>
+            </PageBoundary>
           </main>
           <Footer />
         </div>

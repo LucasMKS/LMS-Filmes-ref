@@ -1,3 +1,9 @@
+import { CatalogImage } from '../components/CatalogImage';
+import { useQuery } from '@tanstack/react-query';
+import { RatingModal, AddToListModal } from '../components/DeferredDialogs';
+import { Backdrop, Poster, TitleIntro, Trailer } from '../components/DetailIntro';
+import { calendarYear } from '../utils/calendar';
+import { officialSite } from '../utils/links';
 import React, { useState, useEffect, useRef } from 'react';
 import { useParams, Link, useNavigate } from 'react-router-dom';
 import { 
@@ -7,10 +13,8 @@ import {
   watchlistApi, 
   ratingApi 
 } from '../services/api';
-import { TmdbSerieDetail, TmdbSerie, TmdbMovie, RatedSeason } from '../types';
+import { TmdbSerieDetail, TmdbMovie, RatedSeason } from '../types';
 import { MediaCard } from '../components/MediaCard';
-import { RatingModal } from '../components/RatingModal';
-import { AddToListModal } from '../components/AddToListModal';
 import { useAuthStore } from '../store/useAuthStore';
 import { useUserRatingsStore } from '../store/useUserRatingsStore';
 import { useFavoritesStore } from '../store/useFavoritesStore';
@@ -19,10 +23,8 @@ import {
   Star, 
   Heart, 
   Bookmark, 
-  Calendar, 
   Tv, 
   ListPlus, 
-  ArrowLeft, 
   Play, 
   Layers, 
   Edit3,
@@ -36,6 +38,7 @@ export const SerieDetailsPage: React.FC = () => {
   const navigate = useNavigate();
   const serieId = Number(id);
   const { isAuthenticated } = useAuthStore();
+  const signIn = () => navigate('/login', {state:{from: window.location.pathname + window.location.search}});
   const { serieRatings } = useUserRatingsStore();
 
   const isFavorite = useFavoritesStore((state) => state.isFavorite(serieId, 'serie'));
@@ -51,7 +54,12 @@ export const SerieDetailsPage: React.FC = () => {
 
   const [serie, setSerie] = useState<TmdbSerieDetail | null>(null);
   const [fallbackMovie, setFallbackMovie] = useState<TmdbMovie | null>(null);
-  const [recommendations, setRecommendations] = useState<TmdbSerie[]>([]);
+  const { data:recommendations = [] } = useQuery({
+    queryKey:['recommendations','serie',serieId],
+    enabled:!!serie,
+    queryFn: async ({signal}) => (await serieApi.getRecommendations(serieId,signal)).data.results ?? [],
+    retry:false,
+  });
   const [loading, setLoading] = useState(true);
 
   // User state
@@ -66,17 +74,6 @@ export const SerieDetailsPage: React.FC = () => {
   const [isRatingModalOpen, setIsRatingModalOpen] = useState(false);
   const [isListModalOpen, setIsListModalOpen] = useState(false);
   const [showTrailerModal, setShowTrailerModal] = useState(false);
-
-  useEffect(() => {
-    if (showTrailerModal) {
-      document.body.style.overflow = 'hidden';
-    } else {
-      document.body.style.overflow = '';
-    }
-    return () => {
-      document.body.style.overflow = '';
-    };
-  }, [showTrailerModal]);
 
   useEffect(() => {
     if (serieId) {
@@ -98,12 +95,8 @@ export const SerieDetailsPage: React.FC = () => {
     setLoading(true);
     setFallbackMovie(null);
     try {
-      const [detailRes, recRes] = await Promise.all([
-        serieApi.getDetails(serieId),
-        serieApi.getRecommendations(serieId),
-      ]);
+      const detailRes = await serieApi.getDetails(serieId);
       setSerie(detailRes.data);
-      setRecommendations(recRes.data.results || []);
     } catch {
       // Fallback: verifica se esse ID existe como filme no TMDB (ex: salvo como série por engano)
       try {
@@ -159,7 +152,7 @@ export const SerieDetailsPage: React.FC = () => {
 
   const handleToggleFavorite = async () => {
     if (!isAuthenticated) {
-      toast.error('Faça login para favoritar');
+      signIn();
       return;
     }
     try {
@@ -176,7 +169,7 @@ export const SerieDetailsPage: React.FC = () => {
 
   const handleToggleWatchlist = async () => {
     if (!isAuthenticated) {
-      toast.error('Faça login para gerenciar sua watchlist');
+      signIn();
       return;
     }
     try {
@@ -289,76 +282,20 @@ export const SerieDetailsPage: React.FC = () => {
     );
   }
 
+  const homepage = officialSite(serie.homepage);
   const trailer = serie.videos?.results?.find(
     (v) => v.site === 'YouTube' && (v.type === 'Trailer' || v.type === 'Teaser')
   );
 
   const watchProviders = serie['watch/providers']?.results?.BR;
 
-  const getYearRange = () => {
-    const firstYear = serie.first_air_date ? new Date(serie.first_air_date).getFullYear() : null;
-    const lastYear = serie.last_air_date ? new Date(serie.last_air_date).getFullYear() : null;
-    if (!firstYear) return null;
-    if (serie.status === 'Ended' && lastYear && lastYear !== firstYear) {
-      return `${firstYear} - ${lastYear}`;
-    }
-    if (serie.status !== 'Ended') {
-      return `${firstYear} - Presente`;
-    }
-    return `${firstYear}`;
-  };
-
-  const getTotalEpisodes = () => {
-    if (!serie.seasons) return serie.number_of_episodes || null;
-    const total = serie.seasons.reduce((acc, s) => acc + (s.episode_count || 0), 0);
-    return total || serie.number_of_episodes || null;
-  };
-
   return (
-    <div className="min-h-screen pb-20 w-full max-w-full overflow-x-hidden">
-      {/* Backdrop */}
-      <div className="relative w-full h-[380px] sm:h-[480px] overflow-hidden">
-        <div
-          className="absolute inset-0 bg-cover bg-center filter blur-[2px] scale-105"
-          style={{
-            backgroundImage: `url(https://image.tmdb.org/t/p/w1280${serie.backdrop_path || serie.poster_path})`,
-          }}
-        />
-        <div className="absolute inset-0 bg-gradient-to-t from-zinc-950 via-zinc-950/80 to-transparent" />
-        <div className="absolute inset-0 bg-gradient-to-r from-zinc-950 via-zinc-950/60 to-transparent" />
-
-        <div className="relative max-w-7xl mx-auto h-full px-4 sm:px-6 lg:px-8 flex items-end pb-8">
-          <button
-            type="button"
-            onClick={() => {
-              if (window.history.length > 1) {
-                navigate(-1);
-              } else {
-                navigate('/series');
-              }
-            }}
-            className="absolute top-6 left-4 sm:left-6 lg:left-8 flex items-center gap-2 px-3 py-1.5 rounded-lg bg-zinc-900/80 hover:bg-zinc-800 text-zinc-300 hover:text-white backdrop-blur-md text-sm transition-colors border border-zinc-800 shadow-md cursor-pointer"
-          >
-            <ArrowLeft className="w-4 h-4" />
-            Voltar
-          </button>
-        </div>
-      </div>
-
-      {/* Main Info */}
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 -mt-36 sm:-mt-44 relative z-10 w-full min-w-0">
-        <div className="flex flex-col md:flex-row gap-8 items-start w-full min-w-0">
-          {/* Left Column / Sidebar */}
-          <div className="w-full md:w-64 lg:w-72 flex-shrink-0 space-y-6 min-w-0">
-            {/* Poster */}
-            <div className="w-48 sm:w-56 md:w-full mx-auto rounded-2xl overflow-hidden shadow-2xl border-2 border-zinc-800 bg-zinc-900">
-              <img
-                src={`https://image.tmdb.org/t/p/w500${serie.poster_path}`}
-                alt={serie.name}
-                className="w-full h-auto object-cover"
-              />
-            </div>
-
+    <div className="lm-detail">
+      <Backdrop item={serie} />
+      <div className="lm-wrap lm-detail-content">
+        <div className="lm-detail-layout">
+          <div className="lm-side">
+            <Poster path={serie.poster_path} />
             {/* User Review Display if already rated */}
             {userRating != null && (
               <div className="p-4 bg-zinc-900/80 border border-indigo-500/25 rounded-2xl shadow-xl relative overflow-hidden">
@@ -369,7 +306,7 @@ export const SerieDetailsPage: React.FC = () => {
                   </span>
                   <button
                     type="button"
-                    onClick={() => setIsRatingModalOpen(true)}
+                    onClick={isAuthenticated ? () => setIsRatingModalOpen(true) : signIn}
                     className="flex items-center gap-1 text-xs text-zinc-400 hover:text-indigo-300 font-medium transition-colors cursor-pointer"
                   >
                     <Edit3 className="w-3.5 h-3.5" />
@@ -419,7 +356,7 @@ export const SerieDetailsPage: React.FC = () => {
                           className="flex items-center gap-2 bg-zinc-950/80 px-2.5 py-1.5 rounded-xl border border-zinc-800"
                           title={provider.provider_name}
                         >
-                          <img
+                          <img loading="lazy" decoding="async"
                             src={`https://image.tmdb.org/t/p/w92${provider.logo_path}`}
                             alt={provider.provider_name}
                             className="w-5 h-5 rounded-md"
@@ -440,7 +377,7 @@ export const SerieDetailsPage: React.FC = () => {
                           className="flex items-center gap-2 bg-zinc-950/80 px-2.5 py-1.5 rounded-xl border border-zinc-800"
                           title={provider.provider_name}
                         >
-                          <img
+                          <img loading="lazy" decoding="async"
                             src={`https://image.tmdb.org/t/p/w92${provider.logo_path}`}
                             alt={provider.provider_name}
                             className="w-5 h-5 rounded-md"
@@ -506,70 +443,14 @@ export const SerieDetailsPage: React.FC = () => {
             )}
           </div>
 
-          {/* Right Column / Main details */}
-          <div className="flex-1 w-full min-w-0 space-y-6">
-            <div>
-              <h1 className="text-3xl sm:text-4xl lg:text-5xl font-black text-white tracking-tight">
-                {serie.name}
-              </h1>
-              {serie.tagline && (
-                <p className="text-zinc-400 italic text-sm sm:text-base mt-1.5 font-light">
-                  "{serie.tagline}"
-                </p>
-              )}
-            </div>
-
-            {/* Badges / Stats */}
-            <div className="flex flex-wrap items-center gap-2 sm:gap-3 text-xs sm:text-sm text-zinc-300 w-full min-w-0">
-              <div className="flex items-center gap-1.5 px-3 py-1 bg-amber-500/20 text-amber-400 font-bold rounded-lg border border-amber-500/30">
-                <Star className="w-4 h-4 fill-amber-400" />
-                <span>{serie.vote_average.toFixed(1)}</span>
-                <span className="text-zinc-500 font-normal">({serie.vote_count})</span>
-              </div>
-
-              {getYearRange() && (
-                <div className="flex items-center gap-1.5 px-3 py-1 bg-zinc-900 rounded-lg border border-zinc-800">
-                  <Calendar className="w-4 h-4 text-zinc-400" />
-                  <span>{getYearRange()}</span>
-                </div>
-              )}
-
-              <div className="flex items-center gap-1.5 px-3 py-1 bg-zinc-900 rounded-lg border border-zinc-800">
-                <Layers className="w-4 h-4 text-zinc-400" />
-                <span>{serie.number_of_seasons} Temporada{serie.number_of_seasons !== 1 ? 's' : ''}</span>
-              </div>
-
-              {getTotalEpisodes() && (
-                <div className="flex items-center gap-1.5 px-3 py-1 bg-zinc-900 rounded-lg border border-zinc-800">
-                  <Play className="w-4 h-4 text-zinc-400 fill-zinc-400" />
-                  <span>{getTotalEpisodes()} Episódios</span>
-                </div>
-              )}
-
-              {serie.status && (
-                <div className={`flex items-center gap-1.5 px-3 py-1 rounded-lg border ${
-                  serie.status === 'Ended'
-                    ? 'bg-red-500/10 text-red-400 border-red-500/20'
-                    : 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20'
-                }`}>
-                  <span className={`w-2 h-2 rounded-full ${serie.status === 'Ended' ? 'bg-red-400' : 'bg-emerald-400 animate-pulse'}`} />
-                  <span>
-                    {serie.status === 'Ended'
-                      ? 'Finalizada'
-                      : serie.status === 'Returning Series'
-                        ? 'Em Andamento'
-                        : serie.status}
-                  </span>
-                </div>
-              )}
-            </div>
-
+          <div className="lm-body">
+            <TitleIntro item={serie} />
             {/* Action Bar */}
-            <div className="flex flex-wrap items-center gap-2 sm:gap-3 pt-1 w-full min-w-0">
+            <div className="lm-detail-buttons">
               {/* Rate button with prominent highlight */}
-              <button
+              <button data-rate
                 type="button"
-                onClick={() => setIsRatingModalOpen(true)}
+                onClick={isAuthenticated ? () => setIsRatingModalOpen(true) : signIn}
                 className={`flex items-center gap-2 px-5 py-2.5 text-sm rounded-xl transition-all shadow-md cursor-pointer ${
                   userRating
                     ? 'bg-indigo-500/15 hover:bg-indigo-500/25 text-indigo-300 border border-indigo-500/40 font-semibold shadow-sm hover:scale-[1.02]'
@@ -647,7 +528,7 @@ export const SerieDetailsPage: React.FC = () => {
               {/* Add to Custom List */}
               <button
                 type="button"
-                onClick={() => setIsListModalOpen(true)}
+                onClick={isAuthenticated ? () => setIsListModalOpen(true) : signIn}
                 className="flex items-center gap-1.5 px-3.5 py-2.5 bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-zinc-300 hover:text-white text-sm font-semibold rounded-xl transition-colors cursor-pointer"
               >
                 <ListPlus className="w-4 h-4 text-indigo-400" />
@@ -655,10 +536,10 @@ export const SerieDetailsPage: React.FC = () => {
               </button>
 
               {/* Official Homepage */}
-              {serie.homepage && (
+              {homepage && (
                 <button
                   type="button"
-                  onClick={() => window.open(serie.homepage, '_blank')}
+                  onClick={() => window.open(homepage, '_blank', 'noopener,noreferrer')}
                   className="flex items-center gap-1.5 px-3.5 py-2.5 bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-zinc-400 hover:text-white text-sm font-medium rounded-xl transition-colors cursor-pointer"
                   title="Site Oficial"
                 >
@@ -669,7 +550,7 @@ export const SerieDetailsPage: React.FC = () => {
             </div>
 
             {/* Genres */}
-            <div className="flex flex-wrap gap-2">
+            <div className="lm-genres">
               {serie.genres?.map((g) => (
                 <span
                   key={g.id}
@@ -681,15 +562,14 @@ export const SerieDetailsPage: React.FC = () => {
             </div>
 
             {/* Overview */}
-            <div className="space-y-2">
+            <div className="lm-overview">
               <h3 className="text-base font-bold text-white">Sinopse</h3>
               <p className="text-zinc-300 text-sm sm:text-base leading-relaxed">
                 {serie.overview || 'Nenhuma sinopse disponível em português.'}
               </p>
             </div>
 
-            {/* Seasons Section */}
-            <div className="pt-4">
+            {!!serie.seasons?.length && <div className="pt-4 lm-seasons">
               <h2 className="text-xl sm:text-2xl font-bold text-white mb-4 flex items-center gap-2">
                 <Layers className="w-5 h-5 text-indigo-400" />
                 Temporadas ({serie.seasons?.length || 0})
@@ -703,11 +583,11 @@ export const SerieDetailsPage: React.FC = () => {
                     className="group flex gap-4 p-4 rounded-xl bg-zinc-900/60 border border-zinc-800/80 hover:border-indigo-500/40 hover:bg-zinc-900 transition-all"
                   >
                     <div className="w-16 h-24 sm:w-20 sm:h-28 flex-shrink-0 rounded-lg overflow-hidden bg-zinc-950">
-                      <img
+                      <CatalogImage loading="lazy" decoding="async"
                         src={
                           season.poster_path
-                            ? `https://image.tmdb.org/t/p/w200${season.poster_path}`
-                            : 'https://images.unsplash.com/photo-1485846234645-a62644f84728?auto=format&fit=crop&q=80&w=200'
+                            ? `https://image.tmdb.org/t/p/w185${season.poster_path}`
+                            : ''
                         }
                         alt={season.name}
                         className="w-full h-full object-cover group-hover:scale-105 transition-transform"
@@ -733,7 +613,7 @@ export const SerieDetailsPage: React.FC = () => {
                       </p>
                       {season.air_date && (
                         <p className="text-xs text-zinc-500 mt-0.5">
-                          Estreia: {new Date(season.air_date).getFullYear()}
+                          Estreia: {calendarYear(season.air_date)}
                         </p>
                       )}
                       <span className="text-xs font-semibold text-indigo-400 mt-2 flex items-center gap-1 group-hover:translate-x-0.5 transition-transform">
@@ -743,7 +623,7 @@ export const SerieDetailsPage: React.FC = () => {
                   </Link>
                 ))}
               </div>
-            </div>
+            </div>}
 
             {/* Cast Carousel */}
             {serie.credits?.cast && serie.credits.cast.length > 0 && (
@@ -757,11 +637,11 @@ export const SerieDetailsPage: React.FC = () => {
                       className="flex-shrink-0 w-28 group text-center"
                     >
                       <div className="w-28 h-36 rounded-xl overflow-hidden bg-zinc-900 border border-zinc-800 group-hover:border-indigo-500/50 transition-colors">
-                        <img
+                        <CatalogImage person loading="lazy" decoding="async"
                           src={
                             actor.profile_path
                               ? `https://image.tmdb.org/t/p/w185${actor.profile_path}`
-                              : 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&q=80&w=200'
+                              : ''
                           }
                           alt={actor.name}
                           className="w-full h-full object-cover group-hover:scale-105 transition-transform"
@@ -802,24 +682,7 @@ export const SerieDetailsPage: React.FC = () => {
       </div>
 
       {/* Trailer Modal */}
-      {showTrailerModal && trailer && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/90 backdrop-blur-md">
-          <div className="relative w-full max-w-4xl aspect-video bg-zinc-950 rounded-2xl overflow-hidden border border-zinc-800 shadow-2xl">
-            <button
-              onClick={() => setShowTrailerModal(false)}
-              className="absolute top-4 right-4 z-10 px-3 py-1.5 bg-zinc-900/80 hover:bg-zinc-800 text-white rounded-lg text-xs font-bold border border-zinc-700 cursor-pointer"
-            >
-              Fechar
-            </button>
-            <iframe
-              src={`https://www.youtube.com/embed/${trailer.key}?autoplay=1`}
-              title="YouTube trailer"
-              allow="autoplay; encrypted-media; fullscreen"
-              className="w-full h-full"
-            />
-          </div>
-        </div>
-      )}
+      {showTrailerModal && trailer && <Trailer video={trailer.key} close={() => setShowTrailerModal(false)} />}
 
       <RatingModal
         isOpen={isRatingModalOpen}
@@ -845,7 +708,7 @@ export const SerieDetailsPage: React.FC = () => {
         posterPath={serie.poster_path}
         backdropPath={serie.backdrop_path}
         voteAverage={serie.vote_average}
-        releaseYear={serie.first_air_date ? new Date(serie.first_air_date).getFullYear().toString() : undefined}
+        releaseYear={serie.first_air_date ? calendarYear(serie.first_air_date) : undefined}
       />
     </div>
   );

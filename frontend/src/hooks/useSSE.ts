@@ -1,3 +1,4 @@
+import { notificationLink } from '../utils/links';
 import { useEffect } from 'react';
 import { toast } from 'sonner';
 
@@ -17,14 +18,16 @@ interface SseBroadcastMessage {
 }
 
 function displayToast(type: string, data: SseNotificationPayload) {
+  if (!data || typeof data !== 'object') return;
   if (type === 'POPCORN_SESSION') {
+    const target = notificationLink(data.link, window.location.origin);
     toast.info(data.title || '🍿 Sessão Pipoca!', {
       description: data.message,
-      action: data.link
+      action: target
         ? {
             label: 'Ver Filme',
             onClick: () => {
-              window.location.href = data.link!;
+              window.location.assign(target);
             },
           }
         : undefined,

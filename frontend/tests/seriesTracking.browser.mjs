@@ -1,5 +1,7 @@
 import { createRequire } from 'node:module';
 import { preview } from 'vite';
+import { mkdirSync } from 'node:fs';
+mkdirSync('test-results',{recursive:true});
 import assert from 'node:assert/strict';
 
 const { chromium, expect } = createRequire(import.meta.url)('@playwright/test');
@@ -8,7 +10,7 @@ const server = await preview({ configFile: false, preview: { host: '127.0.0.1', 
 let browser;
 try {
   browser = await chromium.launch({ channel: process.env.BROWSER_CHANNEL || 'chrome' });
-  const page = await browser.newPage({ viewport: { width: 390, height: 844 }, serviceWorkers: 'block' });
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch:true, serviceWorkers: 'block' });
   page.setDefaultTimeout(5500);
   const errors = [];
   page.on('pageerror', e => errors.push(e.message));
@@ -24,6 +26,7 @@ try {
   const writes = [];
   let following = true;
   let rating = 8;
+  let failOnce = true;
   await page.route('**/*', async route => {
     const req = route.request();
     const url = new URL(req.url());
@@ -37,6 +40,10 @@ try {
     if (path === '/watchlist/serie/42' && method === 'DELETE') following = false;
     if (path === '/watchlist/serie/status' && method === 'PATCH') following = req.postDataJSON().status === 'COMPLETED';
     if (path === '/rate/serie' && method === 'POST') {
+      if (failOnce) {
+        failOnce = false;
+        return route.fulfill({status:503,json:{}});
+      }
       rating = req.postDataJSON().rating;
       following = true;
     }
@@ -61,7 +68,36 @@ try {
   await page.goto(origin + '/series/42');
   await expect(tracking).toBeVisible();
   await button(/Minha Nota/i).click();
+  const modal=page.getByRole('dialog');
+  await expect(modal).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(modal).toHaveCount(0);
+  await expect(button(/Minha Nota/i)).toBeFocused();
+  await button(/Minha Nota/i).click();
+  const slider = modal.getByRole('slider');
+  await page.setViewportSize({width:320,height:600});
+  await page.getByTitle('Nota 10',{exact:true}).tap();
+  await expect(slider).toHaveAttribute('aria-valuenow','10');
+  await page.getByTitle('Nota 8',{exact:true}).tap();
+  await slider.focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(slider).toHaveAttribute('aria-valuenow','8.5');
+  await page.keyboard.press('End');
+  await expect(slider).toHaveAttribute('aria-valuenow','10');
   await page.getByTitle('Nota 9', {exact:true}).click();
+  await modal.locator('textarea').fill('Minha resenha de teste');
+  await button('Salvar Avaliação').click();
+  await expect(modal.getByRole('alert')).toBeVisible();
+  await expect(modal.locator('textarea')).toHaveValue('Minha resenha de teste');
+  for(const [width,height] of [[390,844],[320,568],[640,320]]){
+    await page.setViewportSize({width,height});
+    await page.screenshot({path:'test-results/avaliar'+width+'.png'});
+    assert.ok(await modal.evaluate(d=>d.scrollWidth<=d.clientWidth+1));
+    assert.ok(await slider.evaluate(s=>s.scrollWidth<=s.clientWidth+1));
+    const score=modal.locator('.lm-score-value span').first();
+    assert.ok(await score.evaluate(s=>s.getBoundingClientRect().height<45));
+  }
+  await page.setViewportSize({width:390,height:844});
   await button('Salvar Avaliação').click();
   await expect(button(/Minha Nota.*9/)).toBeVisible();
   await expect(tracking).toBeVisible();
@@ -73,7 +109,7 @@ try {
   await button(/^Acompanhar no LifeOS$/).click();
   await expect(tracking).toBeVisible();
   assert.equal(rating, 9);
-  assert.deepEqual(writes, ['POST /rate/serie', 'DELETE /watchlist/serie/42', 'PATCH /watchlist/serie/status']);
+  assert.deepEqual(writes, ['POST /rate/serie', 'POST /rate/serie', 'DELETE /watchlist/serie/42', 'PATCH /watchlist/serie/status']);
   assert.deepEqual(errors, []);
   console.log('OK — watchlist, avaliação, recarga, remoção e retomada');
 } finally {

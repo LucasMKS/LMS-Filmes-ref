@@ -14,27 +14,11 @@ interface FavoritesState {
   clearFavorites: () => void;
 }
 
-const getStoredIds = (key: string): Set<number> => {
-  try {
-    const raw = localStorage.getItem(key);
-    if (!raw) return new Set<number>();
-    const parsed = JSON.parse(raw);
-    if (Array.isArray(parsed)) {
-      return new Set<number>(parsed.map(Number).filter(Boolean));
-    }
-  } catch {}
-  return new Set<number>();
-};
-
-const saveStoredIds = (key: string, setIds: Set<number>) => {
-  try {
-    localStorage.setItem(key, JSON.stringify(Array.from(setIds)));
-  } catch {}
-};
+let generation = 0;
 
 export const useFavoritesStore = create<FavoritesState>((set, get) => ({
-  favoriteMovieIds: getStoredIds('lms_fav_movies'),
-  favoriteSerieIds: getStoredIds('lms_fav_series'),
+  favoriteMovieIds: new Set<number>(),
+  favoriteSerieIds: new Set<number>(),
   isLoaded: false,
   isLoading: false,
 
@@ -42,12 +26,14 @@ export const useFavoritesStore = create<FavoritesState>((set, get) => ({
     if (get().isLoading) return;
     if (get().isLoaded && !force) return;
 
+    const session = generation;
     set({ isLoading: true });
     try {
       const [moviesRes, seriesRes] = await Promise.all([
         favoriteApi.getUserMovies().catch(() => ({ data: [] })),
         favoriteApi.getUserSeries().catch(() => ({ data: [] })),
       ]);
+      if (session !== generation) return;
 
       const movieIds = new Set<number>();
       (moviesRes.data || []).forEach((m: any) => {
@@ -65,8 +51,6 @@ export const useFavoritesStore = create<FavoritesState>((set, get) => ({
         }
       });
 
-      saveStoredIds('lms_fav_movies', movieIds);
-      saveStoredIds('lms_fav_series', serieIds);
 
       set({
         favoriteMovieIds: movieIds,
@@ -75,7 +59,7 @@ export const useFavoritesStore = create<FavoritesState>((set, get) => ({
         isLoading: false,
       });
     } catch {
-      set({ isLoading: false });
+      if (session === generation) set({ isLoading: false });
     }
   },
 
@@ -87,6 +71,7 @@ export const useFavoritesStore = create<FavoritesState>((set, get) => ({
 
   toggleFavorite: async (id: number, type: 'movie' | 'serie') => {
     const numId = Number(id);
+    const session = generation;
     const currentlyFav = get().isFavorite(numId, type);
     const nextState = !currentlyFav;
 
@@ -100,17 +85,20 @@ export const useFavoritesStore = create<FavoritesState>((set, get) => ({
     try {
       if (type === 'movie') {
         const res = await favoriteApi.addMovie(numId, nextState);
+        if (session !== generation) return false;
         const actualFav = (res.data as any).isFavorite ?? (res.data as any).favorite ?? nextState;
         get().setMovieFavorite(numId, actualFav);
         return actualFav;
       } else {
         const res = await favoriteApi.addSerie(numId, nextState);
+        if (session !== generation) return false;
         const actualFav = (res.data as any).isFavorite ?? (res.data as any).favorite ?? nextState;
         get().setSerieFavorite(numId, actualFav);
         return actualFav;
       }
     } catch (e) {
       // Revert on error
+      if (session !== generation) throw e;
       if (type === 'movie') {
         get().setMovieFavorite(numId, currentlyFav);
       } else {
@@ -125,7 +113,6 @@ export const useFavoritesStore = create<FavoritesState>((set, get) => ({
       const next = new Set(state.favoriteMovieIds);
       if (isFav) next.add(Number(id));
       else next.delete(Number(id));
-      saveStoredIds('lms_fav_movies', next);
       return { favoriteMovieIds: next };
     }),
 
@@ -134,11 +121,11 @@ export const useFavoritesStore = create<FavoritesState>((set, get) => ({
       const next = new Set(state.favoriteSerieIds);
       if (isFav) next.add(Number(id));
       else next.delete(Number(id));
-      saveStoredIds('lms_fav_series', next);
       return { favoriteSerieIds: next };
     }),
 
   clearFavorites: () => {
+    generation++;
     try {
       localStorage.removeItem('lms_fav_movies');
       localStorage.removeItem('lms_fav_series');

@@ -1,19 +1,23 @@
+import { RatingModal, EpisodeRatingModal } from '../components/DeferredDialogs';
+import { LibraryHeader } from '../components/LibraryHeader';
+import { mapLimited } from '../utils/parallel';
+import { preferences } from '../utils/storage';
 import React, { useState, useEffect, useMemo } from 'react';
 import { Link } from 'react-router-dom';
 import { ratingApi, movieApi, serieApi, favoriteApi } from '../services/api';
 import { RatingMovieResponse, RatingSerieResponse, RatedEpisode, TmdbMovie, TmdbSerie, TmdbEpisode, SeasonDetail } from '../types';
 import { MediaCard } from '../components/MediaCard';
-import { RatingModal } from '../components/RatingModal';
-import { EpisodeRatingModal } from '../components/EpisodeRatingModal';
 import { useActorMediaSearch } from '../hooks/useActorMediaSearch';
 import { getReleaseTimestamp } from '../utils/mediaFilters';
-import { Star, Film, Tv, Search, X, ChevronDown, Columns2, LayoutGrid, Calendar, RotateCcw, Clapperboard, CalendarDays, ArrowUpDown, MessageSquare, Repeat, Users } from 'lucide-react';
+import { Star, Film, Tv, ChevronDown } from 'lucide-react';
 import { toast } from 'sonner';
 
 export interface EnrichedEpisodeRating extends RatedEpisode {
   serieDetails?: TmdbSerie;
   episodeDetails?: TmdbEpisode;
 }
+
+const seasonKey = (episode: RatedEpisode) => String(episode.serieId) + '_' + episode.seasonNumber;
 
 export const RatingsPage: React.FC = () => {
   const [activeTab, setActiveTab] = useState<'movies' | 'series' | 'episodes'>('movies');
@@ -33,7 +37,13 @@ export const RatingsPage: React.FC = () => {
 
   const [movieRatings, setMovieRatings] = useState<(RatingMovieResponse & { details?: TmdbMovie })[]>([]);
   const [serieRatings, setSerieRatings] = useState<(RatingSerieResponse & { details?: TmdbSerie })[]>([]);
-  const [episodeRatings, setEpisodeRatings] = useState<EnrichedEpisodeRating[]>([]);
+  const [rawEpisodes, setRawEpisodes] = useState<EnrichedEpisodeRating[]>([]);
+  const [seasons, setSeasons] = useState<Record<string,SeasonDetail>>({});
+  const [requestingEpisodes, setRequestingEpisodes] = useState(false);
+  const episodeRatings = useMemo(() => rawEpisodes.map(item => ({
+    ...item,
+    episodeDetails:seasons[seasonKey(item)]?.episodes?.find(ep => ep.episode_number === item.episodeNumber),
+  })), [rawEpisodes, seasons]);
   const [favoriteMovieIds, setFavoriteMovieIds] = useState<Set<number>>(new Set());
   const [favoriteSerieIds, setFavoriteSerieIds] = useState<Set<number>>(new Set());
 
@@ -60,7 +70,7 @@ export const RatingsPage: React.FC = () => {
   } | null>(null);
 
   useEffect(() => {
-    const saved = localStorage.getItem('lms_avaliacoes_view_mode');
+    const saved = preferences.getItem('lms_avaliacoes_view_mode');
     if (saved === 'split' || saved === 'unified') {
       setViewMode(saved);
     }
@@ -69,7 +79,7 @@ export const RatingsPage: React.FC = () => {
 
   const handleViewModeChange = (mode: 'split' | 'unified') => {
     setViewMode(mode);
-    localStorage.setItem('lms_avaliacoes_view_mode', mode);
+    preferences.setItem('lms_avaliacoes_view_mode', mode);
   };
 
   useEffect(() => {
@@ -119,41 +129,11 @@ export const RatingsPage: React.FC = () => {
         details: seriesBatch[String(item.serieId)] || undefined,
       }));
 
-      // Carregar temporadas para os episódios avaliados
-      const seasonMap: Record<string, SeasonDetail> = {};
-      const rawEpisodes = eRes.data || [];
-      const uniqueSeasonKeys = Array.from(
-        new Set(rawEpisodes.map((e) => `${e.serieId}_${e.seasonNumber}`))
-      );
-
-      const seasonResults = await Promise.allSettled(
-        uniqueSeasonKeys.map(async (key) => {
-          const [sId, sNum] = key.split('_');
-          const res = await serieApi.getSeasonDetails(Number(sId), Number(sNum));
-          return { key, season: res.data };
-        })
-      );
-
-      seasonResults.forEach((res) => {
-        if (res.status === 'fulfilled') {
-          seasonMap[res.value.key] = res.value.season;
-        }
-      });
-
-      const loadedE: EnrichedEpisodeRating[] = rawEpisodes.map((item) => {
-        const key = `${item.serieId}_${item.seasonNumber}`;
-        const season = seasonMap[key];
-        const ep = season?.episodes?.find((e) => e.episode_number === item.episodeNumber);
-        return {
-          ...item,
-          serieDetails: seriesBatch[String(item.serieId)] || undefined,
-          episodeDetails: ep,
-        };
-      });
-
+      setRawEpisodes((eRes.data || []).map(item => ({
+        ...item, serieDetails: seriesBatch[String(item.serieId)],
+      })));
       setMovieRatings(loadedM);
       setSerieRatings(loadedS);
-      setEpisodeRatings(loadedE);
     } catch {
       toast.error('Erro ao carregar avaliações');
     } finally {
@@ -369,6 +349,35 @@ export const RatingsPage: React.FC = () => {
     });
   }, [episodeRatings, q, matchedMediaKeys, selectedRating, selectedYear, onlyWithComment, sortBy]);
 
+  // Nos filtros por título/data o resultado depende dos detalhes de episódios
+  // fora da página. Na navegação normal só consultamos as temporadas visíveis.
+  const needed = useMemo(() => {
+    if (activeTab !== 'episodes') return '';
+    const all = q || selectedYear !== 'all' || sortBy.startsWith('release-');
+    const candidates = all ? episodeRatings : filteredEpisodes.slice(0,visibleLimit);
+    return [...new Set(candidates.map(seasonKey).filter(key => !seasons[key]))].join(',');
+  }, [activeTab, q, selectedYear, sortBy, episodeRatings, filteredEpisodes, visibleLimit, seasons]);
+
+  useEffect(() => {
+    if (!needed) { setRequestingEpisodes(false); return; }
+    const controller = new AbortController();
+    const {signal} = controller;
+    setRequestingEpisodes(true);
+    const fresh:Record<string,SeasonDetail> = {};
+    void mapLimited(needed.split(','),3,async key => {
+      const [id, number] = key.split('_').map(Number);
+      try {
+        const response = await serieApi.getSeasonDetails(id,number,signal);
+        if (response.data) fresh[key] = response.data;
+      } catch { /* Mantém o número do episódio quando os detalhes estão indisponíveis. */ }
+    },signal).then(() => {
+      if (signal.aborted) return;
+      if (Object.keys(fresh).length) setSeasons(previous => ({...previous,...fresh}));
+      setRequestingEpisodes(false);
+    });
+    return () => controller.abort();
+  },[needed]);
+
   const currentList =
     activeTab === 'movies'
       ? filteredMovies
@@ -380,276 +389,79 @@ export const RatingsPage: React.FC = () => {
   const visibleList = currentList.slice(0, visibleLimit);
 
   return (
-    <div className="min-h-screen pb-16 pt-6">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="flex flex-col gap-4 mb-8">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-            <div>
-              <h1 className="text-2xl font-black text-white flex items-center gap-2">
-                <Star className="w-6 h-6 text-yellow-400 fill-yellow-400" />
-                Minhas Avaliações ({movieRatings.length + serieRatings.length + episodeRatings.length})
-              </h1>
-              <p className="text-xs text-zinc-400 mt-1">
-                Revise suas notas e comentários em filmes, séries e episódios
-              </p>
-            </div>
+    <div className="lm-library">
+      <div className="lm-wrap">
+        <LibraryHeader
+          search={searchQuery} onSearch={setSearchQuery} actors={matchedActorNames} searching={searchingActors}
+          title="Minhas avaliações" count={movieRatings.length + serieRatings.length + episodeRatings.length}
+          active={!!q || selectedRating!=='all' || selectedYear!=='all' || sortBy!=='rated-desc' || onlyWithComment || onlyRewatched}
+          reset={handleResetFilters} placeholder="Buscar título, episódio ou artista"
+          tabs={<>
+            <button aria-pressed={viewMode==='split' && activeTab!=='episodes'} onClick={()=>{setActiveTab('movies');handleViewModeChange('split');}}>Filmes e séries</button>
+            <button aria-pressed={viewMode==='unified' && activeTab==='movies'} onClick={()=>{setActiveTab('movies');handleViewModeChange('unified');}}>Filmes ({filteredMovies.length})</button>
+            <button aria-pressed={viewMode==='unified' && activeTab==='series'} onClick={()=>{setActiveTab('series');handleViewModeChange('unified');}}>Séries ({filteredSeries.length})</button>
+            <button aria-pressed={activeTab==='episodes'} onClick={()=>setActiveTab('episodes')}>Episódios ({filteredEpisodes.length})</button>
+          </>}>
+          <label>Minha nota
+            <select value={selectedRating} onChange={e=>setSelectedRating(e.target.value)}>
+             <option value="all">Todas as Notas</option>
+             <optgroup label="Notas Mínimas">
+             <option value="min-9">9+ ★ (Excelente)</option>
+             <option value="min-8">8+ ★ (Muito bom)</option>
+             <option value="min-7">7+ ★ (Bom)</option>
+             <option value="min-6">6+ ★ (Regular)</option>
+             </optgroup>
+             <optgroup label="Nota Específica">
+             <option value="exact-10">10 ★ (Obra-prima)</option>
+             <option value="range-9">9 ★ (9.0 a 9.9)</option>
+             <option value="range-8">8 ★ (8.0 a 8.9)</option>
+             <option value="range-7">7 ★ (7.0 a 7.9)</option>
+             <option value="range-6">6 ★ (6.0 a 6.9)</option>
+             <option value="range-5">5 ★ (5.0 a 5.9)</option>
+             <option value="range-under-5">Menor que 5 ★</option>
+             </optgroup>
+            </select>
+          </label>
+          <label>Ano de estreia
+            <select value={selectedYear} onChange={e=>setSelectedYear(e.target.value)}>
+             <option value="all">Todos os Anos</option>
+             {availableDecades.length > 0 && (
+             <optgroup label="Por Década">
+             {availableDecades.map((d) => (
+             <option key={d.value} value={d.value}>
+             {d.label}
+             </option>
+             ))}
+             </optgroup>
+             )}
+             {availableYears.length > 0 && (
+             <optgroup label="Por Ano">
+             {availableYears.map((year) => (
+             <option key={year} value={String(year)}>
+             {year}
+             </option>
+             ))}
+             </optgroup>
+             )}
+            </select>
+          </label>
+          <label>Ordenar por
+            <select value={sortBy} onChange={e=>setSortBy(e.target.value as typeof sortBy)}>
+             <option value="rated-desc">Avaliação (mais recente)</option>
+             <option value="rated-asc">Avaliação (mais antiga)</option>
+             <option value="release-desc">Lançamento (mais novo)</option>
+             <option value="release-asc">Lançamento (mais antigo)</option>
+             <option value="rating-desc">Maior nota</option>
+             <option value="rating-asc">Menor nota</option>
+             <option value="rewatch-desc">Mais reassistidos</option>
+             <option value="title-asc">Título (A–Z)</option>
+            </select>
+          </label>
+          <label className="lm-check"><input type="checkbox" checked={onlyWithComment} onChange={e=>setOnlyWithComment(e.target.checked)}/>Com comentário</label>
+          {activeTab!=='episodes' && <label className="lm-check"><input type="checkbox" checked={onlyRewatched} onChange={e=>setOnlyRewatched(e.target.checked)}/>Reassistidos</label>}
+        </LibraryHeader>
 
-            {/* Barra de Busca (Título, Episódio ou Ator/Atriz) */}
-            <div className="w-full sm:w-96 space-y-1.5">
-              <div className="relative">
-                <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-zinc-400" />
-                <input
-                  type="text"
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Buscar filme, série, episódio ou ator/atriz..."
-                  className="w-full bg-[#14141c] border border-white/[0.08] rounded-xl pl-9 pr-9 py-2 text-sm text-zinc-100 placeholder-zinc-500 focus:outline-none focus:border-indigo-500/80 focus:ring-1 focus:ring-indigo-500/20 transition-colors"
-                />
-                {searchQuery && (
-                  <button
-                    onClick={() => setSearchQuery('')}
-                    className="absolute right-3 top-1/2 -translate-y-1/2 text-zinc-500 hover:text-zinc-300"
-                    title="Limpar busca"
-                  >
-                    <X className="w-4 h-4" />
-                  </button>
-                )}
-              </div>
-              {searchQuery.trim().length >= 3 && (searchingActors || matchedActorNames.length > 0) && (
-                <div className="flex items-center gap-1.5 text-[11px] text-indigo-400/90 px-1">
-                  <Users className="w-3.5 h-3.5 shrink-0" />
-                  {searchingActors ? (
-                    <span className="text-zinc-400">Buscando no elenco...</span>
-                  ) : (
-                    <span className="truncate">
-                      Elenco: <strong className="text-indigo-300">{matchedActorNames.join(', ')}</strong>
-                    </span>
-                  )}
-                </div>
-              )}
-            </div>
-          </div>
-
-          {/* Painel Unificado de Abas, Filtros e Ordenação */}
-          <div className="bg-[#14141c]/70 border border-white/[0.06] rounded-2xl p-3 sm:p-4 flex flex-col gap-3">
-            {/* Linha 1: Abas e Seletor de Modo de Exibição */}
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="flex items-center bg-[#0d0d13] p-1 rounded-xl border border-white/[0.06] text-xs">
-                <button
-                  onClick={() => setActiveTab('movies')}
-                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-semibold transition-colors cursor-pointer ${
-                    activeTab === 'movies' ? 'bg-indigo-600 text-white font-bold' : 'text-zinc-400 hover:text-white'
-                  }`}
-                >
-                  <Film className="w-3.5 h-3.5" /> Filmes ({filteredMovies.length})
-                </button>
-                <button
-                  onClick={() => setActiveTab('series')}
-                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-semibold transition-colors cursor-pointer ${
-                    activeTab === 'series' ? 'bg-violet-600 text-white font-bold' : 'text-zinc-400 hover:text-white'
-                  }`}
-                >
-                  <Tv className="w-3.5 h-3.5" /> Séries ({filteredSeries.length})
-                </button>
-                <button
-                  onClick={() => setActiveTab('episodes')}
-                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-semibold transition-colors cursor-pointer ${
-                    activeTab === 'episodes' ? 'bg-amber-500 text-zinc-950 font-black' : 'text-zinc-400 hover:text-white'
-                  }`}
-                >
-                  <Clapperboard className="w-3.5 h-3.5" /> Episódios ({filteredEpisodes.length})
-                </button>
-              </div>
-
-              <div className="hidden lg:flex items-center gap-1 bg-[#0d0d13] p-1 rounded-xl border border-white/[0.06]">
-                <button
-                  onClick={() => handleViewModeChange('split')}
-                  title="Visão Lado a Lado (Filmes na Esquerda | Séries na Direita)"
-                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
-                    viewMode === 'split'
-                      ? 'bg-indigo-500/20 text-indigo-300 border border-indigo-500/30'
-                      : 'text-zinc-400 hover:text-white border border-transparent'
-                  }`}
-                >
-                  <Columns2 className="w-3.5 h-3.5" />
-                  <span>Lado a Lado</span>
-                </button>
-                <button
-                  onClick={() => handleViewModeChange('unified')}
-                  title="Grid Padrão por Aba"
-                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
-                    viewMode === 'unified'
-                      ? 'bg-white/10 text-white border border-white/10'
-                      : 'text-zinc-400 hover:text-white border border-transparent'
-                  }`}
-                >
-                  <LayoutGrid className="w-3.5 h-3.5" />
-                  <span>Grid Padrão</span>
-                </button>
-              </div>
-            </div>
-
-            {/* Linha 2: Nota, Ano, Order By, Toggles e Limpar */}
-            <div className="flex flex-wrap items-center justify-between gap-3 pt-2.5 border-t border-white/[0.05]">
-              <div className="flex flex-wrap items-center gap-2.5">
-                {/* Filtro por Nota */}
-                <div className="relative flex items-center">
-                  <div
-                    className={`pointer-events-none absolute left-2.5 flex items-center transition-colors ${
-                      selectedRating !== 'all' ? 'text-amber-400' : 'text-zinc-400'
-                    }`}
-                  >
-                    <Star className={`w-3.5 h-3.5 ${selectedRating !== 'all' ? 'fill-amber-400' : ''}`} />
-                  </div>
-                  <select
-                    value={selectedRating}
-                    onChange={(e) => setSelectedRating(e.target.value)}
-                    className={`appearance-none text-xs font-semibold rounded-lg pl-8 pr-7 py-1.5 cursor-pointer transition-all focus:outline-none ${
-                      selectedRating !== 'all'
-                        ? 'bg-amber-500/15 text-amber-300 border border-amber-500/40'
-                        : 'bg-[#0d0d13] text-zinc-200 border border-white/[0.08] hover:border-white/[0.15]'
-                    }`}
-                    title="Filtrar por Nota"
-                  >
-                    <option value="all" className="bg-[#14141c] text-zinc-200">Todas as Notas</option>
-                    <optgroup label="Notas Mínimas" className="bg-[#14141c] text-zinc-400 font-semibold">
-                      <option value="min-9" className="bg-[#14141c] text-zinc-200 font-normal">9+ ★ (Excelente)</option>
-                      <option value="min-8" className="bg-[#14141c] text-zinc-200 font-normal">8+ ★ (Muito bom)</option>
-                      <option value="min-7" className="bg-[#14141c] text-zinc-200 font-normal">7+ ★ (Bom)</option>
-                      <option value="min-6" className="bg-[#14141c] text-zinc-200 font-normal">6+ ★ (Regular)</option>
-                    </optgroup>
-                    <optgroup label="Nota Específica" className="bg-[#14141c] text-zinc-400 font-semibold">
-                      <option value="exact-10" className="bg-[#14141c] text-zinc-200 font-normal">10 ★ (Obra-prima)</option>
-                      <option value="range-9" className="bg-[#14141c] text-zinc-200 font-normal">9 ★ (9.0 a 9.9)</option>
-                      <option value="range-8" className="bg-[#14141c] text-zinc-200 font-normal">8 ★ (8.0 a 8.9)</option>
-                      <option value="range-7" className="bg-[#14141c] text-zinc-200 font-normal">7 ★ (7.0 a 7.9)</option>
-                      <option value="range-6" className="bg-[#14141c] text-zinc-200 font-normal">6 ★ (6.0 a 6.9)</option>
-                      <option value="range-5" className="bg-[#14141c] text-zinc-200 font-normal">5 ★ (5.0 a 5.9)</option>
-                      <option value="range-under-5" className="bg-[#14141c] text-zinc-200 font-normal">Menor que 5 ★</option>
-                    </optgroup>
-                  </select>
-                  <div className="pointer-events-none absolute right-2 flex items-center text-zinc-500">
-                    <ChevronDown className="w-3.5 h-3.5" />
-                  </div>
-                </div>
-
-                {/* Filtro por Ano */}
-                <div className="relative flex items-center">
-                  <div
-                    className={`pointer-events-none absolute left-2.5 flex items-center transition-colors ${
-                      selectedYear !== 'all' ? 'text-indigo-400' : 'text-zinc-400'
-                    }`}
-                  >
-                    <Calendar className="w-3.5 h-3.5" />
-                  </div>
-                  <select
-                    value={selectedYear}
-                    onChange={(e) => setSelectedYear(e.target.value)}
-                    className={`appearance-none text-xs font-semibold rounded-lg pl-8 pr-7 py-1.5 cursor-pointer transition-all focus:outline-none ${
-                      selectedYear !== 'all'
-                        ? 'bg-indigo-500/15 text-indigo-300 border border-indigo-500/40'
-                        : 'bg-[#0d0d13] text-zinc-200 border border-white/[0.08] hover:border-white/[0.15]'
-                    }`}
-                    title="Filtrar por Ano de Lançamento"
-                  >
-                    <option value="all" className="bg-[#14141c] text-zinc-200">Todos os Anos</option>
-                    {availableDecades.length > 0 && (
-                      <optgroup label="Por Década" className="bg-[#14141c] text-zinc-400 font-semibold">
-                        {availableDecades.map((d) => (
-                          <option key={d.value} value={d.value} className="bg-[#14141c] text-zinc-200 font-normal">
-                            {d.label}
-                          </option>
-                        ))}
-                      </optgroup>
-                    )}
-                    {availableYears.length > 0 && (
-                      <optgroup label="Por Ano" className="bg-[#14141c] text-zinc-400 font-semibold">
-                        {availableYears.map((year) => (
-                          <option key={year} value={String(year)} className="bg-[#14141c] text-zinc-200 font-normal">
-                            {year}
-                          </option>
-                        ))}
-                      </optgroup>
-                    )}
-                  </select>
-                  <div className="pointer-events-none absolute right-2 flex items-center text-zinc-500">
-                    <ChevronDown className="w-3.5 h-3.5" />
-                  </div>
-                </div>
-
-                {/* Ordenação */}
-                <div className="flex items-center gap-1.5">
-                  <span className="text-[11px] font-semibold text-zinc-400 flex items-center gap-1">
-                    <ArrowUpDown className="w-3.5 h-3.5 text-zinc-400" /> Ordenar:
-                  </span>
-                  <select
-                    value={sortBy}
-                    onChange={(e) => setSortBy(e.target.value as any)}
-                    className="bg-[#0d0d13] border border-white/[0.08] rounded-lg px-2.5 py-1.5 text-xs font-semibold text-zinc-200 focus:outline-none focus:border-indigo-500 cursor-pointer"
-                    title="Ordenar avaliações"
-                  >
-                    <option value="rated-desc" className="bg-[#14141c]">Avaliação (mais recente)</option>
-                    <option value="rated-asc" className="bg-[#14141c]">Avaliação (mais antiga)</option>
-                    <option value="release-desc" className="bg-[#14141c]">Lançamento (mais novo)</option>
-                    <option value="release-asc" className="bg-[#14141c]">Lançamento (mais antigo)</option>
-                    <option value="rating-desc" className="bg-[#14141c]">Maior nota</option>
-                    <option value="rating-asc" className="bg-[#14141c]">Menor nota</option>
-                    <option value="rewatch-desc" className="bg-[#14141c]">Mais reassistidos</option>
-                    <option value="title-asc" className="bg-[#14141c]">Título (A–Z)</option>
-                  </select>
-                </div>
-
-                {/* Toggles rápidos de QOL */}
-                <div className="flex items-center bg-[#0d0d13] p-0.5 rounded-lg border border-white/[0.06] text-xs">
-                  <button
-                    type="button"
-                    onClick={() => setOnlyWithComment((v) => !v)}
-                    className={`flex items-center gap-1.5 px-2.5 py-1 rounded-md font-semibold transition-colors cursor-pointer ${
-                      onlyWithComment
-                        ? 'bg-indigo-500/20 text-indigo-300'
-                        : 'text-zinc-400 hover:text-white'
-                    }`}
-                    title="Filtrar apenas avaliações com comentário"
-                  >
-                    <MessageSquare className="w-3 h-3" />
-                    <span>Com comentário</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => setOnlyRewatched((v) => !v)}
-                    className={`flex items-center gap-1.5 px-2.5 py-1 rounded-md font-semibold transition-colors cursor-pointer ${
-                      onlyRewatched
-                        ? 'bg-emerald-500/20 text-emerald-300'
-                        : 'text-zinc-400 hover:text-white'
-                    }`}
-                    title="Filtrar apenas títulos reassistidos"
-                  >
-                    <Repeat className="w-3 h-3" />
-                    <span>Reassistidos</span>
-                  </button>
-                </div>
-              </div>
-
-              <div className="flex items-center gap-3 text-xs">
-                <span className="text-zinc-500">
-                  Exibindo <strong className="text-zinc-200">{totalCount}</strong>{' '}
-                  {totalCount === 1 ? 'item' : 'itens'}
-                </span>
-                {(selectedRating !== 'all' || selectedYear !== 'all' || sortBy !== 'rated-desc' || onlyWithComment || onlyRewatched || searchQuery.trim().length > 0) && (
-                  <button
-                    type="button"
-                    onClick={handleResetFilters}
-                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white/[0.05] hover:bg-white/[0.1] text-zinc-300 hover:text-white font-semibold transition-colors cursor-pointer"
-                  >
-                    <RotateCcw className="w-3 h-3" /> Limpar filtros
-                  </button>
-                )}
-              </div>
-            </div>
-          </div>
-        </div>
-
+        {requestingEpisodes && <p className="lm-fetching" role="status">Carregando detalhes dos episódios…</p>}
         {loading ? (
           <div className="flex items-center justify-center py-20">
             <div className="w-10 h-10 border-4 border-yellow-500 border-t-transparent rounded-full animate-spin" />
@@ -658,7 +470,7 @@ export const RatingsPage: React.FC = () => {
           /* MODO LADO A LADO */
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
             {/* Coluna Filmes */}
-            <div className="bg-[#14141c]/40 border border-white/[0.06] rounded-2xl p-5 shadow-xl flex flex-col">
+            <div className="lm-lib-group flex flex-col">
               <div className="flex items-center justify-between pb-4 mb-4 border-b border-white/[0.06]">
                 <div className="flex items-center gap-2.5">
                   <div className="p-2 rounded-xl bg-purple-500/10 border border-purple-500/20 text-purple-400">
@@ -722,7 +534,7 @@ export const RatingsPage: React.FC = () => {
             </div>
 
             {/* Coluna Séries */}
-            <div className="bg-[#14141c]/40 border border-white/[0.06] rounded-2xl p-5 shadow-xl flex flex-col">
+            <div className="lm-lib-group flex flex-col">
               <div className="flex items-center justify-between pb-4 mb-4 border-b border-white/[0.06]">
                 <div className="flex items-center gap-2.5">
                   <div className="p-2 rounded-xl bg-violet-500/10 border border-violet-500/20 text-violet-400">

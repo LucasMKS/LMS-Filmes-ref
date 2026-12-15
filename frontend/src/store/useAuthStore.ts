@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import Cookies from 'js-cookie';
-import { User } from '../types';
+import { User, AuthResponse } from '../types';
+import { preferences, temporary, forgetAccount } from '../utils/storage';
 import { authApi } from '../services/api';
 import { useUserRatingsStore } from './useUserRatingsStore';
 import { useFavoritesStore } from './useFavoritesStore';
@@ -10,7 +11,6 @@ interface AuthState {
   user: User | null;
   token: string | null;
   isAuthenticated: boolean;
-  initialize: () => void;
   login: (email: string, password: string) => Promise<void>;
   register: (name: string, email: string, password: string) => Promise<void>;
   logout: () => void;
@@ -18,11 +18,19 @@ interface AuthState {
 }
 
 const getInitialAuth = () => {
-  const token = Cookies.get('auth_token') || localStorage.getItem('auth_token');
-  const storedUser = localStorage.getItem('user_data');
+  preferences.removeItem('auth_token');
+  const token = Cookies.get('auth_token');
+  for (const key of ['lms_fav_movies','lms_fav_series','lms_watchlist_movies','lms_watchlist_series','lms_watchlist_series_statuses']) {
+    preferences.removeItem(key);
+  }
+  for (const key of ['lms_fav_cached_movies','lms_fav_cached_series']) temporary.removeItem(key);
+  if (!token) forgetAccount();
+  const storedUser = preferences.getItem('user_data');
   if (token && storedUser) {
     try {
-      return { token, user: JSON.parse(storedUser), isAuthenticated: true };
+      const user:User = JSON.parse(storedUser);
+      if (user?.id == null) throw new Error('Conta ausente');
+      return { token, user, isAuthenticated: true };
     } catch {
       return { token: null, user: null, isAuthenticated: false };
     }
@@ -30,40 +38,35 @@ const getInitialAuth = () => {
   return { token: null, user: null, isAuthenticated: false };
 };
 
+export class SessionError extends Error {}
+
+function saveSession(response: AuthResponse) {
+  const {token, id, name, email, nickname, role} = response;
+  if (!token || id == null) throw new Error('Sessão incompleta');
+  const user: User = {id, name, email, nickname, role};
+  Cookies.set('auth_token', token, { expires:7, path:'/', sameSite:'lax', secure:location.protocol === 'https:' });
+  if (Cookies.get('auth_token') !== token || !preferences.setItem('user_data',JSON.stringify(user))) {
+    Cookies.remove('auth_token', {path:'/'});
+    forgetAccount();
+    throw new SessionError('Permita cookies e armazenamento local para entrar.');
+  }
+  return {token, user, isAuthenticated:true};
+}
+
 export const useAuthStore = create<AuthState>((set) => ({
   ...getInitialAuth(),
-
-  initialize: () => {
-    const auth = getInitialAuth();
-    set(auth);
-  },
-
   login: async (email, password) => {
     const res = await authApi.login(email, password);
-    const { token, id, name, nickname, role } = res.data;
-    const user: User = { id, name, email, nickname, role };
-
-    Cookies.set('auth_token', token, { expires: 7, path: '/' });
-    localStorage.setItem('auth_token', token);
-    localStorage.setItem('user_data', JSON.stringify(user));
-    set({ token, user, isAuthenticated: true });
+    set(saveSession(res.data));
   },
-
   register: async (name, email, password) => {
     const res = await authApi.register(name, email, password);
-    const { token, id, nickname, role } = res.data;
-    const user: User = { id, name, email, nickname, role };
-
-    Cookies.set('auth_token', token, { expires: 7, path: '/' });
-    localStorage.setItem('auth_token', token);
-    localStorage.setItem('user_data', JSON.stringify(user));
-    set({ token, user, isAuthenticated: true });
+    set(saveSession(res.data));
   },
 
   logout: () => {
     Cookies.remove('auth_token', { path: '/' });
-    localStorage.removeItem('auth_token');
-    localStorage.removeItem('user_data');
+    forgetAccount();
     set({ token: null, user: null, isAuthenticated: false });
     useUserRatingsStore.getState().clearRatings();
     useFavoritesStore.getState().clearFavorites();
@@ -74,7 +77,7 @@ export const useAuthStore = create<AuthState>((set) => ({
     set((state) => {
       if (!state.user) return state;
       const updated = { ...state.user, ...fields };
-      localStorage.setItem('user_data', JSON.stringify(updated));
+      preferences.setItem('user_data', JSON.stringify(updated));
       return { user: updated };
     }),
 }));

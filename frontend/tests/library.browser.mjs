@@ -1,0 +1,162 @@
+import { createRequire } from 'node:module';
+import { preview } from 'vite';
+import assert from 'node:assert/strict';
+import { mkdirSync } from 'node:fs';
+
+const {chromium,expect}=createRequire(import.meta.url)('@playwright/test');
+const origin='http://127.0.0.1:4190';
+const server=await preview({configFile:false,preview:{host:'127.0.0.1',port:4190,strictPort:true}});
+const today='2025-01-01';
+const title='Uma viagem além do horizonte';
+const movie={id:7,title,vote_average:7.5,release_date:today,genre_ids:[878]};
+const serie={id:42,name:'Estação polar',vote_average:8.3,first_air_date:today,genre_ids:[18]};
+const movies=[{movieId:7,rating:9,ratedAt:today,addedAt:today,createdAt:today}];
+const series=[{serieId:'42',rating:8,status:'PLAN_TO_WATCH',ratedAt:today,createdAt:today,addedAt:today}];
+const tracked = {...series[0],serieId:'82',status:'COMPLETED'};
+const episodes=Array.from({length:8},(_,i)=>({episode_number:i+1,air_date:i===7?'2100-12-01':today,
+  name:'Capítulo '+(i+1),overview:'Uma mensagem da base muda a missão.',runtime:45, vote_average:7.7}));
+const season={name:'Primeira temporada',season_number:1,episodes,overview:'Os primeiros dias na estação.',air_date:today};
+const episodeRatings=Array.from({length:32},(_,i)=>({id:i+1,serieId:'42',seasonNumber:i+1,episodeNumber:2,rating:8,ratedAt:today}));
+const errors=[],writes=[],seasonCalls=[];
+let busy=0, peak=0, firstTry=true, large=false, batchBusy=0, batchPeak=0, batchCount=0;
+const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+mkdirSync('test-results',{recursive:true});
+let browser;
+try {
+  browser=await chromium.launch({channel:process.env.BROWSER_CHANNEL||'chrome'});
+  const page=await browser.newPage({viewport:{width:390,height:844},locale:'pt-BR',timezoneId:'America/Sao_Paulo',serviceWorkers:'block'});
+  page.setDefaultTimeout(5500);
+  page.on('pageerror',error=>errors.push(error.message));
+  await page.context().addCookies([{name:'auth_token',value:'fake.test',url:origin}]);
+  await page.addInitScript(()=>localStorage.setItem('user_data', JSON.stringify({id:7,name:'Lucas',nickname:'Lucas'})));
+  await page.route('**/*',async route=>{
+    const req=route.request(),url=new URL(req.url()),path=url.pathname.replace(/^\/api/,'');
+    if(!['xhr','fetch'].includes(req.resourceType())){
+      if(url.origin===origin && !url.pathname.startsWith('/api') && req.resourceType()!=='eventsource')return route.continue();
+      return route.abort();
+    }
+    if(path==='/watchlist/watched-episodes' && req.method()==='POST'){
+      const ep=req.postDataJSON().episodeNumber;
+      writes.push(ep);
+      busy++; peak=Math.max(peak,busy);
+      await pause(40);
+      busy--;
+      if(ep===3 && firstTry){firstTry=false;return route.fulfill({status:503,json:{}});}
+      return route.fulfill({json:{success:true}});
+    }
+    if(/^\/series\/42\/season\/\d+$/.test(path)){
+      seasonCalls.push(path);
+      busy++; peak=Math.max(peak,busy);
+      await pause(30);
+      busy--;
+      return route.fulfill({json:season});
+    }
+    if (large && path==='/watchlist/movies') return route.fulfill({json:Array.from({length:205},(_,i)=>({...movies[0],movieId:i+1}))});
+    if (large && path==='/movies/batch') {
+      batchCount++;batchBusy++;batchPeak=Math.max(batchPeak,batchBusy);
+      const ids=url.searchParams.get('ids').split(',');
+      await pause(35);
+      batchBusy--;
+      return route.fulfill({json:Object.fromEntries(ids.map(id=>[id,{...movie,id:Number(id),title:'Longa '+id}]))});
+    }
+    if(path==='/favorite/actor-lists' && req.method()==='POST'){
+      const body=req.postDataJSON();
+      assert.equal(body.isPublic,undefined);
+      return route.fulfill({json:{id:94,name:body.name,items:[],actors:[],createdAt:today,updatedAt:today}});
+    }
+    if(path.startsWith('/movies/person/'))return route.fulfill({json:{
+      page:1,total_pages:1,results:[{id:108,name:'Ana de Teste',known_for:[],known_for_department:'Acting'}]
+    }});
+    const values={
+      '/watchlist/movies':movies,'/watchlist/series':[...series,tracked],
+      '/favorite/movie':movies,'/favorite/serie':series,
+      '/rate/movie/user':movies,'/rate/serie/user':series,'/rate/episodes':episodeRatings,
+      '/watchlist/watched-episodes/serie/42':[{seasonNumber:1,episodeNumber:1}],
+      '/movies/batch':{'7':movie},'/series/batch':{'42':serie,'82':{...serie,id:82,name:'Ecos da noite'}},
+      '/rate/seasons/serie/42/season/1':null,
+    };
+    return route.fulfill({json:Object.hasOwn(values,path)?values[path]:[]});
+  });
+  for(const [path,name] of [['/watchlist','watchlist'],['/favoritos','favoritos'],['/listas','listas'],['/listas/atores','atores'],['/avaliados','avaliados'],['/series/42/season/1','temporada']]){
+    await page.setViewportSize({width:390,height:844});
+    await page.goto(origin+path);
+    await page.waitForLoadState('networkidle');
+    await expect(page.locator('main h1').first()).toBeVisible();
+    for(const width of [320,390,640,768,1024,1440]){
+      await page.setViewportSize({width,height:width===640?360:844});
+      await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
+      const overflow=await page.evaluate(()=>[...document.querySelectorAll('main :is(a,button,input,select,h1)')].filter(el=>{
+        const box=el.getBoundingClientRect();
+        if(!box.width||box.left>=-2&&box.right<=innerWidth+2)return false;
+        for(let p=el.parentElement;p&&p!==document.body;p=p.parentElement) if(['auto','scroll'].includes(getComputedStyle(p).overflowX))return false;
+        return true;
+      }).map(e=>e.innerText.slice(0,20)||e.title||e.tagName));
+      if(overflow.length)errors.push([path,width,...overflow.slice(0,4)]);
+      if([390,1440].includes(width))await page.screenshot({path:'test-results/'+name+width+'.png'});
+    }
+    if(['watchlist','favoritos','avaliados'].includes(name)){
+      await page.setViewportSize({width:320,height:610});
+      const filters=page.getByRole('button',{name:'Filtros',exact:true});
+      await filters.click();
+      const order=page.locator('main select').last();
+      await order.selectOption('title-asc');
+      await expect(order).toHaveValue('title-asc');
+      await page.getByRole('button',{name:'Limpar',exact:true}).click();
+      await filters.click();
+      await page.getByRole('button',{name:/^Filmes \(1\)/}).click();
+      await expect(page.getByText('Estação polar',{exact:true})).toHaveCount(0);
+      await expect(page.getByText(title,{exact:true}).first()).toBeVisible();
+      await page.getByRole('button',{name:/^Séries \(1\)/}).click();
+      await expect(page.getByText('Estação polar',{exact:true}).first()).toBeVisible();
+    }
+    if(name==='listas'){
+      const dialog=page.getByRole('dialog');
+      await page.getByRole('button',{name:/Nova Lista/i}).first().click();
+      await expect(dialog).toBeVisible();
+      await dialog.getByRole('button',{name:/Atores/i}).first().click();
+      await dialog.getByLabel(/Nome da Lista/).fill('Elenco de teste');
+      await dialog.getByRole('button',{name:'Criar Lista',exact:true}).click();
+      await expect(dialog).toHaveCount(0);
+      await expect(page.locator('main')).toContainText('Elenco de teste');
+    }
+    if(name==='atores'){
+      await page.getByRole('button',{name:/Explorar Catálogo/i}).click();
+      const field=page.getByLabel('Buscar atores no catálogo');
+      await field.fill('Ana');
+      await field.press('Enter');
+      await expect(page).toHaveURL(/q=Ana/);
+      await expect(page.getByText('Ana de Teste',{exact:true}).first()).toBeVisible();
+    }
+    if(path==='/avaliados'){
+      assert.equal(seasonCalls.length,0);
+      await page.getByRole('button',{name:/Episódios \(32\)/}).click();
+      await expect(page.getByText('Capítulo 2').first()).toBeVisible();
+      assert.equal(seasonCalls.length,24);
+      assert.ok(peak<=3);
+    }
+    if(name==='temporada'){
+      await page.setViewportSize({width:390,height:844});
+      await page.getByRole('button',{name:'Avaliar Episódio'}).first().click();
+      await expect(page.getByRole('dialog')).toBeVisible();
+      await page.screenshot({path:'test-results/ep390.png'});
+      await page.keyboard.press('Escape');
+      await expect(page.getByRole('dialog')).toHaveCount(0);
+      await page.getByLabel('Ocultar spoilers').check();
+      await expect(page.getByText('Capítulo 2',{exact:true})).toHaveCount(0);
+      const mark=page.getByRole('button',{name:/Marcar lançados/});
+      await mark.click();
+      await expect(mark).toContainText('(1)');
+      await mark.click();
+      await expect(page.getByRole('button',{name:/Nenhum episódio/})).toBeDisabled();
+      assert.deepEqual(writes.sort(),[2,3,3,4,5,6,7]);
+      assert.ok(peak<=3);
+    }
+  }
+  large=true;
+  await page.goto(origin+'/watchlist');
+  await expect(page.locator('main h1')).toContainText('206');
+  assert.equal(batchCount,6);
+  assert.ok(batchPeak<=2);
+  console.log({temporadasIniciais:0,temporadasNaAba:seasonCalls.length-1,simultaneas:peak,lotes:batchCount,lotesSimultaneos:batchPeak,errors});
+  assert.deepEqual(errors,[]);
+} finally {await browser?.close();await server.close();}

@@ -61,7 +61,6 @@ export const AddActorToListModal: React.FC<AddActorToListModalProps> = ({
       const res = await actorListApi.createList({
         name: newListName.trim(),
         description: newListDesc.trim() || undefined,
-        isPublic: true,
       });
       toast.success('Lista de atores criada!');
       setNewListName('');

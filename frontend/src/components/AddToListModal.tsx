@@ -1,8 +1,8 @@
+import { Modal } from './Modal';
 import React, { useState, useEffect } from 'react';
 import { X, Plus, Trash2, ListPlus, FolderPlus } from 'lucide-react';
 import { customListApi } from '../services/api';
 import { CustomList } from '../types';
-import { toast } from 'sonner';
 
 interface AddToListModalProps {
   isOpen: boolean;
@@ -34,17 +34,19 @@ export const AddToListModal: React.FC<AddToListModalProps> = ({
   const [creating, setCreating] = useState(false);
   const [processingListId, setProcessingListId] = useState<number | null>(null);
 
+  const [error, setError] = useState('');
+  const [message, setMessage] = useState('');
+
   useEffect(() => {
     if (isOpen) {
+      setMessage('');
+      setLists([]);
       loadLists();
-      document.body.style.overflow = 'hidden';
-    } else {
-      document.body.style.overflow = '';
+      setError('');
     }
-    return () => {
-      document.body.style.overflow = '';
-    };
   }, [isOpen]);
+  const busy = creating || processingListId !== null;
+  const close = () => { if (!busy) onClose(); };
 
   const loadLists = async () => {
     setLoading(true);
@@ -52,7 +54,7 @@ export const AddToListModal: React.FC<AddToListModalProps> = ({
       const res = await customListApi.getUserLists();
       setLists(res.data);
     } catch (err) {
-      toast.error('Erro ao carregar listas');
+      setError('Erro ao carregar listas');
     } finally {
       setLoading(false);
     }
@@ -62,19 +64,21 @@ export const AddToListModal: React.FC<AddToListModalProps> = ({
     e.preventDefault();
     if (!newListName.trim()) return;
 
+    if (busy) return;
+    setError('');
+    setMessage('');
     setCreating(true);
     try {
       const res = await customListApi.createList({
         name: newListName.trim(),
         description: newListDesc.trim() || undefined,
-        isPublic: true,
       });
-      toast.success('Lista criada!');
+      setMessage('Lista criada!');
       setNewListName('');
       setNewListDesc('');
       setLists([res.data, ...lists]);
     } catch (err) {
-      toast.error('Erro ao criar lista');
+      setError('Erro ao criar lista');
     } finally {
       setCreating(false);
     }
@@ -91,6 +95,9 @@ export const AddToListModal: React.FC<AddToListModalProps> = ({
   };
 
   const handleAddMedia = async (listId: number) => {
+    if (busy) return;
+    setError('');
+    setMessage('');
     setProcessingListId(listId);
     try {
       const res = await customListApi.addItem(listId, {
@@ -102,7 +109,7 @@ export const AddToListModal: React.FC<AddToListModalProps> = ({
         voteAverage,
         releaseYear,
       });
-      toast.success(`"${mediaTitle}" adicionado à lista!`);
+      setMessage(`"${mediaTitle}" adicionado à lista!`);
       if (res.data) {
         setLists((prev) => prev.map((l) => (l.id === listId ? res.data : l)));
       } else {
@@ -131,17 +138,20 @@ export const AddToListModal: React.FC<AddToListModalProps> = ({
         );
       }
     } catch (err: any) {
-      toast.error(err.response?.data?.message || 'Item já está na lista ou erro ao adicionar');
+      setError('Item já está na lista ou erro ao adicionar');
     } finally {
       setProcessingListId(null);
     }
   };
 
   const handleRemoveMedia = async (listId: number) => {
+    if (busy) return;
+    setError('');
+    setMessage('');
     setProcessingListId(listId);
     try {
       await customListApi.removeItem(listId, mediaId, mediaType);
-      toast.info(`"${mediaTitle}" removido da lista!`);
+      setMessage(`"${mediaTitle}" removido da lista!`);
       setLists((prev) =>
         prev.map((l) =>
           l.id === listId
@@ -160,7 +170,7 @@ export const AddToListModal: React.FC<AddToListModalProps> = ({
         )
       );
     } catch (err: any) {
-      toast.error(err.response?.data?.message || 'Erro ao remover da lista');
+      setError('Erro ao remover da lista');
     } finally {
       setProcessingListId(null);
     }
@@ -169,7 +179,7 @@ export const AddToListModal: React.FC<AddToListModalProps> = ({
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/80 backdrop-blur-sm overflow-y-auto">
+    <Modal title="Adicionar à lista" className="lm-add-list" close={close}>
       <div className="relative w-full max-w-md bg-zinc-950 border border-zinc-800 rounded-2xl p-4 sm:p-6 shadow-2xl max-h-[90dvh] overflow-y-auto">
         <div className="flex items-center justify-between pb-4 border-b border-zinc-800">
           <div className="flex items-center gap-2">
@@ -177,13 +187,14 @@ export const AddToListModal: React.FC<AddToListModalProps> = ({
             <h3 className="text-base font-bold text-white">Adicionar à Lista</h3>
           </div>
           <button
-            onClick={onClose}
+            aria-label="Fechar listas" onClick={close} disabled={busy}
             className="p-1 rounded-lg text-zinc-400 hover:text-white hover:bg-zinc-800 cursor-pointer"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
-
+        {error && <p className="lm-modal-error" role="alert">{error}</p>}
+        {message && <p className="lm-modal-message" role="status">{message}</p>}
         <div className="py-4 space-y-4">
           <p className="text-xs text-zinc-400">
             Adicionando <span className="font-semibold text-zinc-200">"{mediaTitle}"</span> para:
@@ -198,7 +209,7 @@ export const AddToListModal: React.FC<AddToListModalProps> = ({
             ) : (
               lists.map((list) => {
                 const inList = isMediaInList(list);
-                const isBusy = processingListId === list.id;
+                const isBusy = busy;
 
                 return (
                   <div
@@ -244,7 +255,7 @@ export const AddToListModal: React.FC<AddToListModalProps> = ({
               Criar Nova Lista
             </p>
             <div className="flex gap-2">
-              <input
+              <input aria-label="Nome da nova lista"
                 type="text"
                 placeholder="Nome da lista..."
                 value={newListName}
@@ -253,7 +264,7 @@ export const AddToListModal: React.FC<AddToListModalProps> = ({
               />
               <button
                 type="submit"
-                disabled={creating || !newListName.trim()}
+                disabled={busy || !newListName.trim()}
                 className="px-3.5 py-1.5 bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold rounded-lg disabled:opacity-50 cursor-pointer transition-colors"
               >
                 {creating ? 'Criando...' : 'Criar'}
@@ -262,6 +273,6 @@ export const AddToListModal: React.FC<AddToListModalProps> = ({
           </form>
         </div>
       </div>
-    </div>
+    </Modal>
   );
 };

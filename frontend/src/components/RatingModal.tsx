@@ -1,3 +1,5 @@
+import { Stars } from './Stars';
+import { Modal } from './Modal';
 import React, { useState, useEffect } from 'react';
 import {
   X,
@@ -85,6 +87,8 @@ export const RatingModal: React.FC<RatingModalProps> = ({
   const [includeSummaryInComment, setIncludeSummaryInComment] = useState(false);
   const [appliedFromQuestionnaire, setAppliedFromQuestionnaire] = useState(false);
 
+  const [error, setError] = useState('');
+
   useEffect(() => {
     if (isOpen) {
       setRating(initialRating);
@@ -94,30 +98,16 @@ export const RatingModal: React.FC<RatingModalProps> = ({
       setQuestionnaireAnswers({});
       setIncludeSummaryInComment(false);
       setAppliedFromQuestionnaire(false);
-      document.body.style.overflow = 'hidden';
-    } else {
-      document.body.style.overflow = '';
+      setError('');
     }
-    return () => {
-      document.body.style.overflow = '';
-    };
   }, [isOpen, initialRating, initialComment, initialRewatchCount]);
 
-  // Suporte à tecla Escape
-  useEffect(() => {
-    if (!isOpen) return;
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        if (showQuestionnaire) {
-          setShowQuestionnaire(false);
-        } else {
-          onClose();
-        }
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, showQuestionnaire, onClose]);
+  const busy = submitting || deleting;
+  const close = () => {
+    if (busy) return;
+    if (showQuestionnaire) setShowQuestionnaire(false);
+    else onClose();
+  };
 
   if (!isOpen) return null;
 
@@ -140,13 +130,15 @@ export const RatingModal: React.FC<RatingModalProps> = ({
       setComment((prev) => mergeSummaryIntoComment(prev, summaryText));
     }
     setShowQuestionnaire(false);
-    toast.success(`Nota ${roundedScore.toFixed(1)} aplicada! Revise e salve quando quiser.`);
+    setError('');
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (busy) return;
+    setError('');
     if (rating <= 0) {
-      toast.error('Selecione uma nota válida maior que zero');
+      setError('Selecione uma nota válida maior que zero');
       return;
     }
 
@@ -196,13 +188,15 @@ export const RatingModal: React.FC<RatingModalProps> = ({
       onSuccess?.();
       onClose();
     } catch {
-      toast.error('Erro ao salvar avaliação');
+      setError('Erro ao salvar avaliação');
     } finally {
       setSubmitting(false);
     }
   };
 
   const handleDelete = async () => {
+    if (busy) return;
+    setError('');
     if (!window.confirm('Tem certeza de que deseja remover sua avaliação?')) return;
 
     setDeleting(true);
@@ -220,7 +214,7 @@ export const RatingModal: React.FC<RatingModalProps> = ({
       onSuccess?.();
       onClose();
     } catch {
-      toast.error('Erro ao remover avaliação');
+      setError('Erro ao remover avaliação');
     } finally {
       setDeleting(false);
     }
@@ -231,28 +225,14 @@ export const RatingModal: React.FC<RatingModalProps> = ({
   const posterUrl = posterPath ? `https://image.tmdb.org/t/p/w185${posterPath}` : null;
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-black/80 backdrop-blur-md animate-fade-in"
-      onMouseDown={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
-    >
+    <Modal title="Avaliar título" className="lm-rating" close={close}>
       <div
         className={`relative w-full ${
           showQuestionnaire ? 'max-w-2xl' : 'max-w-xl'
         } bg-zinc-950 border border-white/[0.08] rounded-3xl shadow-[0_24px_80px_rgba(0,0,0,0.8)] max-h-[92dvh] flex flex-col overflow-hidden transition-[max-width] duration-200`}
       >
         {/* Cinematic Header */}
-        <div className="relative px-5 sm:px-6 pt-5 pb-4 border-b border-white/[0.07] overflow-hidden shrink-0">
-          {/* Ambient Blurred Backdrop from Poster */}
-          {posterUrl && (
-            <div
-              className="absolute inset-0 bg-cover bg-center scale-125 blur-2xl opacity-20 pointer-events-none"
-              style={{ backgroundImage: `url(${posterUrl})` }}
-            />
-          )}
-          <div className="absolute inset-0 bg-gradient-to-b from-zinc-950/40 via-zinc-950/80 to-zinc-950 pointer-events-none" />
-
+        <div className="lm-rating-head relative px-5 sm:px-6 pt-5 pb-4 border-b border-white/[0.07] shrink-0">
           <div className="relative flex items-center justify-between gap-4">
             <div className="flex items-center gap-3.5 min-w-0">
               {/* Poster Thumbnail */}
@@ -303,7 +283,7 @@ export const RatingModal: React.FC<RatingModalProps> = ({
 
             <button
               type="button"
-              onClick={onClose}
+              onClick={close} disabled={busy}
               className="p-2 rounded-xl text-zinc-400 hover:text-white hover:bg-white/[0.08] transition-colors shrink-0 self-start cursor-pointer"
               aria-label="Fechar modal"
             >
@@ -311,7 +291,7 @@ export const RatingModal: React.FC<RatingModalProps> = ({
             </button>
           </div>
         </div>
-
+        {error && <p className="lm-modal-error" role="alert">{error}</p>}
         {/* Body: Questionnaire View OR Main Rating Form */}
         {showQuestionnaire ? (
           <RatingQuestionnaire
@@ -369,18 +349,18 @@ export const RatingModal: React.FC<RatingModalProps> = ({
               })()}
 
               {/* Rating Stage Card */}
-              <div className="rounded-2xl bg-gradient-to-b from-zinc-900/75 to-zinc-900/35 border border-white/[0.07] p-4 sm:p-5 space-y-4">
+              <div className="lm-score-box rounded-2xl bg-gradient-to-b from-zinc-900/75 to-zinc-900/35 border border-white/[0.07] p-4 sm:p-5 space-y-4">
                 {/* Score Display + Steppers */}
-                <div className="flex items-center justify-between gap-3">
+                <div className="lm-score-row flex items-center justify-between gap-3">
                   <div className="flex items-center gap-3 min-w-0">
-                    <div className="flex items-baseline gap-1 px-3.5 py-2 rounded-2xl bg-amber-500/10 border border-amber-500/20 shadow-inner">
+                    <div className="lm-score-value flex items-baseline gap-1 px-3.5 py-2 rounded-2xl bg-amber-500/10 border border-amber-500/20 shadow-inner">
                       <span className="text-3xl sm:text-4xl font-black text-amber-400 tabular-nums leading-none">
                         {displayRating > 0 ? displayRating.toFixed(1) : '—'}
                       </span>
                       <span className="text-xs font-bold text-zinc-500">/10</span>
                     </div>
 
-                    <div className="flex flex-col items-start gap-1 min-w-0">
+                    <div className="lm-verdict flex flex-col items-start gap-1 min-w-0">
                       <span
                         className={`px-2.5 py-0.5 rounded-full text-xs font-semibold border transition-colors ${verdict.badgeClass}`}
                       >
@@ -396,7 +376,7 @@ export const RatingModal: React.FC<RatingModalProps> = ({
                   </div>
 
                   {/* Fine-tuning -0.5 / +0.5 Steppers */}
-                  <div className="flex items-center gap-1.5 shrink-0">
+                  <div className="lm-score-adjust flex items-center gap-1.5 shrink-0">
                     <button
                       type="button"
                       onClick={() =>
@@ -424,58 +404,10 @@ export const RatingModal: React.FC<RatingModalProps> = ({
                   </div>
                 </div>
 
-                {/* Interactive 10-Star Bar (Full and Half Stars) */}
-                <div className="flex justify-center">
-                  <div className="flex items-center justify-between sm:justify-center gap-0.5 sm:gap-1.5 px-2.5 sm:px-4 py-2.5 rounded-2xl bg-zinc-950/70 border border-white/[0.05] w-full sm:w-auto overflow-x-auto">
-                    {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((starVal) => {
-                      const isFull = displayRating >= starVal;
-                      const isHalf = !isFull && displayRating >= starVal - 0.5;
-
-                      return (
-                        <div
-                          key={starVal}
-                          className="relative w-6 h-6 min-[380px]:w-7 min-[380px]:h-7 sm:w-8 sm:h-8 flex items-center justify-center shrink-0 transition-transform hover:scale-110"
-                        >
-                          {/* Background Empty Star */}
-                          <Star className="w-6 h-6 sm:w-7 sm:h-7 text-zinc-800 pointer-events-none transition-colors" />
-
-                          {/* Foreground Filled Star */}
-                          {(isFull || isHalf) && (
-                            <div
-                              className="absolute inset-0 overflow-hidden pointer-events-none flex items-center"
-                              style={{ width: isFull ? '100%' : '50%' }}
-                            >
-                              <Star className="w-6 h-6 sm:w-7 sm:h-7 text-amber-400 fill-amber-400 shrink-0 drop-shadow-[0_0_8px_rgba(251,191,36,0.35)]" />
-                            </div>
-                          )}
-
-                          {/* Left Half Click Zone (-0.5) */}
-                          <button
-                            type="button"
-                            onClick={() => handleManualRatingChange(starVal - 0.5)}
-                            onMouseEnter={() => setHoverRating(starVal - 0.5)}
-                            onMouseLeave={() => setHoverRating(null)}
-                            className="absolute inset-y-0 left-0 w-1/2 z-10 cursor-pointer"
-                            title={`Nota ${starVal - 0.5}`}
-                          />
-
-                          {/* Right Half Click Zone (full starVal) */}
-                          <button
-                            type="button"
-                            onClick={() => handleManualRatingChange(starVal)}
-                            onMouseEnter={() => setHoverRating(starVal)}
-                            onMouseLeave={() => setHoverRating(null)}
-                            className="absolute inset-y-0 right-0 w-1/2 z-10 cursor-pointer"
-                            title={`Nota ${starVal}`}
-                          />
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
+              <Stars value={rating} display={displayRating} preview={setHoverRating} choose={handleManualRatingChange}/>
 
                 {/* Discreet Optional Questionnaire Trigger */}
-                <div className="flex items-center justify-between gap-2 pt-1 border-t border-white/[0.05]">
+                <div className="lm-criteria flex items-center justify-between gap-2 pt-1 border-t border-white/[0.05]">
                   <span className="text-[11px] text-zinc-500">
                     Em dúvida sobre qual nota dar?
                   </span>
@@ -495,18 +427,18 @@ export const RatingModal: React.FC<RatingModalProps> = ({
               {/* Comment / Review */}
               <div className="space-y-2">
                 <div className="flex items-center justify-between">
-                  <label className="flex items-center gap-2 text-xs font-semibold text-zinc-300">
+                  <label htmlFor="review-text" className="flex items-center gap-2 text-xs font-semibold text-zinc-300">
                     <MessageSquare className="w-3.5 h-3.5 text-indigo-400" />
-                    Resenha / Comentário
+                    Resenha
                     <span className="text-zinc-500 font-normal">(Opcional)</span>
                   </label>
                   {comment.length > 0 && (
                     <span className="text-[11px] text-zinc-500 tabular-nums">
-                      {comment.length} caracteres
+                      {comment.length} {comment.length === 1 ? "caractere" : "caracteres"}
                     </span>
                   )}
                 </div>
-                <textarea
+                <textarea id="review-text"
                   value={comment}
                   onChange={(e) => setComment(e.target.value)}
                   placeholder="O que mais gostou ou não gostou nessa produção?"
@@ -537,7 +469,7 @@ export const RatingModal: React.FC<RatingModalProps> = ({
                 </div>
 
                 <div className="flex items-center gap-1.5 bg-zinc-950/80 p-1 rounded-xl border border-white/[0.06] shrink-0">
-                  <button
+                    <button
                     type="button"
                     onClick={() => setRewatchCount(Math.max(0, rewatchCount - 1))}
                     disabled={rewatchCount === 0}
@@ -549,7 +481,7 @@ export const RatingModal: React.FC<RatingModalProps> = ({
                   <span className="w-7 text-center font-bold text-sm text-zinc-100 tabular-nums">
                     {rewatchCount}
                   </span>
-                  <button
+                    <button
                     type="button"
                     onClick={() => setRewatchCount(rewatchCount + 1)}
                     className="w-7 h-7 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-zinc-300 hover:text-white flex items-center justify-center transition-colors cursor-pointer"
@@ -563,12 +495,12 @@ export const RatingModal: React.FC<RatingModalProps> = ({
             </div>
 
             {/* Sticky Footer Actions */}
-            <div className="px-5 sm:px-6 py-4 border-t border-white/[0.07] bg-zinc-950/95 backdrop-blur-md flex items-center justify-between gap-3 shrink-0">
+            <div className="lm-modal-actions px-5 sm:px-6 py-4 border-t border-white/[0.07] bg-zinc-950/95  flex items-center justify-between gap-3 shrink-0">
               {initialRating > 0 ? (
                 <button
                   type="button"
-                  onClick={handleDelete}
-                  disabled={deleting}
+                  aria-label="Excluir avaliação" onClick={handleDelete}
+                  disabled={busy}
                   className="inline-flex items-center gap-1.5 px-3 py-2 text-xs sm:text-sm font-medium text-red-400 hover:text-red-300 hover:bg-red-500/10 border border-transparent hover:border-red-500/20 rounded-xl transition-all cursor-pointer"
                 >
                   <Trash2 className="w-4 h-4" />
@@ -581,14 +513,14 @@ export const RatingModal: React.FC<RatingModalProps> = ({
               <div className="flex items-center gap-2">
                 <button
                   type="button"
-                  onClick={onClose}
+                  onClick={close} disabled={busy}
                   className="px-4 py-2 text-sm font-medium text-zinc-400 hover:text-white hover:bg-white/[0.05] rounded-xl transition-colors cursor-pointer"
                 >
                   Cancelar
                 </button>
                 <button
                   type="submit"
-                  disabled={submitting || rating <= 0}
+                  disabled={busy || rating <= 0}
                   className="px-5 py-2.5 text-sm font-semibold rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white disabled:opacity-45 disabled:hover:bg-indigo-600 transition-all shadow-lg shadow-indigo-600/25 cursor-pointer disabled:cursor-not-allowed"
                 >
                   {submitting ? 'Salvando...' : 'Salvar Avaliação'}
@@ -598,6 +530,6 @@ export const RatingModal: React.FC<RatingModalProps> = ({
           </form>
         )}
       </div>
-    </div>
+    </Modal>
   );
 };

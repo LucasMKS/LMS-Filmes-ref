@@ -1,17 +1,11 @@
+import { Stars } from './Stars';
+import { Modal } from './Modal';
 import React, { useState, useEffect } from 'react';
 import { X, Star, MessageSquare, Trash2, AlertCircle } from 'lucide-react';
 import { ratingApi } from '../services/api';
 import { toast } from 'sonner';
 
-export const isEpisodeReleased = (airDate?: string | null): boolean => {
-  if (!airDate) return false;
-  const now = new Date();
-  const year = now.getFullYear();
-  const month = String(now.getMonth() + 1).padStart(2, '0');
-  const day = String(now.getDate()).padStart(2, '0');
-  const todayLocalStr = `${year}-${month}-${day}`;
-  return airDate <= todayLocalStr;
-};
+import { isMediaReleased as isEpisodeReleased } from '../utils/mediaFilters';
 
 interface EpisodeRatingModalProps {
   isOpen: boolean;
@@ -49,29 +43,31 @@ export const EpisodeRatingModal: React.FC<EpisodeRatingModalProps> = ({
   const isReleased = airDate ? isEpisodeReleased(airDate) : true;
   const isBlocked = !isReleased && initialRating <= 0;
 
+  const [error, setError] = useState('');
+
   useEffect(() => {
     if (isOpen) {
       setRating(initialRating);
       setComment(initialComment);
-      document.body.style.overflow = 'hidden';
-    } else {
-      document.body.style.overflow = '';
+      setError('');
     }
-    return () => {
-      document.body.style.overflow = '';
-    };
   }, [isOpen, initialRating, initialComment]);
+
+  const busy = submitting || deleting;
+  const close = () => { if (!busy) onClose(); };
 
   if (!isOpen) return null;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (busy) return;
+    setError('');
     if (isBlocked) {
-      toast.warning('Este episódio ainda não foi lançado. Não é possível avaliá-lo.');
+      setError('Este episódio ainda não foi lançado. Não é possível avaliá-lo.');
       return;
     }
     if (rating <= 0) {
-      toast.error('Selecione uma nota válida');
+      setError('Selecione uma nota válida');
       return;
     }
 
@@ -88,13 +84,15 @@ export const EpisodeRatingModal: React.FC<EpisodeRatingModalProps> = ({
       onSuccess?.();
       onClose();
     } catch (err) {
-      toast.error('Erro ao avaliar episódio');
+      setError('Erro ao avaliar episódio');
     } finally {
       setSubmitting(false);
     }
   };
 
   const handleDelete = async () => {
+    if (busy) return;
+    setError('');
     if (!window.confirm(`Tem certeza de que deseja remover a avaliação do episódio T${seasonNumber} E${episodeNumber}?`)) return;
 
     setDeleting(true);
@@ -104,7 +102,7 @@ export const EpisodeRatingModal: React.FC<EpisodeRatingModalProps> = ({
       onSuccess?.();
       onClose();
     } catch {
-      toast.error('Erro ao remover avaliação do episódio');
+      setError('Erro ao remover avaliação do episódio');
     } finally {
       setDeleting(false);
     }
@@ -113,7 +111,7 @@ export const EpisodeRatingModal: React.FC<EpisodeRatingModalProps> = ({
   const displayRating = hoverRating !== null ? hoverRating : rating;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/80 backdrop-blur-sm overflow-y-auto">
+    <Modal title="Avaliar episódio" className="lm-episode-rating" close={close}>
       <div className="relative w-full max-w-md bg-zinc-950 border border-zinc-800 rounded-2xl p-4 sm:p-6 shadow-2xl max-h-[90dvh] overflow-y-auto">
         <div className="flex items-center justify-between pb-3 sm:pb-4 border-b border-zinc-800">
           <div>
@@ -130,13 +128,14 @@ export const EpisodeRatingModal: React.FC<EpisodeRatingModalProps> = ({
             <p className="text-xs text-zinc-400 truncate max-w-xs">{episodeTitle || `Episódio ${episodeNumber}`}</p>
           </div>
           <button
-            onClick={onClose}
+            aria-label="Fechar avaliação" onClick={close} disabled={busy}
             className="p-1.5 rounded-lg text-zinc-400 hover:text-white hover:bg-zinc-800"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
+        {error && <p className="lm-modal-error" role="alert">{error}</p>}
         <form onSubmit={handleSubmit} className="space-y-4 pt-3 sm:pt-4">
           {isBlocked && (
             <div className="flex items-center gap-2.5 p-3 rounded-xl bg-amber-500/10 border border-amber-500/25 text-amber-300 text-xs">
@@ -149,48 +148,7 @@ export const EpisodeRatingModal: React.FC<EpisodeRatingModalProps> = ({
           )}
 
           <div className="flex flex-col items-center justify-center gap-3">
-            <div className="flex items-center gap-0.5 sm:gap-1 p-1.5 sm:p-2 rounded-2xl bg-zinc-900/60 border border-white/[0.05] max-w-full overflow-x-auto">
-              {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((starVal) => {
-                const isFull = displayRating >= starVal;
-                const isHalf = !isFull && displayRating >= starVal - 0.5;
-
-                return (
-                  <div
-                    key={starVal}
-                    className="relative w-6 h-6 sm:w-7 sm:h-7 flex items-center justify-center group"
-                  >
-                    <Star className="w-5 h-5 sm:w-6 sm:h-6 text-zinc-700 pointer-events-none" />
-
-                    {(isFull || isHalf) && (
-                      <div
-                        className="absolute inset-0 overflow-hidden pointer-events-none flex items-center"
-                        style={{ width: isFull ? '100%' : '50%' }}
-                      >
-                        <Star className="w-5 h-5 sm:w-6 sm:h-6 text-amber-400 fill-amber-400 shrink-0" />
-                      </div>
-                    )}
-
-                    <button
-                      type="button"
-                      onClick={() => setRating(starVal - 0.5)}
-                      onMouseEnter={() => setHoverRating(starVal - 0.5)}
-                      onMouseLeave={() => setHoverRating(null)}
-                      className="absolute inset-y-0 left-0 w-1/2 z-10 cursor-pointer"
-                      title={`Nota ${starVal - 0.5}`}
-                    />
-
-                    <button
-                      type="button"
-                      onClick={() => setRating(starVal)}
-                      onMouseEnter={() => setHoverRating(starVal)}
-                      onMouseLeave={() => setHoverRating(null)}
-                      className="absolute inset-y-0 right-0 w-1/2 z-10 cursor-pointer"
-                      title={`Nota ${starVal}`}
-                    />
-                  </div>
-                );
-              })}
-            </div>
+              <Stars value={rating} display={displayRating} preview={setHoverRating} choose={setRating}/>
 
             <div className="flex items-center gap-2">
               <button
@@ -221,7 +179,7 @@ export const EpisodeRatingModal: React.FC<EpisodeRatingModalProps> = ({
               <MessageSquare className="w-3 h-3 text-indigo-400" />
               Comentário (Opcional)
             </label>
-            <textarea
+            <textarea aria-label="Comentário sobre o episódio"
               value={comment}
               onChange={(e) => setComment(e.target.value)}
               placeholder="Comentário sobre este episódio..."
@@ -230,7 +188,7 @@ export const EpisodeRatingModal: React.FC<EpisodeRatingModalProps> = ({
             />
           </div>
 
-          <div className="flex items-center justify-between gap-2 pt-2 border-t border-zinc-800/60 mt-4">
+          <div className="lm-modal-actions flex items-center justify-between gap-2 pt-2 border-t border-zinc-800/60 mt-4">
             <div>
               {initialRating > 0 && (
                 <button
@@ -248,7 +206,7 @@ export const EpisodeRatingModal: React.FC<EpisodeRatingModalProps> = ({
             <div className="flex items-center gap-2">
               <button
                 type="button"
-                onClick={onClose}
+                onClick={close} disabled={busy}
                 className="px-3 py-1.5 text-xs text-zinc-400 hover:text-white cursor-pointer"
               >
                 Cancelar
@@ -264,6 +222,6 @@ export const EpisodeRatingModal: React.FC<EpisodeRatingModalProps> = ({
           </div>
         </form>
       </div>
-    </div>
+    </Modal>
   );
 };
