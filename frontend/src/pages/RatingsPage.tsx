@@ -1,3 +1,4 @@
+import { LoadMore } from '../components/LoadMore';
 import { RatingModal, EpisodeRatingModal } from '../components/DeferredDialogs';
 import { LibraryHeader } from '../components/LibraryHeader';
 import { mapLimited } from '../utils/parallel';
@@ -9,7 +10,7 @@ import { RatingMovieResponse, RatingSerieResponse, RatedEpisode, TmdbMovie, Tmdb
 import { MediaCard } from '../components/MediaCard';
 import { useActorMediaSearch } from '../hooks/useActorMediaSearch';
 import { getReleaseTimestamp } from '../utils/mediaFilters';
-import { Star, Film, Tv, ChevronDown } from 'lucide-react';
+import { Star, Film, Tv } from 'lucide-react';
 import { toast } from 'sonner';
 
 export interface EnrichedEpisodeRating extends RatedEpisode {
@@ -600,13 +601,7 @@ export const RatingsPage: React.FC = () => {
             {/* Botão Carregar Mais em Lado a Lado */}
             {(filteredMovies.length > visibleLimit || filteredSeries.length > visibleLimit) && (
               <div className="flex justify-center mt-12 col-span-1 lg:col-span-2">
-                <button
-                  onClick={() => setVisibleLimit((prev) => prev + 24)}
-                  className="flex items-center gap-2 px-6 py-3 rounded-xl bg-[#14141c] border border-white/[0.08] hover:border-yellow-400 text-yellow-400 font-semibold transition-all hover:bg-zinc-800 shadow-lg text-sm cursor-pointer"
-                >
-                  <ChevronDown className="w-4 h-4" />
-                  Carregar mais avaliações ({Math.max(0, filteredMovies.length - visibleLimit) + Math.max(0, filteredSeries.length - visibleLimit)} restantes)
-                </button>
+                <LoadMore load={()=>setVisibleLimit(prev=>prev+24)} label={"Carregar mais avaliações ("+(Math.max(0, filteredMovies.length - visibleLimit) + Math.max(0, filteredSeries.length - visibleLimit))+" restantes)"}/>
               </div>
             )}
           </div>
@@ -816,13 +811,7 @@ export const RatingsPage: React.FC = () => {
             {/* Botão Carregar Mais */}
             {visibleLimit < totalCount && (
               <div className="flex justify-center mt-12">
-                <button
-                  onClick={() => setVisibleLimit((prev) => prev + 24)}
-                  className="flex items-center gap-2 px-6 py-3 rounded-xl bg-[#14141c] border border-white/[0.08] hover:border-yellow-400 text-yellow-400 font-semibold transition-all hover:bg-zinc-800 shadow-lg text-sm cursor-pointer"
-                >
-                  <ChevronDown className="w-4 h-4" />
-                  Carregar mais avaliações ({totalCount - visibleLimit} restantes)
-                </button>
+                <LoadMore load={()=>setVisibleLimit(prev=>prev+24)} label={"Carregar mais avaliações ("+(totalCount - visibleLimit)+" restantes)"}/>
               </div>
             )}
           </div>

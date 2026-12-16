@@ -153,9 +153,9 @@ export const seriesApi = serieApi;
 
 // --- ACTORS API ---
 export const actorApi = {
-  getPopular: async (page = 1) => apiClient.get<TmdbPage<TmdbPerson>>(`/movies/person/popular?page=${page}`),
-  search: async (query: string, page = 1) =>
-    apiClient.get<TmdbPage<TmdbPerson>>(`/movies/person/search?query=${encodeURIComponent(query)}&page=${page}`),
+  getPopular: async (page = 1, signal?:AbortSignal) => apiClient.get<TmdbPage<TmdbPerson>>(`/movies/person/popular?page=${page}`, { signal }),
+  search: async (query: string, page = 1, signal?:AbortSignal) =>
+    apiClient.get<TmdbPage<TmdbPerson>>(`/movies/person/search?query=${encodeURIComponent(query)}&page=${page}`, { signal }),
   getDetails: async (id: number) => apiClient.get<TmdbPerson>(`/movies/person/${id}`),
   getCredits: async (id: number) => apiClient.get<TmdbPersonCredits>(`/movies/person/${id}/credits`),
 };

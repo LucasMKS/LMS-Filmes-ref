@@ -12,7 +12,8 @@ import {
   TmdbCreditItem,
 } from '../types';
 import { MediaCard } from '../components/MediaCard';
-import { Pagination } from '../components/Pagination';
+import { LoadMore } from '../components/LoadMore';
+import { useInfiniteQuery } from '@tanstack/react-query';
 import { getReleaseTimestamp, isMediaReleased } from '../utils/mediaFilters';
 import {
   Users,
@@ -31,7 +32,6 @@ import {
   Flame,
   Pencil,
   FolderHeart,
-  ChevronDown,
   Tag,
   Dices,
   Star,
@@ -288,10 +288,6 @@ export const ActorsPage: React.FC = () => {
 
   // --- ESTADO PARA MODO EXPLORAR CATÁLOGO ---
   const catalogQuery = searchParams.get('q') || '';
-  const [catalogActors, setCatalogActors] = useState<TmdbPerson[]>([]);
-  const [catalogLoading, setCatalogLoading] = useState(false);
-  const [catalogPage, setCatalogPage] = useState(1);
-  const [catalogTotalPages, setCatalogTotalPages] = useState(1);
   const [catalogSearchInput, setCatalogSearchInput] = useState(catalogQuery);
 
   useEffect(() => {
@@ -824,32 +820,26 @@ export const ActorsPage: React.FC = () => {
     }, 250);
   };
 
-  // --- CARREGAMENTO DO MODO EXPLORAR CATÁLOGO ---
-  useEffect(() => {
-    if (mainView === 'explore') {
-      fetchCatalogActors();
-      window.scrollTo({ top: 0, behavior: 'smooth' });
-    }
-  }, [mainView, catalogPage, catalogQuery]);
-
-  const fetchCatalogActors = async () => {
-    setCatalogLoading(true);
-    try {
-      if (catalogQuery) {
-        const res = await actorApi.search(catalogQuery, catalogPage);
-        setCatalogActors(res.data?.results || []);
-        setCatalogTotalPages(res.data?.total_pages || 1);
-      } else {
-        const res = await actorApi.getPopular(catalogPage);
-        setCatalogActors(res.data?.results || []);
-        setCatalogTotalPages(res.data?.total_pages || 1);
-      }
-    } catch (e) {
-      console.error('Erro ao buscar catálogo de atores');
-    } finally {
-      setCatalogLoading(false);
-    }
-  };
+  const catalog = useInfiniteQuery({
+    queryKey:['actors',catalogQuery],
+    enabled:mainView==='explore',
+    initialPageParam:1,
+    queryFn:async ({pageParam,signal})=>{
+      const response = catalogQuery
+        ? await actorApi.search(catalogQuery,pageParam,signal)
+        : await actorApi.getPopular(pageParam,signal);
+      return {people:response.data.results, next:pageParam<Math.min(500,response.data.total_pages)?pageParam+1:undefined};
+    },
+    getNextPageParam:last=>last.next,
+    retry:false,
+    staleTime:120000,
+  });
+  const catalogActors=useMemo(()=>Array.from(new Map(
+    catalog.data?.pages.flatMap(group=>group.people).map(person=>[person.id,person] as const)
+  ).values()),[catalog.data]);
+  useEffect(()=>{
+    if(mainView==='explore')window.scrollTo(0,0);
+  },[mainView,catalogQuery]);
 
   const handleCatalogSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -858,7 +848,7 @@ export const ActorsPage: React.FC = () => {
     } else {
       setSearchParams({});
     }
-    setCatalogPage(1);
+
   };
 
   return (
@@ -1843,13 +1833,7 @@ export const ActorsPage: React.FC = () => {
                             {/* Botão Carregar Mais */}
                             {visibleCount < filteredAndSortedMedia.length && (
                               <div className="flex justify-center mt-10">
-                                <button
-                                  onClick={() => setVisibleCount((prev) => prev + 24)}
-                                  className="flex items-center gap-2 px-6 py-3 rounded-2xl bg-[#14141c] border border-white/10 hover:border-amber-400 text-amber-400 text-xs font-bold transition-all shadow-lg hover:bg-white/5 cursor-pointer"
-                                >
-                                  <ChevronDown className="w-4 h-4" />
-                                  Carregar mais títulos ({filteredAndSortedMedia.length - visibleCount} restantes)
-                                </button>
+                                <LoadMore load={()=>setVisibleCount(prev=>prev+24)} label={"Carregar mais títulos ("+(filteredAndSortedMedia.length - visibleCount)+" restantes)"}/>
                               </div>
                             )}
                           </>
@@ -1903,7 +1887,7 @@ export const ActorsPage: React.FC = () => {
               </form>
             </div>
 
-            {catalogLoading ? (
+            {catalog.isPending ? (
               <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-4">
                 {Array.from({ length: 18 }).map((_, i) => (
                   <div key={i} className="animate-pulse bg-[#14141c] rounded-2xl overflow-hidden border border-white/5">
@@ -1915,6 +1899,8 @@ export const ActorsPage: React.FC = () => {
                   </div>
                 ))}
               </div>
+            ) : catalog.isError && !catalog.data ? (
+              <div className="lm-feedback" role="alert">Não foi possível buscar atores.<button onClick={()=>catalog.refetch()}>Tentar novamente</button></div>
             ) : catalogActors.length === 0 ? (
               <div className="text-center py-20 bg-[#14141c]/40 rounded-3xl border border-white/10">
                 <Users className="w-12 h-12 text-zinc-600 mx-auto mb-3" />
@@ -1954,13 +1940,8 @@ export const ActorsPage: React.FC = () => {
               </div>
             )}
 
-            {!catalogLoading && catalogTotalPages > 1 && (
-              <Pagination
-                currentPage={catalogPage}
-                totalPages={catalogTotalPages}
-                onPageChange={p=>{setCatalogPage(p);document.querySelector(".lm-collections form")?.scrollIntoView({block:"center"});}}
-              />
-            )}
+            {catalog.hasNextPage&&<LoadMore label="Buscar mais artistas" busy={catalog.isFetching}
+              failed={catalog.isFetchNextPageError} load={()=>catalog.fetchNextPage({cancelRefetch:false})}/>}
           </div>
         )}
       </div>

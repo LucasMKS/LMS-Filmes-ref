@@ -505,20 +505,16 @@ html:has(dialog[open]) { overflow:hidden }
 .lm-facts b.lm-tmdb,.lm-score.lm-community,.lm-community svg { color:#68e1c3 }
 .lm-facts b[title="Minha nota"] { color:var(--lm-gold) }
 .lm-options select { min-height:44px; background:var(--lm-card); color:var(--lm-text); border:1px solid #404652; padding:7px 14px; border-radius:11px }
-.lm-pages,.lm-pages>div,.lm-pages form,.lm-pages label,.lm-pages button,.lm-more { display:flex; align-items:center; justify-content:center; gap:6px }
-.lm-pages,.lm-more { gap:16px; flex-wrap:wrap; margin:32px auto; font-size:14px; color:var(--lm-muted) }
-.lm-pages button,.lm-pages input { border-radius:11px; height:44px; width:44px; background:var(--lm-card); border:1px solid var(--lm-line); color:var(--lm-text); font-weight:600 }
-.lm-pages input { width:62px; text-align:center; font-size:16px; appearance:textfield }
-.lm-pages input::-webkit-inner-spin-button { appearance:none }
-.lm-pages button:enabled:hover { border-color:var(--lm-gold) }
-.lm-pages button[aria-current] { color:#201600; background:var(--lm-gold) }
-.lm-pages button:disabled { opacity:.4 }
+.lm-more { display:grid; justify-items:center; align-content:center; gap:8px; padding-block:24px; font-size:14px; color:var(--lm-muted) }
+.lm-more span:empty { display:none }
+.lm-more button { display:flex; align-items:center; justify-content:center; gap:8px; min-height:46px; padding:10px 18px; background:var(--lm-card); color:var(--lm-gold); border:1px solid #ffbe5440; border-radius:12px; font-weight:650 }
+.lm-more button:hover { border-color:var(--lm-gold) }
+.lm-more button:disabled { opacity:.65; cursor:wait }
+.lm-posters>.lm-card { content-visibility:auto; contain-intrinsic-block-size:auto 340px }
 @media(min-width:701px){ .lm-top .lm-search { display:none } }
 @media(max-width:1060px){ .lm-top nav a:nth-child(n+4) { display:none } }
 @media(max-width:800px){ .lm-top .lm-join { display:none } .lm-inline { width:216px } }
 @media(max-width:700px){
   .lm-inline { display:none }
-  .lm-pages>div { width:100%; gap:4px }
-  .lm-pages>div button { flex:1; max-width:48px; min-width:0; padding:0; font-size:13px }
   .lm-options select { width:100%; font-size:16px }
 }

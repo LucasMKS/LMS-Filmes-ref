@@ -1,3 +1,4 @@
+import { LoadMore } from '../components/LoadMore';
 import { LibraryHeader, MediaFilters, type ReleaseFilter, type MinRatingFilter, type SortOption } from '../components/LibraryHeader';
 import { preferences } from '../utils/storage';
 import React, { useState, useEffect, useMemo } from 'react';
@@ -7,7 +8,7 @@ import { MediaCard } from '../components/MediaCard';
 import { useUserRatingsStore } from '../store/useUserRatingsStore';
 import { useActorMediaSearch } from '../hooks/useActorMediaSearch';
 import { getReleaseTimestamp, isMediaReleased } from '../utils/mediaFilters';
-import { Film, Tv, X, ChevronDown } from 'lucide-react';
+import { Film, Tv, X } from 'lucide-react';
 import { toast } from 'sonner';
 
 
@@ -322,13 +323,7 @@ export const FavoritesPage: React.FC = () => {
 
             {(filteredMovies.length > visibleLimit || filteredSeries.length > visibleLimit) && (
               <div className="lg:col-span-2 flex justify-center mt-4">
-                <button
-                  onClick={() => setVisibleLimit((prev) => prev + 24)}
-                  className="flex items-center gap-2 px-6 py-3 rounded-xl bg-[#14141c] border border-white/[0.08] hover:border-pink-400 text-pink-400 font-semibold transition-all hover:bg-zinc-800 shadow-lg text-sm"
-                >
-                  <ChevronDown className="w-4 h-4" />
-                  Carregar mais favoritos ({Math.max(0, filteredMovies.length - visibleLimit) + Math.max(0, filteredSeries.length - visibleLimit)} restantes)
-                </button>
+                <LoadMore load={()=>setVisibleLimit(prev=>prev+24)} label={"Carregar mais favoritos ("+(Math.max(0, filteredMovies.length - visibleLimit) + Math.max(0, filteredSeries.length - visibleLimit))+" restantes)"}/>
               </div>
             )}
           </div>
@@ -395,13 +390,7 @@ export const FavoritesPage: React.FC = () => {
 
             {visibleLimit < totalCount && (
               <div className="flex justify-center mt-12">
-                <button
-                  onClick={() => setVisibleLimit((prev) => prev + 24)}
-                  className="flex items-center gap-2 px-6 py-3 rounded-xl bg-[#14141c] border border-white/[0.08] hover:border-pink-400 text-pink-400 font-semibold transition-all hover:bg-zinc-800 shadow-lg text-sm"
-                >
-                  <ChevronDown className="w-4 h-4" />
-                  Carregar mais favoritos ({totalCount - visibleLimit} restantes)
-                </button>
+                <LoadMore load={()=>setVisibleLimit(prev=>prev+24)} label={"Carregar mais favoritos ("+(totalCount - visibleLimit)+" restantes)"}/>
               </div>
             )}
           </div>

@@ -169,6 +169,10 @@ try {
   large=true;
   await page.goto(origin+'/watchlist');
   await expect(page.locator('main h1')).toContainText('206');
+  const cards=page.locator('main article.lm-card');
+  await expect(cards).toHaveCount(24);
+  await page.evaluate(()=>window.scrollTo(0,document.documentElement.scrollHeight));
+  await expect(cards).toHaveCount(48);
   assert.equal(batchCount,6);
   assert.ok(batchPeak<=2);
   console.log({temporadasIniciais:0,temporadasNaAba:seasonCalls.length-1,simultaneas:peak,lotes:batchCount,lotesSimultaneos:batchPeak,errors});

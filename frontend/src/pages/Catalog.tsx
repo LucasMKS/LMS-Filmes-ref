@@ -1,4 +1,4 @@
-import { lazy, Suspense, useState } from 'react';
+import { lazy, Suspense, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useInfiniteQuery } from '@tanstack/react-query';
 import { ArrowUpRight, ChevronLeft, ChevronRight, EyeOff, Search, Star, X, Users, SlidersHorizontal } from 'lucide-react';
@@ -6,7 +6,7 @@ import { apiClient, movieApi, serieApi } from '../services/api';
 import { useUserRatingsStore } from '../store/useUserRatingsStore';
 import { useAuthStore } from '../store/useAuthStore';
 import { MediaCard } from '../components/MediaCard';
-import { Pagination } from '../components/Pagination';
+import { LoadMore } from '../components/LoadMore';
 import type { TmdbMovie, TmdbSerie } from '../types';
 
 const Resume = lazy(() => import('../components/ResumeSeason').then(m => ({default:m.ResumeSeason})));
@@ -122,7 +122,9 @@ export function Catalog({type}:{type:'movie'|'serie'}) {
     getNextPageParam:last=>last.next,
     staleTime:120000, gcTime:300000, retry:false,refetchOnWindowFocus:false
   });
-  const items=Array.from(new Map(query.data?.pages.flatMap(group=>group.results).map(item=>[item.id,item] as const)).values());
+  const items=useMemo(()=>Array.from(new Map(
+    query.data?.pages.flatMap(group=>group.results).map(item=>[item.id,item] as const)
+  ).values()),[query.data]);
   const filtered=items.filter(matches);
   const feature=!active&&!q&&page===1;
   const heading=<> {q?'Resultados para “'+q+'”':name} </>;
@@ -160,12 +162,7 @@ export function Catalog({type}:{type:'movie'|'serie'}) {
       <div className="lm-posters">{filtered.map(item=><MediaCard key={item.id} id={item.id} type={type}
         title={describe(item).title} posterPath={item.poster_path} voteAverage={item.vote_average}
         releaseDate={describe(item).date} userRating={ratings[item.id]||null}/>)}</div>}
-    {grouped ? query.hasNextPage&&<div className="lm-more">
-      <button className="lm-primary" disabled={query.isFetching} onClick={()=>query.fetchNextPage()}>
-        {query.isFetching?'Buscando…':query.isFetchNextPageError?'Tentar novamente':'Buscar mais títulos'}
-      </button>
-    </div> : <Pagination currentPage={page} totalPages={query.data?.pages[0].total||0} onPageChange={p=>{
-      update({p:p===1?0:p});window.scrollTo(0,0);
-    }}/>}
+    {query.hasNextPage&&<LoadMore busy={query.isFetching} failed={query.isFetchNextPageError}
+      automatic={!!filtered.length} load={()=>query.fetchNextPage({cancelRefetch:false})}/>}
   </div>;
 }

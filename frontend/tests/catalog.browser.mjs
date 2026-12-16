@@ -48,7 +48,9 @@ try {
       } else Object.assign(item,{runtime:112});
       return route.fulfill({json:item});
     }
-    return route.fulfill({json:{page:1,total_pages:10,results:demo}});
+    const number=Number(u.searchParams.get('page')||1);
+    const results=demo.map(item=>({...item,id:item.id+(number-1)*19}));
+    return route.fulfill({json:{page:number,total_pages:3,results}});
   });
   for(const path of process.env.BASELINE ? ['/'] : ['/','/series','/login','/cadastro','/filmes/1','/series/1']) {
     await page.setViewportSize({width:390,height:844});
@@ -77,11 +79,24 @@ try {
   }
   if(!process.env.BASELINE){
     await page.goto(origin+'/filmes');
-    await page.getByRole('button',{name:'Próxima página'}).click();
-    await expect(page).toHaveURL(/p=2/);
-    await page.getByLabel('Ir para a página').fill('7');
-    await page.getByLabel('Ir para a página').press('Enter');
-    await expect(page).toHaveURL(/p=7/);
+    const cards=page.locator('.lm-posters article');
+    const end=()=>page.evaluate(()=>window.scrollTo(0,document.documentElement.scrollHeight));
+    for (const path of ['/filmes','/series']){
+      await page.goto(origin+path);
+      await expect(cards).toHaveCount(20);
+      await end();
+      await expect(cards).toHaveCount(39);
+      await expect(page.getByRole('button',{name:'Buscar mais títulos'})).toBeVisible();
+      offline=true;
+      await end();
+      await expect(page.getByRole('button',{name:'Tentar novamente'})).toBeVisible();
+      await expect(cards).toHaveCount(39);
+      offline=false;
+      await page.getByRole('button',{name:'Tentar novamente'}).click();
+      await expect(cards).toHaveCount(58);
+      await expect(page.locator('.lm-more')).toHaveCount(0);
+    }
+    await page.goto(origin+'/filmes');
     await page.getByRole('button',{name:'Filtros'}).click();
     await page.getByLabel('Gênero',{exact:true}).selectOption('878');
     await page.getByRole('button',{name:'7+',exact:true}).click();

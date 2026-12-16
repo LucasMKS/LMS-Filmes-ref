@@ -27,7 +27,7 @@ interface MediaCardProps {
   onQuickView?: () => void;
 }
 
-export const MediaCard: React.FC<MediaCardProps> = ({
+export const MediaCard = React.memo(function MediaCard({
   id,
   title,
   posterPath,
@@ -41,8 +41,8 @@ export const MediaCard: React.FC<MediaCardProps> = ({
   onFavoriteChange,
   onWatchlistChange,
   onQuickView,
-}) => {
-  const { isAuthenticated } = useAuthStore();
+}: MediaCardProps) {
+  const isAuthenticated = useAuthStore(state=>state.isAuthenticated);
   const isFavInStore = useFavoritesStore((state) =>
     type === 'movie'
       ? state.favoriteMovieIds.has(Number(id))
@@ -168,4 +168,4 @@ export const MediaCard: React.FC<MediaCardProps> = ({
       </div>
     </article>
   );
-};
+});
