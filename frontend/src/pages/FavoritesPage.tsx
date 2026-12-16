@@ -3,7 +3,7 @@ import { LibraryHeader, MediaFilters, type ReleaseFilter, type MinRatingFilter, 
 import { preferences } from '../utils/storage';
 import React, { useState, useEffect, useMemo } from 'react';
 import { favoriteApi, movieApi, serieApi } from '../services/api';
-import { TmdbMovie, TmdbSerie } from '../types';
+import { MovieCard, SerieCard } from '../types';
 import { MediaCard } from '../components/MediaCard';
 import { useUserRatingsStore } from '../store/useUserRatingsStore';
 import { useActorMediaSearch } from '../hooks/useActorMediaSearch';
@@ -12,8 +12,8 @@ import { Film, Tv, X } from 'lucide-react';
 import { toast } from 'sonner';
 
 
-type FavoritedMovie = TmdbMovie & { _favoritedAt?: string; _favRowId?: number };
-type FavoritedSerie = TmdbSerie & { _favoritedAt?: string; _favRowId?: number };
+type FavoritedMovie = MovieCard & { _favoritedAt?: string; _favRowId?: number };
+type FavoritedSerie = SerieCard & { _favoritedAt?: string; _favRowId?: number };
 
 export const FavoritesPage: React.FC = () => {
   const { movieRatings, serieRatings } = useUserRatingsStore();
@@ -37,7 +37,9 @@ export const FavoritesPage: React.FC = () => {
     if (saved === 'split' || saved === 'unified') {
       setViewMode(saved);
     }
-    loadFavorites();
+    const controller = new AbortController();
+    void loadFavorites(controller.signal);
+    return () => controller.abort();
   }, []);
 
   const handleViewModeChange = (mode: 'split' | 'unified') => {
@@ -49,7 +51,7 @@ export const FavoritesPage: React.FC = () => {
     setVisibleLimit(24);
   }, [searchQuery, activeTab, viewMode, releaseFilter, minRating, sortBy]);
 
-  const loadFavorites = async () => {
+  const loadFavorites = async (signal:AbortSignal) => {
     try {
       const [moviesRes, seriesRes] = await Promise.all([
         favoriteApi.getUserMovies(),
@@ -59,15 +61,15 @@ export const FavoritesPage: React.FC = () => {
       const movieIds = (moviesRes.data || []).map((f: any) => f.movieId || f.id).filter(Boolean);
       const serieIds = (seriesRes.data || []).map((s: any) => s.serieId || s.id).filter(Boolean);
 
+      if (signal.aborted) return;
       const [moviesBatchRes, seriesBatchRes] = await Promise.all([
-        movieIds.length
-          ? movieApi.getBatch(movieIds).catch(() => ({ data: {} as Record<string, TmdbMovie> }))
-          : Promise.resolve({ data: {} as Record<string, TmdbMovie> }),
-        serieIds.length
-          ? serieApi.getBatch(serieIds).catch(() => ({ data: {} as Record<string, TmdbSerie> }))
-          : Promise.resolve({ data: {} as Record<string, TmdbSerie> }),
+        movieApi.getBatch(movieIds, signal),
+        serieApi.getBatch(serieIds, signal),
       ]);
-
+      if (signal.aborted) return;
+      if (moviesBatchRes.failed.size || seriesBatchRes.failed.size) {
+        toast.warning('Alguns títulos não carregaram. Tente novamente.');
+      }
       const moviesBatch = moviesBatchRes.data || {};
       const seriesBatch = seriesBatchRes.data || {};
 
@@ -87,7 +89,7 @@ export const FavoritesPage: React.FC = () => {
               title: f.title || `Filme #${mid}`,
               poster_path: f.poster_path || f.posterPath || null,
               vote_average: 0,
-              overview: '',
+              backdrop_path: null,
               release_date: '',
               _favoritedAt: f.createdAt,
               _favRowId: f.id,
@@ -110,7 +112,7 @@ export const FavoritesPage: React.FC = () => {
               name: s.title || `Série #${sid}`,
               poster_path: s.poster_path || s.posterPath || null,
               vote_average: 0,
-              overview: '',
+              backdrop_path: null,
               first_air_date: '',
               _favoritedAt: s.createdAt,
               _favRowId: s.id,
@@ -124,9 +126,9 @@ export const FavoritesPage: React.FC = () => {
       setFavoriteSeries(loadedSeries);
 
     } catch {
-      toast.error('Erro ao carregar favoritos');
+      if (!signal.aborted) toast.error('Erro ao carregar favoritos');
     } finally {
-      setLoading(false);
+      if (!signal.aborted) setLoading(false);
     }
   };
 
@@ -348,7 +350,7 @@ export const FavoritesPage: React.FC = () => {
           <div>
             {activeTab === 'movies' && (
               <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-4 sm:gap-6">
-                {(visibleList as TmdbMovie[]).map((movie) => (
+                {(visibleList as MovieCard[]).map((movie) => (
                   <MediaCard
                     key={movie.id}
                     id={movie.id}
@@ -369,7 +371,7 @@ export const FavoritesPage: React.FC = () => {
 
             {activeTab === 'series' && (
               <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-4 sm:gap-6">
-                {(visibleList as TmdbSerie[]).map((serie) => (
+                {(visibleList as SerieCard[]).map((serie) => (
                   <MediaCard
                     key={serie.id}
                     id={serie.id}

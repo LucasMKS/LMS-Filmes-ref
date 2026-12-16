@@ -71,6 +71,9 @@ export interface TmdbProviderRegion {
   buy?: TmdbProvider[];
 }
 
+export type MovieCard = Pick<TmdbMovie, 'id'|'title'|'poster_path'|'release_date'|'vote_average'>;
+export type SerieCard = Pick<TmdbSerie, 'id'|'name'|'poster_path'|'backdrop_path'|'first_air_date'|'vote_average'>;
+
 export interface TmdbMovie {
   id: number;
   title: string;
@@ -327,6 +330,9 @@ export interface FavoriteActorItem {
 }
 
 export interface CustomListItem {
+  poster_path?: string | null;
+  vote_average?: number;
+  release_year?: string;
   id: number;
   mediaId: string | number;
   mediaType?: 'movie' | 'serie' | 'MOVIE' | 'SERIE';

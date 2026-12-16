@@ -6,7 +6,7 @@ import { preferences } from '../utils/storage';
 import React, { useState, useEffect, useMemo } from 'react';
 import { Link } from 'react-router-dom';
 import { ratingApi, movieApi, serieApi, favoriteApi } from '../services/api';
-import { RatingMovieResponse, RatingSerieResponse, RatedEpisode, TmdbMovie, TmdbSerie, TmdbEpisode, SeasonDetail } from '../types';
+import { RatingMovieResponse, RatingSerieResponse, RatedEpisode, MovieCard, SerieCard, TmdbEpisode, SeasonDetail } from '../types';
 import { MediaCard } from '../components/MediaCard';
 import { useActorMediaSearch } from '../hooks/useActorMediaSearch';
 import { getReleaseTimestamp } from '../utils/mediaFilters';
@@ -14,7 +14,7 @@ import { Star, Film, Tv } from 'lucide-react';
 import { toast } from 'sonner';
 
 export interface EnrichedEpisodeRating extends RatedEpisode {
-  serieDetails?: TmdbSerie;
+  serieDetails?: SerieCard;
   episodeDetails?: TmdbEpisode;
 }
 
@@ -36,8 +36,8 @@ export const RatingsPage: React.FC = () => {
 
   const { matchedMediaKeys, matchedActorNames, searchingActors } = useActorMediaSearch(searchQuery);
 
-  const [movieRatings, setMovieRatings] = useState<(RatingMovieResponse & { details?: TmdbMovie })[]>([]);
-  const [serieRatings, setSerieRatings] = useState<(RatingSerieResponse & { details?: TmdbSerie })[]>([]);
+  const [movieRatings, setMovieRatings] = useState<(RatingMovieResponse & { details?: MovieCard })[]>([]);
+  const [serieRatings, setSerieRatings] = useState<(RatingSerieResponse & { details?: SerieCard })[]>([]);
   const [rawEpisodes, setRawEpisodes] = useState<EnrichedEpisodeRating[]>([]);
   const [seasons, setSeasons] = useState<Record<string,SeasonDetail>>({});
   const [requestingEpisodes, setRequestingEpisodes] = useState(false);
@@ -75,7 +75,8 @@ export const RatingsPage: React.FC = () => {
     if (saved === 'split' || saved === 'unified') {
       setViewMode(saved);
     }
-    loadRatings();
+    void loadRatings();
+    return () => ratingsRequest.current?.abort();
   }, []);
 
   const handleViewModeChange = (mode: 'split' | 'unified') => {
@@ -87,7 +88,12 @@ export const RatingsPage: React.FC = () => {
     setVisibleLimit(24);
   }, [searchQuery, activeTab, viewMode, selectedRating, selectedYear]);
 
+  const ratingsRequest = React.useRef<AbortController | null>(null);
   const loadRatings = async () => {
+    ratingsRequest.current?.abort();
+    const controller = new AbortController();
+    ratingsRequest.current = controller;
+    const {signal} = controller;
     setLoading(true);
     try {
       const [mRes, sRes, eRes, favMRes, favSRes] = await Promise.all([
@@ -100,6 +106,7 @@ export const RatingsPage: React.FC = () => {
 
       const favMSet = new Set<number>((favMRes.data || []).map((f: any) => f.movieId || f.id));
       const favSSet = new Set<number>((favSRes.data || []).map((s: any) => s.serieId || s.id));
+      if (signal.aborted) return;
       setFavoriteMovieIds(favMSet);
       setFavoriteSerieIds(favSSet);
 
@@ -108,15 +115,15 @@ export const RatingsPage: React.FC = () => {
       const rawEpSerieIds = (eRes.data || []).map((item) => Number(item.serieId)).filter(Boolean);
       const allSerieIds = Array.from(new Set([...rawSerieIds, ...rawEpSerieIds]));
 
+      if (signal.aborted) return;
       const [moviesBatchRes, seriesBatchRes] = await Promise.all([
-        movieIds.length
-          ? movieApi.getBatch(movieIds).catch(() => ({ data: {} as Record<string, TmdbMovie> }))
-          : Promise.resolve({ data: {} as Record<string, TmdbMovie> }),
-        allSerieIds.length
-          ? serieApi.getBatch(allSerieIds).catch(() => ({ data: {} as Record<string, TmdbSerie> }))
-          : Promise.resolve({ data: {} as Record<string, TmdbSerie> }),
+        movieApi.getBatch(movieIds, signal),
+        serieApi.getBatch(allSerieIds, signal),
       ]);
-
+      if (signal.aborted) return;
+      if (moviesBatchRes.failed.size || seriesBatchRes.failed.size) {
+        toast.warning('Alguns títulos não carregaram. Tente novamente.');
+      }
       const moviesBatch = moviesBatchRes.data || {};
       const seriesBatch = seriesBatchRes.data || {};
 
@@ -136,9 +143,9 @@ export const RatingsPage: React.FC = () => {
       setMovieRatings(loadedM);
       setSerieRatings(loadedS);
     } catch {
-      toast.error('Erro ao carregar avaliações');
+      if (!signal.aborted) toast.error('Erro ao carregar avaliações');
     } finally {
-      setLoading(false);
+      if (!signal.aborted) setLoading(false);
     }
   };
 
@@ -630,7 +637,7 @@ export const RatingsPage: React.FC = () => {
           <div>
             {activeTab === 'movies' && (
               <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-4 sm:gap-6">
-                {(visibleList as (RatingMovieResponse & { details?: TmdbMovie })[]).map((item) => (
+                {(visibleList as (RatingMovieResponse & { details?: MovieCard })[]).map((item) => (
                   <MediaCard
                     key={`m-${item.id}`}
                     id={item.movieId}
@@ -663,7 +670,7 @@ export const RatingsPage: React.FC = () => {
 
             {activeTab === 'series' && (
               <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-4 sm:gap-6">
-                {(visibleList as (RatingSerieResponse & { details?: TmdbSerie })[]).map((item) => (
+                {(visibleList as (RatingSerieResponse & { details?: SerieCard })[]).map((item) => (
                   <MediaCard
                     key={`s-${item.id}`}
                     id={item.serieId}

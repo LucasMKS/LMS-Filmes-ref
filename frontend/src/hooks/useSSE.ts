@@ -1,4 +1,6 @@
-import { notificationLink } from '../utils/links';
+import { useAuthStore } from '../store/useAuthStore';
+import { useWatchlistStore } from '../store/useWatchlistStore';
+import { useUserRatingsStore } from '../store/useUserRatingsStore';
 import { useEffect } from 'react';
 import { toast } from 'sonner';
 
@@ -20,22 +22,29 @@ interface SseBroadcastMessage {
 function displayToast(type: string, data: SseNotificationPayload) {
   if (!data || typeof data !== 'object') return;
   if (type === 'POPCORN_SESSION') {
-    const target = notificationLink(data.link, window.location.origin);
-    toast.info(data.title || '🍿 Sessão Pipoca!', {
-      description: data.message,
-      action: target
-        ? {
-            label: 'Ver Filme',
-            onClick: () => {
-              window.location.assign(target);
-            },
+    const { token } = useAuthStore.getState();
+    const { pendingMovieIds, isLoaded } = useWatchlistStore.getState();
+    const { movieRatings, isLoaded:ratingsLoaded } = useUserRatingsStore.getState();
+    if (!token || !isLoaded || !ratingsLoaded) return;
+    const ids = [...pendingMovieIds].filter(id => Number.isSafeInteger(id) && id > 0 && !movieRatings[id]);
+    if (!ids.length) return;
+    const draw = typeof data.draw === 'number' && data.draw >= 0 && data.draw < 1 ? data.draw : Math.random();
+    const id = ids[Math.floor(draw * ids.length)];
+    toast.info('🍿 Sessão Pipoca!', {
+      description: 'Sorteamos um filme da sua watchlist para hoje.',
+      action: {
+        label: 'Ver filme',
+        onClick: () => {
+          if (useAuthStore.getState().token === token && useWatchlistStore.getState().pendingMovieIds.has(id)) {
+            window.location.assign('/filmes/'+id);
           }
-        : undefined,
+        },
+      },
       duration: 10000,
     });
   } else if (type === 'NOTIFICATION') {
-    toast(data.title || 'Nova Notificação', {
-      description: data.message,
+    toast(typeof data.title === 'string' ? data.title : 'Nova notificação', {
+      description: typeof data.message === 'string' ? data.message : undefined,
     });
   }
 }

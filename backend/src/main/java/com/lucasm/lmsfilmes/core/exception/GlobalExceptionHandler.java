@@ -72,26 +72,26 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(TmdbApiException.class)
     public ResponseEntity<Map<String, Object>> handleTmdbApi(TmdbApiException ex) {
-        Map<String, Object> body = new HashMap<>();
-        body.put("timestamp", LocalDateTime.now());
-        body.put("status", HttpStatus.BAD_GATEWAY.value());
-        body.put("error", "TMDB API Error");
-        body.put("message", ex.getMessage());
-        return ResponseEntity.status(HttpStatus.BAD_GATEWAY)
-                .contentType(MediaType.APPLICATION_JSON)
-                .body(body);
+        return error(HttpStatus.BAD_GATEWAY, "Catálogo indisponível no momento. Tente novamente.");
     }
 
-    @ExceptionHandler(MovieServiceException.class)
-    public ResponseEntity<Map<String, Object>> handleMovieService(MovieServiceException ex) {
-        Map<String, Object> body = new HashMap<>();
-        body.put("timestamp", LocalDateTime.now());
-        body.put("status", HttpStatus.BAD_REQUEST.value());
-        body.put("error", "Service Error");
-        body.put("message", ex.getMessage());
-        return ResponseEntity.status(HttpStatus.BAD_REQUEST)
-                .contentType(MediaType.APPLICATION_JSON)
-                .body(body);
+    @ExceptionHandler(InputValidationException.class)
+    public ResponseEntity<Map<String, Object>> handleInput(InputValidationException ex) {
+        return error(HttpStatus.BAD_REQUEST, ex.getMessage());
+    }
+
+    @ExceptionHandler({MovieServiceException.class,
+            org.springframework.http.converter.HttpMessageNotReadableException.class,
+            org.springframework.web.bind.MissingServletRequestParameterException.class,
+            org.springframework.web.method.annotation.MethodArgumentTypeMismatchException.class})
+    public ResponseEntity<Map<String, Object>> handleInvalidRequest(Exception ex) {
+        return error(HttpStatus.BAD_REQUEST, "Confira os dados informados e tente novamente.");
+    }
+
+    private ResponseEntity<Map<String, Object>> error(HttpStatus status, String message) {
+        return ResponseEntity.status(status).contentType(MediaType.APPLICATION_JSON).body(Map.of(
+                "timestamp", LocalDateTime.now(), "status", status.value(),
+                "error", status.getReasonPhrase(), "message", message));
     }
 
     @ExceptionHandler(org.springframework.web.context.request.async.AsyncRequestTimeoutException.class)
@@ -114,18 +114,8 @@ public class GlobalExceptionHandler {
             return null;
         }
 
-        log.error("Exceção inesperada capturada pelo GlobalExceptionHandler na rota [{}]: {}",
-                request.getRequestURI(), ex.getMessage(), ex);
-
-        Map<String, Object> body = new HashMap<>();
-        body.put("timestamp", LocalDateTime.now());
-        body.put("status", HttpStatus.INTERNAL_SERVER_ERROR.value());
-        body.put("error", "Internal Server Error");
-        body.put("message", ex.getMessage());
-        body.put("path", request.getRequestURI());
-        return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
-                .contentType(MediaType.APPLICATION_JSON)
-                .body(body);
+        log.error("Falha em {} {} ({})", request.getMethod(), request.getRequestURI(), ex.getClass().getName());
+        return error(HttpStatus.INTERNAL_SERVER_ERROR, "Não foi possível concluir a operação. Tente novamente.");
     }
 
     private boolean isSseOrDisconnected(jakarta.servlet.http.HttpServletRequest request, jakarta.servlet.http.HttpServletResponse response, Throwable ex) {

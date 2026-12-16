@@ -16,9 +16,7 @@ import org.springframework.http.HttpStatusCode;
 import org.springframework.stereotype.Service;
 import org.springframework.web.reactive.function.client.WebClient;
 import org.springframework.web.reactive.function.client.WebClientResponseException;
-import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
-import reactor.core.scheduler.Schedulers;
 import reactor.util.retry.Retry;
 
 import java.net.URLEncoder;
@@ -26,14 +24,11 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.Collections;
 import java.util.List;
-import java.util.Map;
 
 @Service
 public class SerieService {
 
     private static final Logger logger = LoggerFactory.getLogger(SerieService.class);
-    private static final int BATCH_MAX_SIZE = 100;
-    private static final int BATCH_CONCURRENCY = 16;
 
     private final WebClient webClient;
     private final ObjectMapper objectMapper;
@@ -179,21 +174,8 @@ public class SerieService {
         }
     }
 
-    public Map<String, SeriesDTO> getSeriesBatch(List<String> serieIds) {
-        if (serieIds == null || serieIds.isEmpty()) return Map.of();
-        List<String> safeIds = serieIds.size() > 250 ? serieIds.subList(0, 250) : serieIds;
-
-        SerieService self = selfProvider.getObject();
-        return Flux.fromIterable(safeIds)
-                .flatMap(id -> Mono.fromCallable(() -> self.getSerieBasicDetails(id))
-                        .subscribeOn(Schedulers.boundedElastic())
-                        .map(dto -> Map.entry(id, dto))
-                        .onErrorResume(e -> {
-                            logger.warn("Falha ao buscar série {} no batch: {}", id, e.getMessage());
-                            return Mono.empty();
-                        }), BATCH_CONCURRENCY)
-                .collectMap(Map.Entry::getKey, Map.Entry::getValue)
-                .block();
+    public CatalogBatch<SeriesDTO> getSeriesBatch(List<String> ids) {
+        return CatalogBatch.load(ids, selfProvider.getObject()::getSerieBasicDetails);
     }
 
     @Cacheable(value = "seasonDetails", key = "#serieId + '_' + #seasonNumber")

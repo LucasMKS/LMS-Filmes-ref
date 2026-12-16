@@ -1,5 +1,6 @@
 package com.lucasm.lmsfilmes.modules.auth.service;
 
+import com.lucasm.lmsfilmes.core.exception.InputValidationException;
 import com.lucasm.lmsfilmes.core.exception.ResourceNotFoundException;
 import com.lucasm.lmsfilmes.core.security.JWTUtils;
 import com.lucasm.lmsfilmes.modules.auth.dto.*;
@@ -54,10 +55,10 @@ public class AuthService {
 
     private static void validateNewPassword(String password) {
         if (password == null || password.isBlank() || password.length() < 6) {
-            throw new IllegalArgumentException("Use ao menos 6 caracteres na senha");
+            throw new InputValidationException("Use ao menos 6 caracteres na senha");
         }
         if (password.getBytes(StandardCharsets.UTF_8).length > 72) {
-            throw new IllegalArgumentException("A senha ultrapassa o limite de 72 bytes");
+            throw new InputValidationException("A senha ultrapassa o limite de 72 bytes");
         }
     }
 
@@ -98,13 +99,13 @@ public class AuthService {
         validateNewPassword(dto.getPassword());
         if (dto.getEmail() == null || dto.getEmail().isBlank() || dto.getEmail().trim().length() > 254
                 || dto.getEmail().trim().indexOf('@') <= 0 || dto.getEmail().trim().endsWith("@")) {
-            throw new IllegalArgumentException("E-mail inválido");
+            throw new InputValidationException("E-mail inválido");
         }
         if (userRepository.existsByEmailIgnoreCase(dto.getEmail().trim())) {
-            throw new IllegalArgumentException("Este e-mail já está em uso");
+            throw new InputValidationException("Este e-mail já está em uso");
         }
         if (dto.getNickname() != null && userRepository.existsByNicknameIgnoreCase(dto.getNickname())) {
-            throw new IllegalArgumentException("Este apelido já está em uso");
+            throw new InputValidationException("Este apelido já está em uso");
         }
 
         User user = new User();

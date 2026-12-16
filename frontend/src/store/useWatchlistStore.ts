@@ -4,6 +4,7 @@ import { watchlistApi } from '../services/api';
 
 interface WatchlistState {
   watchlistMovieIds: Set<number>;
+  pendingMovieIds: Set<number>;
   watchlistSerieIds: Set<number>;
   serieStatuses: Record<number, string>;
   isLoaded: boolean;
@@ -27,6 +28,7 @@ let session = 0;
 let revision = 0;
 export const useWatchlistStore = create<WatchlistState>((set, get) => ({
   watchlistMovieIds: new Set<number>(),
+  pendingMovieIds: new Set<number>(),
   watchlistSerieIds: new Set<number>(),
   serieStatuses: {},
   isLoaded: false,
@@ -58,6 +60,9 @@ export const useWatchlistStore = create<WatchlistState>((set, get) => ({
       if (item.status !== 'DROPPED') serieStatuses[Number(item.serieId)] = item.status || 'PLAN_TO_WATCH';
     }
     set({
+      pendingMovieIds: new Set(movies.filter(item =>
+        ['PLAN_TO_WATCH','PLANNING','WATCHING'].includes(item.status)
+      ).map(item=>Number(item.movieId))),
       watchlistMovieIds: new Set(movies.map(item => Number(item.movieId))),
       watchlistSerieIds: new Set(Object.keys(serieStatuses).map(Number)),
       serieStatuses, isLoaded: true, isLoading: false,
@@ -104,9 +109,12 @@ export const useWatchlistStore = create<WatchlistState>((set, get) => ({
   setMovieWatchlist: (id, inList) => set(state => {
     revision++;
     const next = new Set(state.watchlistMovieIds);
-    if (inList) next.add(Number(id));
-    else next.delete(Number(id));
-    return { watchlistMovieIds: next };
+    const pending = new Set(state.pendingMovieIds);
+    for (const ids of [next,pending]) {
+      if (inList) ids.add(Number(id));
+      else ids.delete(Number(id));
+    }
+    return { watchlistMovieIds: next, pendingMovieIds: pending };
   }),
 
   setSerieWatchlist: (id, inList, status) => set(state => {
@@ -140,6 +148,7 @@ export const useWatchlistStore = create<WatchlistState>((set, get) => ({
     } catch {}
     set({
       watchlistMovieIds: new Set<number>(),
+      pendingMovieIds: new Set<number>(),
       watchlistSerieIds: new Set<number>(),
       serieStatuses: {},
       isLoaded: false,

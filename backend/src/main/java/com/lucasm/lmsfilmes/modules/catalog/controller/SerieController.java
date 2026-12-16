@@ -2,6 +2,8 @@ package com.lucasm.lmsfilmes.modules.catalog.controller;
 
 import com.lucasm.lmsfilmes.modules.catalog.dto.EpisodeDetailDTO;
 import com.lucasm.lmsfilmes.modules.catalog.dto.SeasonDTO;
+import com.lucasm.lmsfilmes.modules.catalog.dto.CatalogCard;
+import com.lucasm.lmsfilmes.modules.catalog.service.CatalogBatch;
 import com.lucasm.lmsfilmes.modules.catalog.dto.SeriesDTO;
 import com.lucasm.lmsfilmes.modules.catalog.dto.TmdbPageDTO;
 import com.lucasm.lmsfilmes.modules.catalog.service.SerieService;
@@ -60,7 +62,14 @@ public class SerieController {
 
     @GetMapping("/batch")
     public ResponseEntity<Map<String, SeriesDTO>> getBatch(@RequestParam List<String> ids) {
-        return ResponseEntity.ok(serieService.getSeriesBatch(ids));
+        if (!CatalogBatch.accepts(ids, 250)) return ResponseEntity.badRequest().build();
+        return ResponseEntity.ok(serieService.getSeriesBatch(ids).items());
+    }
+
+    @GetMapping(value = "/batch", params = "view=card")
+    public ResponseEntity<CatalogBatch<CatalogCard>> getCards(@RequestParam List<String> ids) {
+        if (!CatalogBatch.accepts(ids, 40)) return ResponseEntity.badRequest().build();
+        return ResponseEntity.ok(serieService.getSeriesBatch(ids).map(CatalogCard::serie));
     }
 
     @GetMapping("/{serieId:[0-9]+}")

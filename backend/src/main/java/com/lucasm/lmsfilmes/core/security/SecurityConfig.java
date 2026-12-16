@@ -47,6 +47,13 @@ public class SecurityConfig {
                                 "/lmsfilmes/series/**"
                         ).permitAll()
 
+                        // Publicar um aviso para todos é uma ação administrativa.
+                        .requestMatchers(HttpMethod.POST,
+                                "/notifications/broadcast",
+                                "/lms-favorite/notifications/broadcast",
+                                "/lmsfavorite/notifications/broadcast"
+                        ).hasRole("ADMIN")
+
                         // Endpoints de monitoramento e SSE stream
                         .requestMatchers(
                                 "/actuator/**",

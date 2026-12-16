@@ -16,9 +16,7 @@ import org.springframework.http.HttpStatusCode;
 import org.springframework.stereotype.Service;
 import org.springframework.web.reactive.function.client.WebClient;
 import org.springframework.web.reactive.function.client.WebClientResponseException;
-import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
-import reactor.core.scheduler.Schedulers;
 import reactor.util.retry.Retry;
 
 import java.net.URLEncoder;
@@ -26,14 +24,11 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.Collections;
 import java.util.List;
-import java.util.Map;
 
 @Service
 public class MovieService {
 
     private static final Logger logger = LoggerFactory.getLogger(MovieService.class);
-    private static final int BATCH_MAX_SIZE = 100;
-    private static final int BATCH_CONCURRENCY = 16;
 
     private final WebClient webClient;
     private final ObjectMapper objectMapper;
@@ -182,21 +177,8 @@ public class MovieService {
         }
     }
 
-    public Map<String, TmdbDTO> getMoviesBatch(List<String> movieIds) {
-        if (movieIds == null || movieIds.isEmpty()) return Map.of();
-        List<String> safeIds = movieIds.size() > 250 ? movieIds.subList(0, 250) : movieIds;
-
-        MovieService self = selfProvider.getObject();
-        return Flux.fromIterable(safeIds)
-                .flatMap(id -> Mono.fromCallable(() -> self.getMovieBasicDetails(id))
-                        .subscribeOn(Schedulers.boundedElastic())
-                        .map(dto -> Map.entry(id, dto))
-                        .onErrorResume(e -> {
-                            logger.warn("Falha ao buscar filme {} no batch: {}", id, e.getMessage());
-                            return Mono.empty();
-                        }), BATCH_CONCURRENCY)
-                .collectMap(Map.Entry::getKey, Map.Entry::getValue)
-                .block();
+    public CatalogBatch<TmdbDTO> getMoviesBatch(List<String> ids) {
+        return CatalogBatch.load(ids, selfProvider.getObject()::getMovieBasicDetails);
     }
 
     @Cacheable(value = "actorsPopular", key = "#page")

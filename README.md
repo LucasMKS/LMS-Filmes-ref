@@ -1,7 +1,7 @@
 # LMS-Filmes-ref 🎬
 
 > **Versão refatorada e ultra-otimizada do ecossistema LMS-Filmes.**
-> Desenvolvida seguindo o mesmo padrão de excelência aplicado no `life-os-ref`: **Monólito Modular** em Spring Boot 3.3.4 (Java 21 com Virtual Threads), **In-Memory Event Bus** + **SSE (Server-Sent Events)** substituindo o RabbitMQ, **PostgreSQL**, **Redis Cache** e um **Frontend SPA Ultra-rápido** em React 19 + Vite 8 + Tailwind CSS v4.
+> Desenvolvida seguindo o mesmo padrão de excelência aplicado no `life-os-ref`: **Monólito Modular** em Spring Boot 3.3.4 (Java 21 com Virtual Threads), **In-Memory Event Bus** + **SSE (Server-Sent Events)** substituindo o RabbitMQ, **PostgreSQL**, **Redis Cache** e um **Frontend SPA Ultra-rápido** em React 19 + Vite 6 + Tailwind CSS v4.
 
 ---
 
@@ -14,7 +14,7 @@
 | **Comunicação / Fila** | RabbitMQ Broker externo pesado | **In-Memory Spring Events** (`@EventListener` / `@Async`) + **SSE** (`/notifications/stream`) |
 | **Banco de Dados** | MongoDB (legado) / Postgres fragmentado | **PostgreSQL** unificado com índices e transações ACID |
 | **Cache de Produção** | Redis disperso | **Redis Cache** com TTLs dedicados por módulo e serialização JSON |
-| **Frontend** | Next.js com SSR pesado e build demorado | **SPA Ultrarrápido** (React 19 + Vite 8 + Tailwind v4 + Zustand + TanStack Query) servido via Nginx Alpine |
+| **Frontend** | Next.js com SSR pesado e build demorado | **SPA Ultrarrápido** (React 19 + Vite 6 + Tailwind v4 + Zustand + TanStack Query) servido via Nginx Alpine |
 | **Compatibilidade de APIs** | Portas fragmentadas (`8080`, `8081`, `8082`, `8083`, `8084`) | **100% retrocompatível** (rotas diretas e prefixadas, portas e network aliases emulados) |
 
 ---
@@ -90,7 +90,7 @@ Acesse no navegador:
 ### Backend (Spring Boot 3)
 ```bash
 cd backend
-./mvnw spring-boot:run
+mvn spring-boot:run
 ```
 Requer JDK 21 e PostgreSQL / Redis rodando.
 
@@ -102,6 +102,30 @@ npm.cmd run dev
 ```
 Acesse: `http://localhost:5173`
 Proxy reverso para a API já pré-configurado no `vite.config.ts`.
+
+---
+
+## Biblioteca e notificações
+
+- Para montar cartões, a interface consulta `GET /movies/batch?view=card&ids=7,42` e `GET /series/batch?view=card&ids=7,42`. Cada lote aceita até 40 IDs. A resposta traz `items` por ID e uma lista `failed` de falhas temporárias. Sem `view=card`, a API continua retornando o mapa original com até 250 IDs.
+- O navegador reaproveita até 400 cartões públicos de cada tipo por cinco minutos em memória. Notas pessoais e vínculos com o LifeOS ficam fora desse cache. Na watchlist, a aba **Acompanhando** carrega as fichas ao abrir ou quando um filtro precisa delas.
+- Às 18h30 no horário do servidor, a Sessão Pipoca transmite apenas um número para o sorteio. Cada navegador com sessão ativa escolhe entre os filmes pendentes e sem avaliação da própria conta. O envio manual por `POST /notifications/broadcast` e seus aliases exige `ROLE_ADMIN`.
+- O Nginx serve a aplicação, a API em `/api/` e os eventos em `/notifications/stream` na mesma origem. Para uma instalação com `VITE_API_URL` em outro domínio, inclua a origem da API em `connect-src` no arquivo `frontend/nginx.conf` e confira a configuração de CORS.
+
+## Testes locais
+
+Com JDK 21, Maven, Node 22.13 ou superior e Chrome instalados, execute a partir da raiz do projeto no PowerShell.
+
+```powershell
+mvn.cmd -f backend/pom.xml test
+Set-Location frontend
+npm.cmd ci
+npm.cmd run build
+npm.cmd test
+npm.cmd run test:browser
+```
+
+Os testes de navegador usam o build local e dados simulados. A suíte do catálogo aplica a política de conteúdo do Nginx ao servidor de testes e verifica o carregamento de imagens e do trailer simulado.
 
 ---
 

@@ -7,8 +7,8 @@ import { preferences } from '../utils/storage';
 import { useAuthStore } from '../store/useAuthStore';
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { Link } from 'react-router-dom';
-import { watchlistApi, movieApi, serieApi } from '../services/api';
-import { WatchlistMovie, WatchlistSerie, TmdbMovie, TmdbSerie } from '../types';
+import { watchlistApi, libraryCards } from '../services/api';
+import { WatchlistMovie, WatchlistSerie, MovieCard, SerieCard } from '../types';
 import { MediaCard } from '../components/MediaCard';
 import { useUserRatingsStore } from '../store/useUserRatingsStore';
 import { useWatchlistStore } from '../store/useWatchlistStore';
@@ -18,13 +18,13 @@ import { toast } from 'sonner';
 
 
 type EnrichedWatchlistMovie = WatchlistMovie & {
-  details?: TmdbMovie;
-  fallbackSerie?: TmdbSerie;
+  details?: MovieCard;
+  fallbackSerie?: SerieCard;
 };
 
 type EnrichedWatchlistSerie = WatchlistSerie & {
-  details?: TmdbSerie;
-  fallbackMovie?: TmdbMovie;
+  details?: SerieCard;
+  fallbackMovie?: MovieCard;
 };
 
 export const WatchlistPage: React.FC = () => {
@@ -45,6 +45,9 @@ export const WatchlistPage: React.FC = () => {
   const [movieItems, setMovieItems] = useState<EnrichedWatchlistMovie[]>([]);
   const [serieItems, setSerieItems] = useState<EnrichedWatchlistSerie[]>([]);
   const [loading, setLoading] = useState(true);
+  const [pendingTracked,setPendingTracked] = useState<number[]>([]);
+  const filterTracked = !!searchQuery.trim() || releaseFilter!=='all' || minRating!=='all';
+  const needTracked = filterType==='completed' || filterTracked;
   const requestId = useRef(0);
 
   // Roleta Aleatória
@@ -110,24 +113,13 @@ export const WatchlistPage: React.FC = () => {
       if (request !== requestId.current) return;
       watchlistStore.applySnapshot(moviesRes.data, seriesRes.data);
       const movieIds = (moviesRes.data || []).map((m) => m.movieId).filter(Boolean);
-      const serieIds = (seriesRes.data || []).map((s) => s.serieId).filter(Boolean);
+      const rows = (seriesRes.data || []).filter(s=>s.status!=='DROPPED');
+      const serieIds = rows.filter(s=>s.status!=='COMPLETED').map(s=>s.serieId);
 
-      const [movies, series] = await Promise.all([
-        movieApi.getBatch(movieIds,signal), serieApi.getBatch(serieIds,signal),
-      ]);
+      const {moviesBatch,seriesBatch,fallbackMovies,fallbackSeries,partial} =
+        await libraryCards(movieIds,serieIds,signal);
       if (signal.aborted) return;
-      const moviesBatch = movies.data;
-      const seriesBatch = series.data;
-      // Consulta o outro tipo apenas para dados legados ausentes de um lote válido.
-      const missingSerieIds = serieIds.filter(id => !seriesBatch[id] && !series.failed.has(String(id)));
-      const missingMovieIds = movieIds.filter(id => !moviesBatch[id] && !movies.failed.has(String(id)));
-      const [movieFallback, seriesFallback] = await Promise.all([
-        movieApi.getBatch(missingSerieIds,signal), serieApi.getBatch(missingMovieIds,signal),
-      ]);
-      if (signal.aborted) return;
-      const fallbackMovies = movieFallback.data;
-      const fallbackSeries = seriesFallback.data;
-      if (movies.failed.size || series.failed.size) toast.warning('Alguns títulos não carregaram. Tente novamente.');
+      if (partial) toast.warning('Alguns títulos não carregaram. Tente novamente.');
 
       const loadedMovies: EnrichedWatchlistMovie[] = (moviesRes.data || []).map((item) => {
         const details = moviesBatch[String(item.movieId)] || undefined;
@@ -138,7 +130,7 @@ export const WatchlistPage: React.FC = () => {
         };
       });
 
-      const loadedSeries: EnrichedWatchlistSerie[] = (seriesRes.data || []).map((item) => {
+      const loadedSeries: EnrichedWatchlistSerie[] = rows.map((item) => {
         const details = seriesBatch[String(item.serieId)] || undefined;
         return {
           ...item,
@@ -150,6 +142,7 @@ export const WatchlistPage: React.FC = () => {
       if (request !== requestId.current) return;
       setMovieItems(loadedMovies);
       setSerieItems(loadedSeries);
+      setPendingTracked(rows.filter(s=>s.status==='COMPLETED').map(s=>s.serieId));
 
     } catch {
       if (request === requestId.current) toast.error('Erro ao carregar watchlist');
@@ -157,6 +150,26 @@ export const WatchlistPage: React.FC = () => {
       if (request === requestId.current) setLoading(false);
     }
   };
+
+  // O vínculo com o LifeOS permanece no snapshot. As fichas só são necessárias
+  // ao abrir Acompanhando ou aplicar filtros que dependem dos dados do catálogo.
+  useEffect(()=>{
+    if (!needTracked || !pendingTracked.length) return;
+    const controller = new AbortController();
+    const {signal}=controller;
+    void libraryCards([],pendingTracked,signal).then(({seriesBatch,fallbackMovies,partial})=>{
+      if (signal.aborted) return;
+      if (partial) toast.warning('Algumas séries não carregaram. Tente novamente.');
+      setSerieItems(items=>items.map(item=>item.status==='COMPLETED'
+        ? {...item, details:seriesBatch[item.serieId], fallbackMovie:fallbackMovies[item.serieId]}
+        : item));
+    }).catch(()=>{
+      if (!signal.aborted) toast.error('Erro ao carregar séries acompanhadas');
+    }).finally(()=>{
+      if (!signal.aborted) setPendingTracked([]);
+    });
+    return ()=>controller.abort();
+  },[needTracked,pendingTracked]);
 
   const handleRemoveMovie = async (movieId: number) => {
     try {
@@ -388,7 +401,7 @@ export const WatchlistPage: React.FC = () => {
     () =>
       sortedMovies
         .filter(
-          (m): m is EnrichedWatchlistMovie & { details: TmdbMovie } =>
+          (m): m is EnrichedWatchlistMovie & { details: MovieCard } =>
             Boolean(m.details) && isMediaReleased(m.details?.release_date)
         )
         .map((m) => ({
@@ -404,7 +417,7 @@ export const WatchlistPage: React.FC = () => {
     () =>
       sortedSeries
         .filter(
-          (s): s is EnrichedWatchlistSerie & { details: TmdbSerie } =>
+          (s): s is EnrichedWatchlistSerie & { details: SerieCard } =>
             Boolean(s.details) && isMediaReleased(s.details?.first_air_date)
         )
         .map((s) => ({
@@ -673,7 +686,7 @@ export const WatchlistPage: React.FC = () => {
             <button aria-pressed={filterType==='serie'} onClick={()=>setFilterType('serie')}>Séries ({filteredSeries.length})</button>
             {(completedSerieItems.length>0 || filterType==='completed') &&
               <button aria-pressed={filterType==='completed'} onClick={()=>setFilterType('completed')}>
-                <Radio size={15}/>Acompanhando ({filteredCompletedSeries.length})
+                <Radio size={15}/>Acompanhando ({pendingTracked.length && filterTracked ? '…' : filteredCompletedSeries.length})
               </button>}
           </>}>
           <MediaFilters release={releaseFilter} onRelease={setReleaseFilter} rating={minRating} onRating={setMinRating}
@@ -689,7 +702,7 @@ export const WatchlistPage: React.FC = () => {
           </div>
         )}
 
-        {loading ? (
+        {loading || (filterType==='completed' && pendingTracked.length>0) ? (
           <div className="flex items-center justify-center py-20">
             <div className="w-10 h-10 border-4 border-emerald-500 border-t-transparent rounded-full animate-spin" />
           </div>

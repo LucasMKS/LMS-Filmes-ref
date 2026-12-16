@@ -1,5 +1,7 @@
 package com.lucasm.lmsfilmes.modules.catalog.controller;
 
+import com.lucasm.lmsfilmes.modules.catalog.dto.CatalogCard;
+import com.lucasm.lmsfilmes.modules.catalog.service.CatalogBatch;
 import com.lucasm.lmsfilmes.modules.catalog.dto.TmdbDTO;
 import com.lucasm.lmsfilmes.modules.catalog.dto.TmdbPageDTO;
 import com.lucasm.lmsfilmes.modules.catalog.dto.TmdbPersonCreditsDTO;
@@ -60,7 +62,14 @@ public class MovieController {
 
     @GetMapping("/batch")
     public ResponseEntity<Map<String, TmdbDTO>> getBatch(@RequestParam List<String> ids) {
-        return ResponseEntity.ok(movieService.getMoviesBatch(ids));
+        if (!CatalogBatch.accepts(ids, 250)) return ResponseEntity.badRequest().build();
+        return ResponseEntity.ok(movieService.getMoviesBatch(ids).items());
+    }
+
+    @GetMapping(value = "/batch", params = "view=card")
+    public ResponseEntity<CatalogBatch<CatalogCard>> getCards(@RequestParam List<String> ids) {
+        if (!CatalogBatch.accepts(ids, 40)) return ResponseEntity.badRequest().build();
+        return ResponseEntity.ok(movieService.getMoviesBatch(ids).map(CatalogCard::movie));
     }
 
     @GetMapping("/{movieId:[0-9]+}")

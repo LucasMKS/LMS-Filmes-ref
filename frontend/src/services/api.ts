@@ -13,6 +13,8 @@ import {
   RatedEpisode,
   RatedSeason,
   SimpleApiResponse,
+  MovieCard,
+  SerieCard,
   TmdbMovie,
   TmdbPage,
   TmdbPerson,
@@ -55,6 +57,8 @@ apiClient.interceptors.request.use((config) => {
   const base = new URL(apiClient.defaults.baseURL || '/api', window.location.origin);
   const destination = new URL(apiClient.getUri(config), window.location.origin);
   if (destination.origin !== base.origin) throw new Error('Destino de API inválido');
+  // As leituras públicas do catálogo não precisam do token nem de uma consulta de usuário.
+  if (config.method === 'get' && /^\/(movies|series)\//.test(config.url || '')) return config;
   const token = Cookies.get('auth_token');
   if (token && !config.url?.startsWith('/auth/')) {
     config.headers.Authorization = `Bearer ${token}`;
@@ -103,22 +107,49 @@ export const authApi = {
   },
 };
 
-// Dois lotes por tipo. Uma falha de rede não equivale a um ID inexistente.
-async function catalogBatch<T>(kind:'movies'|'series', ids:(number|string)[], signal?:AbortSignal) {
-  const unique = Array.from(new Set(ids.map(String).filter(id => /^[1-9][0-9]*$/.test(id))));
-  const chunks:string[][] = [];
-  for (let i=0; i<unique.length; i+=40) chunks.push(unique.slice(i,i+40));
-  const data:Record<string,T> = {};
-  const failed = new Set<string>();
-  await mapLimited(chunks, 2, async chunk => {
-    try {
-      const response = await apiClient.get<Record<string,T>>('/'+kind+'/batch?ids='+chunk.join(','), {signal});
-      for (const id of chunk) if (response.data?.[id]) data[id] = response.data[id];
-    } catch {
-      for (const id of chunk) failed.add(id);
+// Só cartões públicos em memória. Nunca armazenamos a lista pessoal, erros ou ausências.
+function catalogBatch<T extends MovieCard | SerieCard>(kind:'movies'|'series') {
+  const cache = new Map<string, {card:T; expires:number}>();
+  return async (ids:(number|string)[], signal?:AbortSignal) => {
+    const unique = new Set(ids.map(String).filter(id => /^[1-9][0-9]{0,9}$/.test(id)));
+    const data:Record<string,T> = {};
+    const missing:string[] = [];
+    const failed = new Set<string>();
+    const now = Date.now();
+    for (const id of unique) {
+      const hit = cache.get(id);
+      if (hit && hit.expires > now) data[id] = hit.card;
+      else missing.push(id);
     }
-  }, signal);
-  return { data, failed };
+    const chunks:string[][] = [];
+    for (let i=0; i<missing.length; i+=40) chunks.push(missing.slice(i,i+40));
+    await mapLimited(chunks, 2, async chunk => {
+      try {
+        type Cards = {items:Record<string,T>; failed:string[]};
+        // Durante o deploy o servidor anterior ainda pode devolver o mapa simples.
+        const {data:body} = await apiClient.get<Cards | Record<string,T>>(
+          '/'+kind+'/batch?view=card&ids='+chunk.join(','), {signal});
+        if (signal?.aborted) return;
+        const isCompact = (value:typeof body): value is Cards => 'items' in value && Array.isArray(value.failed);
+        const compact = isCompact(body);
+        const items = compact ? body.items : body;
+        const errors = compact ? body.failed : [];
+        for (const id of chunk) {
+          if (errors.includes(id)) { failed.add(id); continue; }
+          const card = items[id];
+          if (!card || String(card.id) !== id) continue;
+          data[id] = card;
+          if (!compact) continue;
+          cache.delete(id);
+          cache.set(id, {card, expires:Date.now()+300_000});
+          if (cache.size > 400) cache.delete(cache.keys().next().value!);
+        }
+      } catch {
+        for (const id of chunk) failed.add(id);
+      }
+    }, signal);
+    return {data, failed};
+  };
 }
 
 // --- MOVIES API ---
@@ -131,7 +162,7 @@ export const movieApi = {
     apiClient.get<TmdbPage<TmdbMovie>>(`/movies/search?query=${encodeURIComponent(query)}&page=${page}`, {signal}),
   getDetails: async (id: number) => apiClient.get<TmdbMovie>(`/movies/${id}`),
   getRecommendations: async (id: number, signal?:AbortSignal) => apiClient.get<TmdbPage<TmdbMovie>>(`/movies/${id}/recommendations`, {signal}),
-  getBatch: (ids:(number|string)[], signal?:AbortSignal) => catalogBatch<TmdbMovie>('movies',ids,signal),
+  getBatch: catalogBatch<MovieCard>('movies'),
 };
 export const moviesApi = movieApi;
 
@@ -147,16 +178,36 @@ export const serieApi = {
   getSeasonDetails: async (id: number, seasonNumber: number, signal?:AbortSignal) =>
     apiClient.get<TmdbSeason>(`/series/${id}/season/${seasonNumber}`,{signal}),
   getRecommendations: async (id: number, signal?:AbortSignal) => apiClient.get<TmdbPage<TmdbSerie>>(`/series/${id}/recommendations`, {signal}),
-  getBatch: (ids:(number|string)[], signal?:AbortSignal) => catalogBatch<TmdbSerie>('series',ids,signal),
+  getBatch: catalogBatch<SerieCard>('series'),
 };
 export const seriesApi = serieApi;
+
+export async function libraryCards(movieIds:(string|number)[], serieIds:(string|number)[], signal:AbortSignal) {
+  const [movies, series] = await Promise.all([
+    movieApi.getBatch(movieIds,signal), serieApi.getBatch(serieIds,signal),
+  ]);
+  signal.throwIfAborted();
+  const moviesBatch = movies.data;
+  const seriesBatch = series.data;
+  // Consulta o outro tipo apenas para dados legados ausentes de um lote válido.
+  const missingSerieIds = serieIds.filter(id => !seriesBatch[id] && !series.failed.has(String(id)));
+  const missingMovieIds = movieIds.filter(id => !moviesBatch[id] && !movies.failed.has(String(id)));
+  const [movieFallback, seriesFallback] = await Promise.all([
+    movieApi.getBatch(missingSerieIds,signal), serieApi.getBatch(missingMovieIds,signal),
+  ]);
+  signal.throwIfAborted();
+  const fallbackMovies = movieFallback.data;
+  const fallbackSeries = seriesFallback.data;
+  const partial = [movies,series,movieFallback,seriesFallback].some(batch=>batch.failed.size>0);
+  return {moviesBatch,seriesBatch,fallbackMovies,fallbackSeries,partial};
+}
 
 // --- ACTORS API ---
 export const actorApi = {
   getPopular: async (page = 1, signal?:AbortSignal) => apiClient.get<TmdbPage<TmdbPerson>>(`/movies/person/popular?page=${page}`, { signal }),
   search: async (query: string, page = 1, signal?:AbortSignal) =>
     apiClient.get<TmdbPage<TmdbPerson>>(`/movies/person/search?query=${encodeURIComponent(query)}&page=${page}`, { signal }),
-  getDetails: async (id: number) => apiClient.get<TmdbPerson>(`/movies/person/${id}`),
+  getDetails: async (id: number, signal?:AbortSignal) => apiClient.get<TmdbPerson>(`/movies/person/${id}`,{signal}),
   getCredits: async (id: number) => apiClient.get<TmdbPersonCredits>(`/movies/person/${id}/credits`),
 };
 export const actorsApi = actorApi;

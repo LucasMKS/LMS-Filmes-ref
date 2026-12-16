@@ -38,7 +38,9 @@ public class NotificationController {
     public ResponseEntity<Map<String, Boolean>> broadcastNotification(
             @RequestBody Map<String, String> payload) {
         String eventName = payload.getOrDefault("event", "NOTIFICATION");
-        String message = payload.getOrDefault("message", "");
+        if (!"NOTIFICATION".equals(eventName) && !"POPCORN_SESSION".equals(eventName)) {
+            return ResponseEntity.badRequest().body(Map.of("success", false));
+        }
         sseEmitterManager.broadcast(eventName, payload);
         return ResponseEntity.ok(Map.of("success", true));
     }

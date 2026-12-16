@@ -5,8 +5,8 @@ import { CatalogImage } from '../components/CatalogImage';
 import { calendarYear } from '../utils/calendar';
 import React, { useState, useEffect, useMemo } from 'react';
 import { useParams, Link, useLocation, useNavigate, Navigate } from 'react-router-dom';
-import { customListApi, actorListApi, movieApi, serieApi, actorApi } from '../services/api';
-import { CustomList, ActorList, TmdbMovie, TmdbSerie, TmdbPerson } from '../types';
+import { libraryCards, customListApi, actorListApi, movieApi, serieApi, actorApi } from '../services/api';
+import { CustomList, ActorList, TmdbPerson } from '../types';
 import { MediaCard } from '../components/MediaCard';
 import { useUserRatingsStore } from '../store/useUserRatingsStore';
 import { toast } from 'sonner';
@@ -55,22 +55,25 @@ export const ListDetailsPage: React.FC = () => {
 
   // Debounced search for Quick Add
   useEffect(() => {
+    setIsSearchingAddItem(false);
     if (!addItemSearchQuery || addItemSearchQuery.trim().length < 2) {
       setAddItemSearchResults([]);
       return;
     }
 
+    const controller = new AbortController();
+    const {signal} = controller;
     const timer = setTimeout(async () => {
       setIsSearchingAddItem(true);
       try {
         if (isActorList) {
-          const res = await actorApi.search(addItemSearchQuery.trim()).catch(() => ({ data: { results: [] } }));
+          const res = await actorApi.search(addItemSearchQuery.trim(),1,signal).catch(() => ({ data: { results: [] } }));
           const actors = (res.data?.results || []).slice(0, 6);
-          setAddItemSearchResults(actors);
+          if (!signal.aborted) setAddItemSearchResults(actors);
         } else {
           const [moviesRes, seriesRes] = await Promise.all([
-            movieApi.search(addItemSearchQuery.trim()).catch(() => ({ data: { results: [] } })),
-            serieApi.search(addItemSearchQuery.trim()).catch(() => ({ data: { results: [] } })),
+            movieApi.search(addItemSearchQuery.trim(),1,signal).catch(() => ({ data: { results: [] } })),
+            serieApi.search(addItemSearchQuery.trim(),1,signal).catch(() => ({ data: { results: [] } })),
           ]);
 
           const moviesList = (moviesRes.data?.results || []).slice(0, 5).map((m: any) => ({
@@ -93,124 +96,73 @@ export const ListDetailsPage: React.FC = () => {
             releaseYear: s.first_air_date ? calendarYear(s.first_air_date) : undefined,
           }));
 
-          setAddItemSearchResults([...moviesList, ...seriesList]);
+          if (!signal.aborted) setAddItemSearchResults([...moviesList, ...seriesList]);
         }
       } catch (err) {
         console.error('Erro na busca de títulos');
       } finally {
-        setIsSearchingAddItem(false);
+        if (!signal.aborted) setIsSearchingAddItem(false);
       }
     }, 400);
 
-    return () => clearTimeout(timer);
+    return () => { clearTimeout(timer); controller.abort(); };
   }, [addItemSearchQuery, isActorList]);
 
   const loadList = async (controller:AbortController) => {
+    const {signal}=controller;
     setLoading(true);
+    setLoadedMedia([]);
     try {
       if (isActorList) {
         const res = await actorListApi.getList(listId);
+        if (signal.aborted) return;
         setActorList(res.data);
 
         // Load actors
         const actors = await mapLimited(res.data.items || [],4,async item => {
             try {
-              const a = await actorApi.getDetails(Number(item.actorId));
+              const a = await actorApi.getDetails(Number(item.actorId),signal);
               return a.data;
             } catch {
               return null;
             }
             },controller.signal);
-        setLoadedActors(actors.filter(Boolean) as TmdbPerson[]);
+        if (!signal.aborted) setLoadedActors(actors.filter(Boolean) as TmdbPerson[]);
       } else {
         const res = await customListApi.getList(listId);
+        if (signal.aborted) return;
         setMediaList(res.data);
-
-        // Load media details
-        const items = await mapLimited(res.data.items || [],4,async (item: any) => {
-            const rawType = (item.mediaType || item.type || '').toString().toLowerCase();
-            const isMovie = rawType === 'movie';
-            const mediaIdNum = Number(item.mediaId || item.id);
-
-            // If backend already persisted title and poster
-            if (item.title && (item.posterPath || item.poster_path)) {
-              return {
-                id: mediaIdNum,
-                type: (isMovie ? 'movie' : 'serie') as 'movie' | 'serie',
-                title: item.title,
-                poster: item.posterPath || item.poster_path,
-                voteAverage: item.voteAverage ?? item.vote_average ?? 0,
-                date: item.releaseYear || item.release_year,
-              };
-            }
-
-            try {
-              if (isMovie) {
-                const m = await movieApi.getDetails(mediaIdNum);
-                return {
-                  id: mediaIdNum,
-                  type: 'movie' as const,
-                  title: m.data.title,
-                  poster: m.data.poster_path,
-                  voteAverage: m.data.vote_average,
-                  date: m.data.release_date,
-                };
-              } else {
-                const s = await serieApi.getDetails(mediaIdNum);
-                return {
-                  id: mediaIdNum,
-                  type: 'serie' as const,
-                  title: s.data.name,
-                  poster: s.data.poster_path,
-                  voteAverage: s.data.vote_average,
-                  date: s.data.first_air_date,
-                };
-              }
-            } catch {
-              // Try the other type in case of inverted classification
-              try {
-                if (!isMovie) {
-                  const mFallback = await movieApi.getDetails(mediaIdNum);
-                  return {
-                    id: mediaIdNum,
-                    type: 'movie' as const,
-                    title: mFallback.data.title,
-                    poster: mFallback.data.poster_path,
-                    voteAverage: mFallback.data.vote_average,
-                    date: mFallback.data.release_date,
-                  };
-                } else {
-                  const sFallback = await serieApi.getDetails(mediaIdNum);
-                  return {
-                    id: mediaIdNum,
-                    type: 'serie' as const,
-                    title: sFallback.data.name,
-                    poster: sFallback.data.poster_path,
-                    voteAverage: sFallback.data.vote_average,
-                    date: sFallback.data.first_air_date,
-                  };
-                }
-              } catch {
-                if (item.title) {
-                  return {
-                    id: mediaIdNum,
-                    type: (isMovie ? 'movie' : 'serie') as 'movie' | 'serie',
-                    title: item.title,
-                    poster: item.posterPath || item.poster_path || null,
-                    voteAverage: item.voteAverage ?? item.vote_average ?? 0,
-                    date: item.releaseYear,
-                  };
-                }
-                return null;
-              }
-            }
-            },controller.signal);
-        setLoadedMedia(items.filter(Boolean) as any[]);
+        const entries = (res.data.items || []).map(item => {
+          const type = (item.mediaType || item.type || '').toLowerCase();
+          const id = Number(item.mediaId || item.id);
+          const poster = item.posterPath ?? item.poster_path ?? null;
+          return {item, id, isMovie:type==='movie', poster, complete:!!(item.title && poster)};
+        });
+        const missing = entries.filter(entry=>!entry.complete);
+        const cards = await libraryCards(
+          missing.filter(entry=>entry.isMovie).map(entry=>entry.id),
+          missing.filter(entry=>!entry.isMovie).map(entry=>entry.id),
+          signal,
+        );
+        if (signal.aborted) return;
+        if (cards.partial) toast.warning('Alguns detalhes não carregaram. Tente novamente.');
+        setLoadedMedia(entries.map(({item,id,isMovie,poster,complete})=>{
+          const movie = complete ? undefined : (isMovie ? cards.moviesBatch[id] : cards.fallbackMovies[id]);
+          const serie = complete ? undefined : (isMovie ? cards.fallbackSeries[id] : cards.seriesBatch[id]);
+          const type = movie || (!serie && isMovie) ? 'movie' : 'serie';
+          return {
+            id, type,
+            title: movie?.title || serie?.name || item.title || (isMovie?'Filme #':'Série #')+id,
+            poster: movie?.poster_path ?? serie?.poster_path ?? poster,
+            voteAverage: movie?.vote_average ?? serie?.vote_average ?? item.voteAverage ?? item.vote_average ?? 0,
+            date: movie?.release_date || serie?.first_air_date || item.releaseYear || item.release_year,
+          };
+        }));
       }
     } catch {
-      toast.error('Erro ao carregar lista');
+      if (!signal.aborted) toast.error('Erro ao carregar lista');
     } finally {
-      setLoading(false);
+      if (!signal.aborted) setLoading(false);
     }
   };
 

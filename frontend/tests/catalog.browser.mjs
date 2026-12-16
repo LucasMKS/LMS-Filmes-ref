@@ -6,7 +6,10 @@ import assert from 'node:assert/strict';
 
 const { chromium, expect } = createRequire(import.meta.url)('@playwright/test');
 const origin = 'http://127.0.0.1:4188';
-const server = await preview({ configFile: false, preview: { host: '127.0.0.1', port: 4188, strictPort: true } });
+const policy = readFileSync('nginx.conf','utf8').match(/add_header Content-Security-Policy "([^"]+)"/)?.[1];
+assert.ok(policy?.includes("script-src 'self'"));
+const server = await preview({ configFile: false, preview: {
+  headers:{'Content-Security-Policy':policy}, host: '127.0.0.1', port: 4188, strictPort: true } });
 const demo = Array.from({length:20}, (_,index) => {
   const id = index + 1;
   const title = ['Horizonte de eventos','A última estação', 'Polaris', 'O lado de lá', 'Maré alta', 'Ponto de fuga'][index % 6];
@@ -20,10 +23,16 @@ try {
   const page=await browser.newPage({viewport:{width:390,height:844},locale:'pt-BR',timezoneId:'America/Sao_Paulo',serviceWorkers:'block'});
   const errors=[], requests=[];
   page.on('pageerror',e=>errors.push(e.message));
+  page.on('console',message=>{
+    if (message.type()==='error' && /content security policy/i.test(message.text())) errors.push(message.text());
+  });
   let offline=false;
   let waitingForRecommendations;
   await page.route('**/*',route=>{
     const req=route.request(), u=new URL(req.url());
+    if (u.origin==='https://www.youtube-nocookie.com' && u.pathname==='/embed/T01'){
+      return route.fulfill({contentType:'text/html; charset=utf-8',body:'<p>Vídeo de teste</p>'});
+    }
     if (u.hostname==='image.tmdb.org') {
       const color=['#372757','#134255','#924329','#354653','#824758','#28725b'][Number(u.pathname.match(/mock-(\d+)/)?.[1]||0)%6];
       return route.fulfill({contentType:'image/svg+xml',body:'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 600"><rect width="600" height="600" fill="'+color+'"/><circle cx="402" cy="235" r="115" fill="#ffcb8a"/><path d="M0 330L130 298L290 346L428 285L600 222V600H0" fill="#161926"/></svg>'});
@@ -45,7 +54,7 @@ try {
         delete item.title;
         Object.assign(item,{status:'Returning Series',number_of_seasons:3,number_of_episodes:32,
           seasons:[1,2,3].map(n=>({id:n,season_number:n,name:'Temporada '+n,episode_count:n===3?12:10,air_date:(2025+n)+'-01-01'}))});
-      } else Object.assign(item,{runtime:112});
+      } else Object.assign(item,{runtime:112,videos:{results:[{site:'YouTube',type:'Trailer',key:'T01'}]}});
       item.overview=(item.overview+' ').repeat(5);
       item.credits.cast=Array.from({length:15},(_,id)=>({id:id+1,name:'Artista '+id,character:'Tripulante da estação'}));
       return route.fulfill({json:item});
@@ -64,7 +73,14 @@ try {
       await page.getByText('Recolher sinopse').click();
       await page.evaluate(()=>scrollTo(0,0));
     }
-    if(path==='/filmes/1') await expect(page.getByText('01/01/2026',{exact:true})).toBeVisible();
+    if(path==='/filmes/1'){
+      await expect(page.getByText('01/01/2026',{exact:true})).toBeVisible();
+      await page.getByRole('button',{name:'Trailer Oficial'}).click();
+      await expect(page.frameLocator('iframe[title="Trailer no YouTube"]').getByText('Vídeo de teste')).toBeVisible();
+      await page.keyboard.press('Escape');
+      await expect(page.getByRole('dialog')).toHaveCount(0);
+      await page.evaluate(()=>scrollTo(0,0));
+    }
     if(path==='/series/1') await expect(page.getByText('2026 – presente')).toBeVisible();
     if(path==='/') {
       const files=await page.evaluate(()=>[...new Set(performance.getEntriesByType('resource').map(e=>new URL(e.name).pathname).filter(s=>s.startsWith('/assets/')&&s.endsWith('.js')))]);

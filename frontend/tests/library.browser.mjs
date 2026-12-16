@@ -10,7 +10,7 @@ const today='2025-01-01';
 const title='Uma viagem além do horizonte';
 const movie={id:7,title,vote_average:7.5,release_date:today,genre_ids:[878]};
 const serie={id:42,name:'Estação polar',vote_average:8.3,first_air_date:today,genre_ids:[18]};
-const movies=[{movieId:7,rating:9,ratedAt:today,addedAt:today,createdAt:today}];
+const movies=[{movieId:7,status:"PLAN_TO_WATCH",rating:9,ratedAt:today,addedAt:today,createdAt:today}];
 const series=[{serieId:'42',rating:8,status:'PLAN_TO_WATCH',ratedAt:today,createdAt:today,addedAt:today}];
 const tracked = {...series[0],serieId:'82',status:'COMPLETED'};
 const episodes=Array.from({length:8},(_,i)=>({episode_number:i+1,air_date:i===7?'2100-12-01':today,
@@ -18,6 +18,8 @@ const episodes=Array.from({length:8},(_,i)=>({episode_number:i+1,air_date:i===7?
 const season={poster_path:'/season.jpg',name:'Primeira temporada',season_number:1,episodes,overview:'Os primeiros dias na estação.',air_date:today};
 const episodeRatings=Array.from({length:32},(_,i)=>({id:i+1,serieId:'42',seasonNumber:i+1,episodeNumber:2,rating:8,ratedAt:today}));
 const errors=[],writes=[],seasonCalls=[];
+const compactRequests=[];
+let compactTest=false;
 let busy=0, peak=0, firstTry=true, large=false, batchBusy=0, batchPeak=0, batchCount=0;
 const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 mkdirSync('test-results',{recursive:true});
@@ -51,6 +53,23 @@ try {
       busy--;
       return route.fulfill({json:season});
     }
+    if (compactTest && path==='/favorite/custom-lists/84') {
+      return route.fulfill({json:{id:84,name:'Acervo',items:[
+        {mediaType:'movie',mediaId:7},{mediaType:'serie',mediaId:42,title:'Título salvo'},
+      ]}});
+    }
+    if (path.endsWith('/batch')) {
+      assert.equal(url.searchParams.get('view'),'card');
+      assert.equal(req.headers().authorization,undefined);
+      const ids=url.searchParams.get('ids').split(',');
+      assert.ok(ids.length<=40);
+      if(compactTest){
+        compactRequests.push([path,...ids]);
+        if(path==='/movies/batch')return route.fulfill({json:{items:{7:movie},failed:[]}});
+        if(page.url().endsWith('/listas/84'))return route.fulfill({json:{items:{},failed:['42']}});
+        return route.fulfill({json:{items:{42:serie,82:{...serie,id:82,name:'Ecos da noite'}},failed:[]}});
+      }
+    }
     if (large && path==='/watchlist/movies') return route.fulfill({json:Array.from({length:205},(_,i)=>({...movies[0],movieId:i+1}))});
     if (large && path==='/movies/batch') {
       batchCount++;batchBusy++;batchPeak=Math.max(batchPeak,batchBusy);
@@ -82,7 +101,7 @@ try {
     const values={
       '/watchlist/movies':movies,'/watchlist/series':[...series,tracked],
       '/favorite/movie':movies,'/favorite/serie':series,
-      '/rate/movie/user':page.url().endsWith('/watchlist')?[]:movies,'/rate/serie/user':series,'/rate/episodes':episodeRatings,
+      '/rate/movie/user':(compactTest || page.url().endsWith('/watchlist'))?[]:movies,'/rate/serie/user':series,'/rate/episodes':episodeRatings,
       '/watchlist/watched-episodes/serie/42':[{seasonNumber:1,episodeNumber:1}],
       '/movies/batch':{'7':movie},'/series/batch':{'42':serie,'82':{...serie,id:82,name:'Ecos da noite'}},
       '/rate/seasons/serie/42/season/1':null,
@@ -211,7 +230,32 @@ try {
       assert.ok(peak<=3);
     }
   }
+  // Falha temporária preserva o título salvo e não dispara uma consulta ao tipo oposto.
+  compactTest=true;
+  await page.setViewportSize({width:1440,height:900});
+  await page.goto(origin+'/listas/84');
+  await expect(page.locator('main article.lm-card')).toHaveCount(2);
+  await expect(page.locator('main')).toContainText('Título salvo');
+  await page.getByRole('link',{name:'Watchlist',exact:true}).first().click();
+  await expect(page.locator('main article.lm-card')).toHaveCount(2);
+  const filmReads=compactRequests.filter(([kind])=>kind==='/movies/batch');
+  assert.deepEqual(filmReads,[['/movies/batch','7']]);
+  assert.equal(compactRequests.filter(([kind,...ids])=>kind==='/series/batch' && ids.includes('42')).length,2);
+  assert.ok(!compactRequests.some(([, ...ids])=>ids.includes('82')));
+  await page.getByRole('button',{name:'Acompanhando (1)'}).click();
+  await expect(page.locator('main')).toContainText('Ecos da noite');
+  assert.deepEqual(compactRequests.at(-1),['/series/batch','82']);
+  // Um sinal recebido em outra aba nunca decide o filme ou o destino da conta atual.
+  await page.evaluate(()=>{
+    const channel=new BroadcastChannel('lms_filmes_sse_channel');
+    channel.postMessage({type:'POPCORN_SESSION',data:{draw:0,movieId:999,link:'/filmes/999'}});
+    channel.close();
+  });
+  await page.getByRole('button',{name:'Ver filme',exact:true}).click();
+  await page.waitForURL(origin+'/filmes/7');
+  compactTest=false;
   large=true;
+  await page.setViewportSize({width:390,height:844});
   await page.goto(origin+'/watchlist');
   await expect(page.locator('main h1')).toContainText('206');
   const cards=page.locator('main article.lm-card');
