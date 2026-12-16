@@ -19,6 +19,18 @@ public class SerieController {
 
     private final SerieService serieService;
 
+    @GetMapping("/discover")
+    public ResponseEntity<TmdbPageDTO<SeriesDTO>> discover(
+            @RequestParam(defaultValue = "1") int page,
+            @RequestParam(defaultValue = "0") int genre,
+            @RequestParam(defaultValue = "0") int minimum,
+            @RequestParam(defaultValue = "false") boolean top) {
+        if (page < 1 || page > 500 || genre < 0 || genre > 99999 || minimum < 0 || minimum > 10) {
+            return ResponseEntity.badRequest().build();
+        }
+        return ResponseEntity.ok(serieService.discover(page, genre, minimum, top));
+    }
+
     @GetMapping("/popular")
     public ResponseEntity<TmdbPageDTO<SeriesDTO>> getPopular(@RequestParam(defaultValue = "1") int page) {
         return ResponseEntity.ok(serieService.getPopularSeries(page));

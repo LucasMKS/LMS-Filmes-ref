@@ -31,6 +31,10 @@ try {
     if(u.origin===origin && !u.pathname.startsWith('/api') && !['fetch','xhr','eventsource'].includes(req.resourceType()))return route.continue();
     if(!['xhr','fetch'].includes(req.resourceType()))return route.abort();
     requests.push(u.pathname);
+    if(u.pathname.endsWith('/series/search') && u.searchParams.get('query')==='polar'){
+      const n=Number(u.searchParams.get('page'));
+      return route.fulfill({json:{page:n,total_pages:5,results:[{...demo[0],id:n,name:'Polar '+n,genre_ids:[n===1?16:18]}]}});
+    }
     if(waitingForRecommendations && u.pathname.endsWith('/recommendations')){
       return waitingForRecommendations.then(()=>route.fulfill({status:503,json:{}}));
     }
@@ -72,14 +76,30 @@ try {
     }
   }
   if(!process.env.BASELINE){
+    await page.goto(origin+'/filmes');
+    await page.getByRole('button',{name:'Próxima página'}).click();
+    await expect(page).toHaveURL(/p=2/);
+    await page.getByLabel('Ir para a página').fill('7');
+    await page.getByLabel('Ir para a página').press('Enter');
+    await expect(page).toHaveURL(/p=7/);
+    await page.getByRole('button',{name:'Filtros'}).click();
+    await page.getByLabel('Gênero',{exact:true}).selectOption('878');
+    await page.getByRole('button',{name:'7+',exact:true}).click();
+    await page.reload();
+    await expect(page.getByLabel('Gênero',{exact:true})).toHaveValue('878');
+    await expect(page.locator('.lm-posters article')).toHaveCount(20);
+    assert.ok(requests.some(s=>s.endsWith('/movies/discover')));
     await page.goto(origin+'/');
     await page.getByRole('button',{name:'Próximo destaque'}).click();
     await expect(page.locator('h1')).toHaveText('A última estação');
     await page.keyboard.press('Control+k');
     const dialog=page.getByRole('dialog');
-    await dialog.getByRole('searchbox').fill('ação');
-    await dialog.getByRole('button',{name:'Séries',exact:true}).click();
-    await dialog.getByRole('searchbox').press('Enter');
+    const input=page.getByRole('searchbox',{name:'Buscar títulos'});
+    await expect(input).toBeFocused();
+    await expect(dialog).toHaveCount(0);
+    await input.fill('ação');
+    await page.getByLabel('Buscar em').selectOption('series');
+    await input.press('Enter');
     await expect(page).toHaveURL(/series\?q=/);
     await expect(page.getByRole('heading',{name:/Resultados para .*ação/})).toBeVisible();
     await page.setViewportSize({width:320,height:600});
@@ -87,6 +107,18 @@ try {
     await expect(dialog).toBeVisible();
     await page.keyboard.press('Escape');
     await expect(dialog).toHaveCount(0);
+    await page.getByRole('button',{name:'Buscar',exact:true}).click();
+    await dialog.getByRole('searchbox').fill('polar');
+    await dialog.getByRole('searchbox').press('Enter');
+    await page.getByRole('button',{name:'Filtros'}).click();
+    await page.getByLabel('Gênero',{exact:true}).selectOption('18');
+    await expect(page.locator('.lm-posters article')).toHaveCount(3);
+    await page.getByRole('button',{name:'Buscar mais títulos'}).click();
+    await expect(page.locator('.lm-posters article')).toHaveCount(4);
+    await page.getByLabel('Gênero',{exact:true}).selectOption('80');
+    await expect(page.getByText('Nenhuma correspondência neste grupo.')).toBeVisible();
+    await page.getByRole('button',{name:'Buscar mais títulos'}).click();
+    await expect(page.getByText('Nenhum título encontrado.')).toBeVisible();
     let release;
     waitingForRecommendations = new Promise(resolve=>{release=resolve;});
     await page.goto(origin+'/filmes/1');

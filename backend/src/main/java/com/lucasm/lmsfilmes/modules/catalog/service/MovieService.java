@@ -57,6 +57,14 @@ public class MovieService {
         return throwable instanceof TmdbApiException || throwable instanceof java.io.IOException;
     }
 
+    public TmdbPageDTO<TmdbDTO> discover(int page, int genre, int minimum, boolean top) {
+        String path = "/discover/movie?include_adult=false&page=" + page
+                + (genre > 0 ? "&with_genres=" + genre : "")
+                + (minimum > 0 ? "&vote_average.gte=" + minimum : "")
+                + (top ? "&sort_by=vote_average.desc&vote_count.gte=100" : "&sort_by=popularity.desc");
+        return fetchPaginatedData(path);
+    }
+
     private TmdbPageDTO<TmdbDTO> fetchPaginatedData(String path) {
         try {
             String body = webClient.get()

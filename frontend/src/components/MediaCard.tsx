@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Star, Heart, Bookmark, Eye, Film, Tv, MessageSquare } from 'lucide-react';
+import { Users, Star, Heart, Bookmark, Eye, Film, Tv, MessageSquare } from 'lucide-react';
 import { useAuthStore } from '../store/useAuthStore';
 import { useFavoritesStore } from '../store/useFavoritesStore';
 import { useWatchlistStore } from '../store/useWatchlistStore';
@@ -12,6 +12,7 @@ interface MediaCardProps {
   title: string;
   posterPath: string | null;
   voteAverage: number;
+  watchlistCard?: boolean;
   releaseDate?: string;
   type: 'movie' | 'serie';
   isFavoriteInitial?: boolean;
@@ -31,6 +32,7 @@ export const MediaCard: React.FC<MediaCardProps> = ({
   title,
   posterPath,
   voteAverage,
+  watchlistCard=false,
   releaseDate,
   type,
   isFavoriteInitial,
@@ -142,14 +144,15 @@ export const MediaCard: React.FC<MediaCardProps> = ({
               sizes="(max-width: 639px) 45vw, (max-width: 1023px) 29vw, 205px"
               loading="lazy" decoding="async" onError={()=>setImgError(true)} /> :
             <div className="lm-art" aria-hidden="true">{type==='movie'?<Film size={36}/>:<Tv size={36}/>}</div>}
-          {voteAverage>0 && <span className="lm-score"><Star size={13} fill="currentColor"/>{Number(voteAverage).toFixed(1)}</span>}
+          {voteAverage>0 && !watchlistCard && <span title="Nota do TMDB" className="lm-score lm-community"><Users size={14}/><span className="sr-only">TMDB </span>{Number(voteAverage).toFixed(1)}</span>}
         </div>
         <h3>{title}</h3>
       </Link>
       <div className="lm-facts">
         <span>{year||(type==='movie'?'Filme':'Série')}</span>
         {isUpcoming&&<span>Em breve</span>}
-        {hasUserRating&&<b title="Minha nota"><Star size={13} fill="currentColor"/>{Number(userRating.rating).toFixed(1)}</b>}
+        {watchlistCard&&!hasUserRating&&voteAverage>0&&<b className="lm-tmdb" title="Nota do TMDB"><Users size={14}/>TMDB {Number(voteAverage).toFixed(1)}</b>}
+        {hasUserRating&&<b title="Minha nota"><span className="sr-only">Minha nota </span><Star size={13} fill="currentColor"/>{Number(userRating.rating).toFixed(1)}</b>}
         {userRating?.comment&&<MessageSquare size={13} aria-label="Com comentário"/>}
       </div>
       <div className="lm-actions">

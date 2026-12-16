@@ -123,12 +123,12 @@ async function catalogBatch<T>(kind:'movies'|'series', ids:(number|string)[], si
 
 // --- MOVIES API ---
 export const movieApi = {
-  getPopular: async (page = 1) => apiClient.get<TmdbPage<TmdbMovie>>(`/movies/popular?page=${page}`),
-  getNowPlaying: async (page = 1) => apiClient.get<TmdbPage<TmdbMovie>>(`/movies/now-playing?page=${page}`),
-  getTopRated: async (page = 1) => apiClient.get<TmdbPage<TmdbMovie>>(`/movies/top-rated?page=${page}`),
-  getUpcoming: async (page = 1) => apiClient.get<TmdbPage<TmdbMovie>>(`/movies/upcoming?page=${page}`),
-  search: async (query: string, page = 1) =>
-    apiClient.get<TmdbPage<TmdbMovie>>(`/movies/search?query=${encodeURIComponent(query)}&page=${page}`),
+  getPopular: async (page = 1, signal?:AbortSignal) => apiClient.get<TmdbPage<TmdbMovie>>(`/movies/popular?page=${page}`, {signal}),
+  getNowPlaying: async (page = 1, signal?:AbortSignal) => apiClient.get<TmdbPage<TmdbMovie>>(`/movies/now-playing?page=${page}`, {signal}),
+  getTopRated: async (page = 1, signal?:AbortSignal) => apiClient.get<TmdbPage<TmdbMovie>>(`/movies/top-rated?page=${page}`, {signal}),
+  getUpcoming: async (page = 1, signal?:AbortSignal) => apiClient.get<TmdbPage<TmdbMovie>>(`/movies/upcoming?page=${page}`, {signal}),
+  search: async (query: string, page = 1, signal?:AbortSignal) =>
+    apiClient.get<TmdbPage<TmdbMovie>>(`/movies/search?query=${encodeURIComponent(query)}&page=${page}`, {signal}),
   getDetails: async (id: number) => apiClient.get<TmdbMovie>(`/movies/${id}`),
   getRecommendations: async (id: number, signal?:AbortSignal) => apiClient.get<TmdbPage<TmdbMovie>>(`/movies/${id}/recommendations`, {signal}),
   getBatch: (ids:(number|string)[], signal?:AbortSignal) => catalogBatch<TmdbMovie>('movies',ids,signal),
@@ -137,12 +137,12 @@ export const moviesApi = movieApi;
 
 // --- SERIES API ---
 export const serieApi = {
-  getPopular: async (page = 1) => apiClient.get<TmdbPage<TmdbSerie>>(`/series/popular?page=${page}`),
-  getAiringToday: async (page = 1) => apiClient.get<TmdbPage<TmdbSerie>>(`/series/airing-today?page=${page}`),
-  getOnTheAir: async (page = 1) => apiClient.get<TmdbPage<TmdbSerie>>(`/series/on-the-air?page=${page}`),
-  getTopRated: async (page = 1) => apiClient.get<TmdbPage<TmdbSerie>>(`/series/top-rated?page=${page}`),
-  search: async (query: string, page = 1) =>
-    apiClient.get<TmdbPage<TmdbSerie>>(`/series/search?query=${encodeURIComponent(query)}&page=${page}`),
+  getPopular: async (page = 1, signal?:AbortSignal) => apiClient.get<TmdbPage<TmdbSerie>>(`/series/popular?page=${page}`, {signal}),
+  getAiringToday: async (page = 1, signal?:AbortSignal) => apiClient.get<TmdbPage<TmdbSerie>>(`/series/airing-today?page=${page}`, {signal}),
+  getOnTheAir: async (page = 1, signal?:AbortSignal) => apiClient.get<TmdbPage<TmdbSerie>>(`/series/on-the-air?page=${page}`, {signal}),
+  getTopRated: async (page = 1, signal?:AbortSignal) => apiClient.get<TmdbPage<TmdbSerie>>(`/series/top-rated?page=${page}`, {signal}),
+  search: async (query: string, page = 1, signal?:AbortSignal) =>
+    apiClient.get<TmdbPage<TmdbSerie>>(`/series/search?query=${encodeURIComponent(query)}&page=${page}`, {signal}),
   getDetails: async (id: number) => apiClient.get<TmdbSerie>(`/series/${id}`),
   getSeasonDetails: async (id: number, seasonNumber: number, signal?:AbortSignal) =>
     apiClient.get<TmdbSeason>(`/series/${id}/season/${seasonNumber}`,{signal}),

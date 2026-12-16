@@ -1958,7 +1958,7 @@ export const ActorsPage: React.FC = () => {
               <Pagination
                 currentPage={catalogPage}
                 totalPages={catalogTotalPages}
-                onPageChange={(p) => setCatalogPage(p)}
+                onPageChange={p=>{setCatalogPage(p);document.querySelector(".lm-collections form")?.scrollIntoView({block:"center"});}}
               />
             )}
           </div>

@@ -552,7 +552,7 @@ export const WatchlistPage: React.FC = () => {
     }
 
     return (
-      <MediaCard
+      <MediaCard watchlistCard
         key={`${keyPrefix}-${item.movieId}`}
         id={item.movieId}
         title={item.details.title}
@@ -645,7 +645,7 @@ export const WatchlistPage: React.FC = () => {
     }
 
     return (
-      <MediaCard
+      <MediaCard watchlistCard
         key={`${keyPrefix}-${item.serieId}`}
         id={item.serieId}
         title={item.details.name}

@@ -70,7 +70,7 @@ try {
     const values={
       '/watchlist/movies':movies,'/watchlist/series':[...series,tracked],
       '/favorite/movie':movies,'/favorite/serie':series,
-      '/rate/movie/user':movies,'/rate/serie/user':series,'/rate/episodes':episodeRatings,
+      '/rate/movie/user':page.url().endsWith('/watchlist')?[]:movies,'/rate/serie/user':series,'/rate/episodes':episodeRatings,
       '/watchlist/watched-episodes/serie/42':[{seasonNumber:1,episodeNumber:1}],
       '/movies/batch':{'7':movie},'/series/batch':{'42':serie,'82':{...serie,id:82,name:'Ecos da noite'}},
       '/rate/seasons/serie/42/season/1':null,
@@ -108,6 +108,20 @@ try {
       await expect(page.getByText(title,{exact:true}).first()).toBeVisible();
       await page.getByRole('button',{name:/^Séries \(1\)/}).click();
       await expect(page.getByText('Estação polar',{exact:true}).first()).toBeVisible();
+    }
+    if(name==='watchlist'){
+      await page.setViewportSize({width:1280,height:800});
+      const avatar=page.getByRole('button',{name:'Menu da conta'});
+      await avatar.click();
+      await expect(page.locator('.lm-account-dropdown')).toBeVisible();
+      await page.screenshot({path:'test-results/menu.png'});
+      await expect(page.getByRole('dialog')).toHaveCount(0);
+      await page.keyboard.press('Escape');
+      await expect(avatar).toBeFocused();
+      await expect(page.locator('.lm-account-dropdown')).toHaveCount(0);
+      await page.getByRole('button',{name:'Todos',exact:true}).click();
+      await expect(page.locator('.lm-tmdb')).toContainText('7.5');
+      await expect(page.locator('b[title="Minha nota"]')).toContainText('8.0');
     }
     if(name==='listas'){
       const dialog=page.getByRole('dialog');

@@ -19,12 +19,60 @@ export function Navbar() {
   const [panel,setPanel]=useState<'search'|'menu'>();
   const [series,setSeries]=useState(false);
   useSSE();
+  const desktopField=useRef<HTMLInputElement>(null);
+  const account=useRef<HTMLDivElement>(null);
+  const [expanded,setExpanded]=useState(false);
+  const [scope,setScope]=useState(route.pathname.startsWith('/series'));
+  const submit=(value:string, tv:boolean)=>{
+    const q=value.trim();
+    if(!q)return;
+    const target=tv?'/series':'/filmes';
+    const params=new URLSearchParams(route.search);
+    const next=new URLSearchParams({q});
+    if(route.pathname===target || (!tv && route.pathname==='/')){
+      for(const key of ['genero','nota','ocultar'])if(params.has(key))next.set(key,params.get(key)!);
+    }
+    navigate(target+'?'+next);
+    setPanel(undefined);
+  };
+  useEffect(()=>{
+    setExpanded(false);
+    setScope(route.pathname.startsWith('/series'));
+  },[route.key,route.pathname]);
+  useEffect(()=>{
+    if(!expanded)return;
+    const outside=(event:Event)=>{
+      if(!account.current?.contains(event.target as Node))setExpanded(false);
+    };
+    const escape=(event:KeyboardEvent)=>{
+      if(event.key==='Escape'){
+        setExpanded(false);
+        account.current?.querySelector('button')?.focus();
+      }
+    };
+    const resize=()=>setExpanded(false);
+    document.addEventListener('pointerdown',outside);
+    document.addEventListener('focusin',outside);
+    document.addEventListener('keydown',escape);
+    window.addEventListener('resize',resize);
+    return ()=>{
+      document.removeEventListener('pointerdown',outside);
+      document.removeEventListener('focusin',outside);
+      document.removeEventListener('keydown',escape);
+      window.removeEventListener('resize',resize);
+    };
+  },[expanded]);
 
   useEffect(()=>{
     const shortcuts=(event:KeyboardEvent)=>{
       if((event.ctrlKey||event.metaKey)&&event.key.toLowerCase()==='k'){
         if (document.querySelector('dialog.lm-modal[open]')) return;
         event.preventDefault();
+        if(desktopField.current?.offsetWidth){
+          desktopField.current.focus();
+          desktopField.current.select();
+          return;
+        }
         setPanel('search');
         field.current?.select();
       }
@@ -62,12 +110,29 @@ export function Navbar() {
           <span>LMS <b>Filmes</b></span>
         </Link>
         <nav aria-label="Principal">{links.slice(0,logged?5:2).map(link)}</nav>
+        <form className="lm-inline" role="search" onSubmit={e=>{e.preventDefault();submit(desktopField.current?.value||'',scope);}}>
+          <select aria-label="Buscar em" value={scope?'series':'movies'} onChange={e=>{setScope(e.target.value==='series');desktopField.current?.focus();}}>
+            <option value="movies">Filmes</option>
+            <option value="series">Séries</option>
+          </select>
+          <input key={route.key} ref={desktopField} type="search" aria-label="Buscar títulos" placeholder="Buscar títulos"
+            title="Buscar títulos (Ctrl K)" maxLength={150} defaultValue={new URLSearchParams(route.search).get('q')||''} required/>
+          <button aria-label="Pesquisar"><Search size={17}/></button>
+        </form>
         <button className="lm-search" onClick={openSearch} aria-label="Buscar títulos" aria-haspopup="dialog">
           <Search size={18}/><span>Buscar títulos</span><kbd>Ctrl K</kbd>
         </button>
-        {logged?<button className="lm-profile" onClick={()=>setPanel('menu')} aria-label="Menu da conta">
+        {logged?<div className="lm-account-anchor" ref={account}>
+          <button className="lm-profile" aria-expanded={expanded||panel==='menu'}
+            onClick={()=>window.matchMedia('(max-width:700px)').matches?setPanel('menu'):setExpanded(v=>!v)} aria-label="Menu da conta">
           <strong>{nick[0]?.toUpperCase()}</strong><ChevronDown size={16}/>
-        </button>:<><Link className="lm-sign" to="/login">Entrar</Link><Link className="lm-primary lm-join" to="/cadastro">Criar conta</Link></>}
+          </button>
+          {expanded&&<div className="lm-account-dropdown" role="group" aria-label="Minha conta">
+            <strong>{nick}</strong>
+            {links.slice(2).map(link)}
+            <button onClick={()=>{setExpanded(false);logout();navigate('/');}}><LogOut size={17}/>Sair da conta</button>
+          </div>}
+        </div>:<><Link className="lm-sign"  to="/login">Entrar</Link><Link className="lm-primary lm-join" to="/cadastro">Criar conta</Link></>}
       </div>
     </header>
     <nav className="lm-bottom" aria-label="Navegação móvel">
@@ -86,8 +151,7 @@ export function Navbar() {
           event.preventDefault();
           const q=field.current?.value.trim();
           if(!q)return;
-          navigate((series?'/series':'/')+'?q='+encodeURIComponent(q));
-          setPanel(undefined);
+          submit(q,series);
         }}>
           <div className="lm-options">
             <button type="button" aria-pressed={!series} onClick={()=>{setSeries(false);field.current?.focus();}}>Filmes</button>
