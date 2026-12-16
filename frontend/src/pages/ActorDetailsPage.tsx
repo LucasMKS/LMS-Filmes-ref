@@ -1,3 +1,5 @@
+import { ArrowLeft, Calendar, MapPin, ListPlus, ChevronUp } from 'lucide-react';
+import { LoadMore } from '../components/LoadMore';
 import { CatalogImage } from '../components/CatalogImage';
 import { calendarDate } from '../utils/calendar';
 import React, { useState, useEffect } from 'react';
@@ -8,20 +10,11 @@ import { MediaCard } from '../components/MediaCard';
 import { AddActorToListModal } from '../components/AddActorToListModal';
 import { useAuthStore } from '../store/useAuthStore';
 import { useUserRatingsStore } from '../store/useUserRatingsStore';
-import { 
-  ArrowLeft, 
-  Calendar, 
-  MapPin, 
-  ListPlus, 
-  Film, 
-  Tv,
-  ChevronDown,
-  ChevronUp
-} from 'lucide-react';
 import { toast } from 'sonner';
 
 export const ActorDetailsPage: React.FC = () => {
   const { id } = useParams<{ id: string }>();
+  const [expanded,setExpanded]=useState(false);
   const navigate = useNavigate();
   const actorId = Number(id);
   const { isAuthenticated } = useAuthStore();
@@ -89,12 +82,12 @@ export const ActorDetailsPage: React.FC = () => {
   }) || [];
 
   return (
-    <div className="min-h-screen pb-20 pt-6 w-full max-w-full overflow-x-hidden">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 w-full min-w-0">
+    <div className="lm-record">
+      <div className="lm-wrap">
         <button
           type="button"
           onClick={() => {
-            if (window.history.length > 1) {
+            if (window.history.state?.idx > 0) {
               navigate(-1);
             } else {
               navigate('/listas/atores');
@@ -107,12 +100,12 @@ export const ActorDetailsPage: React.FC = () => {
         </button>
 
         {/* Profile Info */}
-        <div className="flex flex-col md:flex-row gap-8 items-start bg-zinc-900/40 border border-zinc-800 rounded-2xl p-6 mb-12 w-full min-w-0">
-          <div className="w-48 sm:w-60 flex-shrink-0 mx-auto md:mx-0 rounded-2xl overflow-hidden border-2 border-zinc-800 bg-zinc-950">
+        <div className="lm-person">
+          <div className="lm-portrait">
             <CatalogImage person
               src={
                 actor.profile_path
-                  ? `https://image.tmdb.org/t/p/w500${actor.profile_path}`
+                  ? `https://image.tmdb.org/t/p/w342${actor.profile_path}`
                   : ''
               }
               alt={actor.name}
@@ -120,13 +113,13 @@ export const ActorDetailsPage: React.FC = () => {
             />
           </div>
 
-          <div className="flex-1 w-full min-w-0 space-y-4">
+          <div className="lm-person-body">
             <div>
               <h1 className="text-3xl sm:text-4xl font-black text-white">{actor.name}</h1>
               <p className="text-sm text-zinc-400 mt-1">{actor.known_for_department || 'Ator / Atriz'}</p>
             </div>
 
-            <div className="flex flex-wrap items-center gap-4 text-xs text-zinc-300">
+            <div className="lm-person-facts">
               {actor.birthday && (
                 <div className="flex items-center gap-1.5 px-3 py-1 bg-zinc-900 rounded-lg border border-zinc-800">
                   <Calendar className="w-4 h-4 text-zinc-400" />
@@ -148,58 +141,36 @@ export const ActorDetailsPage: React.FC = () => {
             {/* Actions */}
             <div className="flex flex-wrap items-center gap-3 pt-2">
               <button
-                onClick={() => setIsListModalOpen(true)}
-                className="flex items-center gap-2 px-4 py-2.5 bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold rounded-xl shadow-md shadow-indigo-600/20 transition-all hover:scale-[1.02] cursor-pointer"
+                onClick={()=>isAuthenticated?setIsListModalOpen(true):navigate('/login',{state:{from:window.location.pathname}})}
+                className="lm-primary"
               >
                 <ListPlus className="w-4 h-4" />
                 Adicionar às Minhas Listas
               </button>
             </div>
 
-            {/* Biography */}
-            <div className="pt-2">
-              <h3 className="text-base font-bold text-white mb-1.5">Biografia</h3>
-              <p className="text-xs sm:text-sm text-zinc-300 leading-relaxed max-w-3xl whitespace-pre-line">
-                {actor.biography || 'Nenhuma biografia disponível em português.'}
-              </p>
-            </div>
+            {actor.biography && <div className="lm-bio">
+              <h2>Biografia</h2>
+              <p className={expanded?'':'lm-bio-preview'}>{actor.biography}</p>
+              {(actor.biography.length>180 || actor.biography.includes('\n')) &&
+                <button aria-expanded={expanded} onClick={()=>setExpanded(!expanded)}>{expanded?'Recolher':'Ler biografia completa'}</button>}
+            </div>}
           </div>
         </div>
 
         {/* Filmography Section */}
         <div>
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
-            <h2 className="text-2xl font-bold text-white">Filmografia Conhecida</h2>
-
-            <div className="flex items-center gap-2 bg-zinc-900 p-1 rounded-xl border border-zinc-800 text-xs">
-              <button
-                onClick={() => handleCreditTypeChange('all')}
-                className={`px-3 py-1.5 rounded-lg font-semibold transition-colors cursor-pointer ${
-                  creditType === 'all' ? 'bg-indigo-600 text-white font-bold' : 'text-zinc-400 hover:text-white'
-                }`}
-              >
-                Tudo ({credits?.cast?.length || 0})
-              </button>
-              <button
-                onClick={() => handleCreditTypeChange('movie')}
-                className={`flex items-center gap-1 px-3 py-1.5 rounded-lg font-semibold transition-colors cursor-pointer ${
-                  creditType === 'movie' ? 'bg-indigo-600 text-white font-bold' : 'text-zinc-400 hover:text-white'
-                }`}
-              >
-                <Film className="w-3.5 h-3.5" /> Filmes
-              </button>
-              <button
-                onClick={() => handleCreditTypeChange('tv')}
-                className={`flex items-center gap-1 px-3 py-1.5 rounded-lg font-semibold transition-colors cursor-pointer ${
-                  creditType === 'tv' ? 'bg-indigo-600 text-white font-bold' : 'text-zinc-400 hover:text-white'
-                }`}
-              >
-                <Tv className="w-3.5 h-3.5" /> Séries
-              </button>
+          <div className="lm-credit-tools" id="filmografia">
+            <h2>Filmografia</h2>
+            <div className="lm-switch">
+              {(['all','movie','tv'] as const).map((kind,i)=>
+                <button key={kind} aria-pressed={creditType===kind} onClick={()=>handleCreditTypeChange(kind)}>
+                  {['Tudo','Filmes','Séries'][i]}
+                </button>)}
             </div>
           </div>
 
-          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-4">
+          <div className="lm-posters">
             {filteredCredits.slice(0, visibleCount).map((item) => (
               <MediaCard
                 key={`${item.media_type}-${item.id}`}
@@ -217,14 +188,7 @@ export const ActorDetailsPage: React.FC = () => {
           {/* Botão Ver Mais */}
           {filteredCredits.length > visibleCount && (
             <div className="mt-8 flex flex-col sm:flex-row items-center justify-center gap-3">
-              <button
-                type="button"
-                onClick={() => setVisibleCount((prev) => prev + 24)}
-                className="w-full sm:w-auto px-6 py-3 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-semibold text-sm shadow-md shadow-indigo-600/20 flex items-center justify-center gap-2 transition-all cursor-pointer hover:scale-[1.02] active:scale-[0.98]"
-              >
-                <ChevronDown className="w-4 h-4" />
-                Ver Mais ({Math.min(24, filteredCredits.length - visibleCount)} de {filteredCredits.length - visibleCount} restantes)
-              </button>
+                <LoadMore load={()=>setVisibleCount(prev=>prev+24)} label="Ver mais obras"/>
               <button
                 type="button"
                 onClick={() => setVisibleCount(filteredCredits.length)}
@@ -242,7 +206,7 @@ export const ActorDetailsPage: React.FC = () => {
                 type="button"
                 onClick={() => {
                   setVisibleCount(24);
-                  window.scrollTo({ top: 380, behavior: 'smooth' });
+                    document.getElementById('filmografia')?.scrollIntoView();
                 }}
                 className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-xs text-zinc-400 hover:text-white transition-all cursor-pointer"
               >

@@ -1,3 +1,6 @@
+import { ArrowLeft, Trash2, Users, Search, Plus, BookmarkX } from 'lucide-react';
+import { LoadMore } from '../components/LoadMore';
+import { mapLimited } from '../utils/parallel';
 import { CatalogImage } from '../components/CatalogImage';
 import { calendarYear } from '../utils/calendar';
 import React, { useState, useEffect, useMemo } from 'react';
@@ -6,23 +9,6 @@ import { customListApi, actorListApi, movieApi, serieApi, actorApi } from '../se
 import { CustomList, ActorList, TmdbMovie, TmdbSerie, TmdbPerson } from '../types';
 import { MediaCard } from '../components/MediaCard';
 import { useUserRatingsStore } from '../store/useUserRatingsStore';
-import { 
-  ArrowLeft, 
-  Trash2, 
-  ListFilter, 
-  Users, 
-  Film, 
-  Tv, 
-  Search, 
-  Plus, 
-  Check, 
-  Loader2, 
-  Sparkles,
-  BookmarkX,
-  Star,
-  ArrowUpDown,
-  RotateCcw
-} from 'lucide-react';
 import { toast } from 'sonner';
 
 export const ListDetailsPage: React.FC = () => {
@@ -59,10 +45,12 @@ export const ListDetailsPage: React.FC = () => {
   const [addItemSearchResults, setAddItemSearchResults] = useState<any[]>([]);
   const [isSearchingAddItem, setIsSearchingAddItem] = useState(false);
 
+  const [visible,setVisible]=useState(24);
+  useEffect(()=>{setVisible(24);},[typeFilter,minRating,sortBy,searchQuery]);
   useEffect(() => {
-    if (listId) {
-      loadList();
-    }
+    const controller=new AbortController();
+    if (listId) void loadList(controller);
+    return ()=>controller.abort();
   }, [listId, isActorList]);
 
   // Debounced search for Quick Add
@@ -117,7 +105,7 @@ export const ListDetailsPage: React.FC = () => {
     return () => clearTimeout(timer);
   }, [addItemSearchQuery, isActorList]);
 
-  const loadList = async () => {
+  const loadList = async (controller:AbortController) => {
     setLoading(true);
     try {
       if (isActorList) {
@@ -125,24 +113,21 @@ export const ListDetailsPage: React.FC = () => {
         setActorList(res.data);
 
         // Load actors
-        const actors = await Promise.all(
-          res.data.items.map(async (item) => {
+        const actors = await mapLimited(res.data.items || [],4,async item => {
             try {
               const a = await actorApi.getDetails(Number(item.actorId));
               return a.data;
             } catch {
               return null;
             }
-          })
-        );
+            },controller.signal);
         setLoadedActors(actors.filter(Boolean) as TmdbPerson[]);
       } else {
         const res = await customListApi.getList(listId);
         setMediaList(res.data);
 
         // Load media details
-        const items = await Promise.all(
-          (res.data.items || []).map(async (item: any) => {
+        const items = await mapLimited(res.data.items || [],4,async (item: any) => {
             const rawType = (item.mediaType || item.type || '').toString().toLowerCase();
             const isMovie = rawType === 'movie';
             const mediaIdNum = Number(item.mediaId || item.id);
@@ -219,8 +204,7 @@ export const ListDetailsPage: React.FC = () => {
                 return null;
               }
             }
-          })
-        );
+            },controller.signal);
         setLoadedMedia(items.filter(Boolean) as any[]);
       }
     } catch {
@@ -338,6 +322,8 @@ export const ListDetailsPage: React.FC = () => {
     );
   }
 
+  const movieCount = loadedMedia.filter(item => item.type === 'movie').length;
+  const seriesCount = loadedMedia.length - movieCount;
   const title = isActorList ? actorList?.name : mediaList?.name;
   const description = isActorList ? actorList?.description : mediaList?.description;
 
@@ -398,12 +384,12 @@ export const ListDetailsPage: React.FC = () => {
   }
 
   return (
-    <div className="min-h-screen pb-16 pt-6">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+    <div className="lm-record">
+      <div className="lm-wrap">
         <button
           type="button"
           onClick={() => {
-            if (window.history.length > 1) {
+            if (window.history.state?.idx > 0) {
               navigate(-1);
             } else {
               navigate('/listas');
@@ -415,31 +401,21 @@ export const ListDetailsPage: React.FC = () => {
           Voltar para Listas
         </button>
 
-        {/* List Header */}
-        <div className="p-6 bg-zinc-900/40 border border-zinc-800 rounded-2xl mb-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="lm-list-intro">
           <div>
-            <div className="flex items-center gap-2 text-xs font-semibold text-indigo-400 uppercase tracking-wider mb-1">
-              {isActorList ? <Users className="w-4 h-4" /> : <Film className="w-4 h-4" />}
-              {isActorList ? 'Lista de Atores' : 'Lista de Produções'}
+            <span className="lm-kind">{isActorList?'Lista de atores':'Lista de filmes e séries'}</span>
+            <h1>{title}</h1>
+            {description && <p>{description}</p>}
+            <div className="lm-list-count">
+              {isActorList ? loadedActors.length+(loadedActors.length===1?' artista':' artistas') :
+                movieCount+(movieCount===1?' filme':' filmes')+' · '+seriesCount+(seriesCount===1?' série':' séries')}
             </div>
-            <div className="flex items-center gap-3">
-              <h1 className="text-2xl sm:text-3xl font-black text-white">{title}</h1>
-              <span className="text-xs px-2.5 py-1 rounded-full bg-purple-500/10 text-purple-300 border border-purple-500/20 font-semibold">
-                {isActorList ? loadedActors.length : loadedMedia.length}{' '}
-                {(isActorList ? loadedActors.length : loadedMedia.length) === 1 ? 'item' : 'itens'}
-              </span>
-            </div>
-            {description && <p className="text-sm text-zinc-400 mt-2">{description}</p>}
           </div>
-        </div>
-
-        {/* Widget de Pesquisa & Resumo da Lista (Quick Add) */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 mb-6">
           {/* Lado Esquerdo: Busca rápida para Adicionar Títulos à Lista */}
-          <div className="lg:col-span-7 bg-[#14141c] border border-purple-500/20 p-4 rounded-2xl space-y-3 relative z-30 shadow-xl">
+          <div className="lm-add-search">
             <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2 text-xs font-bold text-purple-300">
-                <Plus className="w-4 h-4 text-purple-400" />
+              <div className="lm-add-caption">
+                <Plus size={17}/>
                 <span>{isActorList ? 'Adicionar atores a esta lista' : 'Adicionar filmes ou séries a esta lista'}</span>
               </div>
               {addItemSearchQuery && (
@@ -459,7 +435,7 @@ export const ListDetailsPage: React.FC = () => {
               <Search className="w-4 h-4 text-white/30 absolute left-3.5 top-1/2 -translate-y-1/2 z-10" />
               <input
                 type="text"
-                placeholder={isActorList ? "Digite o nome do ator (ex: Keanu Reeves, Zendaya)..." : "Digite o nome do filme ou série (ex: Batman, Breaking Bad)..."}
+                  aria-label="Buscar para adicionar" placeholder={isActorList?"Nome do artista":"Nome do filme ou da série"}
                 value={addItemSearchQuery}
                 onChange={(e) => setAddItemSearchQuery(e.target.value)}
                 className="w-full pl-10 pr-4 py-2 bg-black/40 border border-white/10 text-white placeholder:text-white/30 text-xs rounded-xl focus:border-purple-500 focus:outline-none"
@@ -556,148 +532,38 @@ export const ListDetailsPage: React.FC = () => {
             </div>
           </div>
 
-          {/* Lado Direito: Resumo e Estatísticas da Lista */}
-          <div className="lg:col-span-5 bg-[#14141c] border border-white/10 p-4 rounded-2xl flex items-center justify-between shadow-xl">
-            <div className="space-y-1">
-              <span className="text-[11px] font-bold text-purple-400 uppercase tracking-wider flex items-center gap-1.5">
-                <Sparkles className="w-3.5 h-3.5 text-purple-400" /> Resumo da Seleção
-              </span>
-              <div className="flex items-center gap-3 text-xs text-white/70 font-medium pt-1">
-                {!isActorList ? (
-                  <>
-                    <span>Filmes: <strong className="text-white">{loadedMedia.filter((i) => i.type === 'movie').length}</strong></span>
-                    <span className="text-white/20">•</span>
-                    <span>Séries: <strong className="text-white">{loadedMedia.filter((i) => i.type === 'serie').length}</strong></span>
-                  </>
-                ) : (
-                  <span>Atores: <strong className="text-white">{loadedActors.length}</strong></span>
-                )}
-              </div>
-            </div>
-
-            <div className="text-right">
-              <span className="text-[10px] text-white/40 font-medium block">Total de Itens</span>
-              <span className="text-sm font-bold text-white">
-                {isActorList ? loadedActors.length : loadedMedia.length}
-              </span>
-            </div>
-          </div>
         </div>
-
-        {/* Filtros e Busca dentro da Lista */}
-        {((!isActorList && loadedMedia.length > 0) || (isActorList && loadedActors.length > 0)) && (
-          <div className="space-y-3 py-2 mb-6">
-            <div className="flex flex-col sm:flex-row items-center justify-between gap-3">
-              <div className="relative w-full sm:w-72">
-                <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-white/40" />
-                <input
-                  type="text"
-                  placeholder="Buscar nesta lista..."
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  className="w-full pl-10 pr-4 py-2 bg-[#14141c] border border-white/10 text-white placeholder:text-white/30 text-xs rounded-xl focus:border-purple-500 focus:outline-none"
-                />
-              </div>
-
-              {!isActorList && (
-                <div className="flex items-center gap-1.5 bg-[#14141c] border border-white/10 p-1 rounded-xl w-full sm:w-auto">
-                  <button
-                    onClick={() => setTypeFilter('all')}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all flex-1 sm:flex-initial cursor-pointer ${
-                      typeFilter === 'all' ? 'bg-purple-600 text-white' : 'text-white/40 hover:text-white'
-                    }`}
-                  >
-                    Todos ({loadedMedia.length})
-                  </button>
-                  <button
-                    onClick={() => setTypeFilter('movie')}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all flex-1 sm:flex-initial flex items-center justify-center gap-1 cursor-pointer ${
-                      typeFilter === 'movie' ? 'bg-purple-600 text-white' : 'text-white/40 hover:text-white'
-                    }`}
-                  >
-                    <Film className="w-3 h-3" />
-                    Filmes ({loadedMedia.filter((i) => i.type === 'movie').length})
-                  </button>
-                  <button
-                    onClick={() => setTypeFilter('serie')}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all flex-1 sm:flex-initial flex items-center justify-center gap-1 cursor-pointer ${
-                      typeFilter === 'serie' ? 'bg-purple-600 text-white' : 'text-white/40 hover:text-white'
-                    }`}
-                  >
-                    <Tv className="w-3 h-3" />
-                    Séries ({loadedMedia.filter((i) => i.type === 'serie').length})
-                  </button>
-                </div>
-              )}
+        {(isActorList ? loadedActors.length : loadedMedia.length)>0 &&
+          <div className="lm-list-tools">
+            <div className="lm-lib-search">
+              <Search size={17}/>
+              <input type="search" aria-label="Buscar nesta lista" placeholder="Buscar nesta lista"
+                value={searchQuery} onChange={e=>setSearchQuery(e.target.value)}/>
             </div>
-
-            {/* Linha de Filtro por Nota TMDB e Ordenação */}
-            {!isActorList && (
-              <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 pt-1 border-t border-white/[0.05]">
-                {/* Seletor de Nota do TMDB */}
-                <div className="flex items-center gap-1.5 overflow-x-auto pb-1 horizontal-scroll touch-pan-x max-w-full scrollbar-none">
-                  <span className="text-[11px] font-bold text-white/50 uppercase tracking-wider flex items-center gap-1 shrink-0 mr-1">
-                    <Star className="w-3.5 h-3.5 text-amber-400 fill-amber-400" /> Nota TMDB:
-                  </span>
-                  {[
-                    { label: 'Todas', value: 0 },
-                    { label: '8.0+ ⭐', value: 8 },
-                    { label: '7.0+ ⭐', value: 7 },
-                    { label: '6.0+ ⭐', value: 6 },
-                    { label: '5.0+ ⭐', value: 5 },
-                  ].map((rate) => (
-                    <button
-                      key={rate.value}
-                      onClick={() => setMinRating(rate.value)}
-                      className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition-all shrink-0 cursor-pointer ${
-                        minRating === rate.value
-                          ? 'bg-indigo-600 text-white font-bold shadow-md shadow-indigo-600/20'
-                          : 'bg-[#14141c] border border-white/10 text-white/60 hover:text-white hover:bg-white/[0.04]'
-                      }`}
-                    >
-                      {rate.label}
-                    </button>
-                  ))}
-                </div>
-
-                {/* Ordenação e Limpar */}
-                <div className="flex items-center gap-2 self-end md:self-auto shrink-0">
-                  <div className="flex items-center gap-1.5 bg-[#14141c] border border-white/10 px-2.5 py-1 rounded-xl text-xs">
-                    <ArrowUpDown className="w-3.5 h-3.5 text-indigo-400" />
-                    <span className="text-white/40 font-medium">Ordenar:</span>
-                    <select
-                      value={sortBy}
-                      onChange={(e) => setSortBy(e.target.value as any)}
-                      className="bg-transparent text-white font-semibold focus:outline-none cursor-pointer pr-1"
-                    >
-                      <option value="default" className="bg-[#14141c] text-white">Ordem da Lista</option>
-                      <option value="rating_desc" className="bg-[#14141c] text-white">Maior Nota TMDB (10 → 0)</option>
-                      <option value="rating_asc" className="bg-[#14141c] text-white">Menor Nota TMDB (0 → 10)</option>
-                      <option value="title_asc" className="bg-[#14141c] text-white">Título (A - Z)</option>
-                      <option value="date_desc" className="bg-[#14141c] text-white">Mais Recentes</option>
-                    </select>
-                  </div>
-
-                  {(minRating > 0 || searchQuery || typeFilter !== 'all' || sortBy !== 'default') && (
-                    <button
-                      onClick={() => {
-                        setMinRating(0);
-                        setSearchQuery('');
-                        setTypeFilter('all');
-                        setSortBy('default');
-                      }}
-                      className="flex items-center gap-1 px-2.5 py-1 rounded-xl bg-white/[0.04] hover:bg-white/[0.08] text-white/50 hover:text-white text-xs border border-white/10 transition-colors cursor-pointer"
-                      title="Redefinir filtros"
-                    >
-                      <RotateCcw className="w-3 h-3" />
-                      Limpar
-                    </button>
-                  )}
-                </div>
+            {!isActorList && <>
+              <div className="lm-switch">
+                {(['all','movie','serie'] as const).map((kind,i)=>
+                  <button key={kind} aria-pressed={typeFilter===kind} onClick={()=>setTypeFilter(kind)}>
+                    {['Todos','Filmes','Séries'][i]}
+                  </button>)}
               </div>
-            )}
-          </div>
-        )}
+              <select aria-label="Nota mínima no TMDB" value={minRating} onChange={e=>setMinRating(Number(e.target.value))}>
+                <option value={0}>Todas as notas</option>
+                {[8,7,6,5].map(n=><option key={n} value={n}>TMDB {n}+</option>)}
+              </select>
+              <select aria-label="Ordenar lista" value={sortBy} onChange={e=>setSortBy(e.target.value as typeof sortBy)}>
+                <option value="default">Ordem da lista</option>
+                <option value="rating_desc">Maior nota</option>
+                <option value="rating_asc">Menor nota</option>
+                <option value="title_asc">Título de A a Z</option>
+                <option value="date_desc">Estreia mais recente</option>
+              </select>
+            </>}
+            {(searchQuery || minRating>0 || typeFilter!=='all' || sortBy!=='default') &&
+              <button className="lm-reset-list" onClick={()=>{
+                setSearchQuery('');setTypeFilter('all');setMinRating(0);setSortBy('default');
+              }}>Limpar filtros</button>}
+          </div>}
 
         {/* Content */}
         {!isActorList ? (
@@ -725,8 +591,8 @@ export const ListDetailsPage: React.FC = () => {
               )}
             </div>
           ) : (
-            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-4 sm:gap-6">
-              {filteredMedia.map((item) => (
+          <div className="lm-posters">
+              {filteredMedia.slice(0,visible).map((item) => (
                 <div key={`${item.type}-${item.id}`} className="relative group">
                   <MediaCard
                     id={item.id}
@@ -738,6 +604,7 @@ export const ListDetailsPage: React.FC = () => {
                     userRating={item.type === 'movie' ? movieRatings[item.id] || null : serieRatings[item.id] || null}
                   />
                   <button
+                    aria-label={"Remover "+item.title+" da lista"}
                     onClick={() => handleRemoveMediaItem(item.id, item.type)}
                     className="w-full mt-1.5 py-1 text-xs text-zinc-400 hover:text-red-400 bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 rounded-lg flex items-center justify-center gap-1 transition-colors cursor-pointer"
                   >
@@ -756,7 +623,7 @@ export const ListDetailsPage: React.FC = () => {
           </div>
         ) : (
           <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-4">
-            {filteredActors.map((actor) => (
+            {filteredActors.slice(0,visible).map((actor) => (
               <div
                 key={actor.id}
                 className="group relative flex flex-col rounded-xl overflow-hidden bg-zinc-900/60 border border-zinc-800/80 hover:border-zinc-700 transition-all"
@@ -788,6 +655,8 @@ export const ListDetailsPage: React.FC = () => {
             ))}
           </div>
         )}
+        {(isActorList ? filteredActors.length : filteredMedia.length)>visible &&
+          <LoadMore load={()=>setVisible(n=>n+24)} label="Ver mais itens"/>}
       </div>
     </div>
   );

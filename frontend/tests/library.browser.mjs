@@ -64,6 +64,18 @@ try {
       assert.equal(body.isPublic,undefined);
       return route.fulfill({json:{id:94,name:body.name,items:[],actors:[],createdAt:today,updatedAt:today}});
     }
+    if(path==='/movies/person/108')return route.fulfill({json:{
+      id:108,name:'Ana de Teste',birthday:'1980-01-01',known_for_department:'Atuação',
+      place_of_birth:'Belo Horizonte, Minas Gerais, Brasil',biography:'Começou a carreira no teatro e depois estreou no cinema. '.repeat(20)
+    }});
+    if(path==='/movies/person/108/credits')return route.fulfill({json:{cast:[
+      {...movie,media_type:'movie'},{...serie,media_type:'tv'}
+    ]}});
+    if(path==='/favorite/custom-lists/83')return route.fulfill({json:{
+      id:83,name:'Para assistir nas férias de dezembro',description:'Seleção de filmes e séries para o fim de semana.',
+      items:[{mediaType:'movie',mediaId:7,title,posterPath:'/a.jpg',voteAverage:7.5,releaseYear:'2025'},
+        {mediaType:'serie',mediaId:42,title:serie.name,posterPath:'/b.jpg',voteAverage:8.3,releaseYear:'2025'}]
+    }});
     if(path.startsWith('/movies/person/'))return route.fulfill({json:{
       page:1,total_pages:1,results:[{id:108,name:'Ana de Teste',known_for:[],known_for_department:'Acting'}]
     }});
@@ -77,7 +89,7 @@ try {
     };
     return route.fulfill({json:Object.hasOwn(values,path)?values[path]:[]});
   });
-  for(const [path,name] of [['/watchlist','watchlist'],['/favoritos','favoritos'],['/listas','listas'],['/listas/atores','atores'],['/avaliados','avaliados'],['/series/42/season/1','temporada']]){
+  for(const [path,name] of [['/atores/108','perfil'],['/listas/83','detalhes'],['/watchlist','watchlist'],['/favoritos','favoritos'],['/listas','listas'],['/listas/atores','atores'],['/avaliados','avaliados'],['/series/42/season/1','temporada']]){
     await page.setViewportSize({width:390,height:844});
     await page.goto(origin+path);
     await page.waitForLoadState('networkidle');
@@ -109,7 +121,33 @@ try {
       await page.getByRole('button',{name:/^Séries \(1\)/}).click();
       await expect(page.getByText('Estação polar',{exact:true}).first()).toBeVisible();
     }
+    if(name==='perfil'){
+      await page.getByRole('button',{name:'Ler biografia completa'}).click();
+      await page.getByRole('button',{name:'Recolher',exact:true}).click();
+      await page.locator('.lm-credit-tools').getByText('Filmes').click();
+      await expect(page.locator('.lm-posters article')).toHaveCount(1);
+    }
+    if(name==='detalhes'){
+      await page.getByLabel('Nota mínima no TMDB').selectOption('8');
+      await expect(page.locator('.lm-posters article')).toHaveCount(1);
+      await page.getByRole('button',{name:'Limpar filtros'}).click();
+      await expect(page.locator('.lm-posters article')).toHaveCount(2);
+    }
     if(name==='watchlist'){
+      await page.setViewportSize({width:320,height:560});
+      const dice=page.getByRole('button',{name:'Roleta',exact:true});
+      await dice.click();
+      const draw=page.getByRole('dialog',{name:'Roleta da watchlist'});
+      await draw.getByRole('button',{name:/Todos/}).click();
+      await draw.getByRole('button',{name:'Sortear',exact:true}).click();
+      await expect(draw.getByRole('link',{name:'Ver detalhes'})).toBeVisible();
+      const first=await draw.locator('h3').innerText();
+      await draw.getByText('Sortear outro').click();
+      await expect(draw.getByRole('link',{name:'Ver detalhes'})).toBeVisible();
+      assert.notEqual(first,await draw.locator('h3').innerText());
+      await page.screenshot({path:'test-results/roleta320.png'});
+      await page.keyboard.press('Escape');
+      await expect(dice).toBeFocused();
       await page.setViewportSize({width:1280,height:800});
       const avatar=page.getByRole('button',{name:'Menu da conta'});
       await avatar.click();
