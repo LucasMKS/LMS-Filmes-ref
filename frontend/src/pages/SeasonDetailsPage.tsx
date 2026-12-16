@@ -1,3 +1,4 @@
+import { Poster, SummaryText } from '../components/DetailIntro';
 import { RatingModal, EpisodeRatingModal } from '../components/DeferredDialogs';
 import { mapLimited } from '../utils/parallel';
 import { preferences } from '../utils/storage';
@@ -208,6 +209,8 @@ export const SeasonDetailsPage: React.FC = () => {
     );
   }
 
+  const total = season.episodes?.length || 0;
+  const seen = season.episodes?.filter(ep => watchedMap[ep.episode_number]).length || 0;
   return (
     <div className="lm-season">
       <div className="lm-wrap">
@@ -246,22 +249,14 @@ export const SeasonDetailsPage: React.FC = () => {
           <button onClick={() => {setHistoryState('loading'); void loadUserData();}}>Tentar novamente</button>
         </div>}
         {/* Season Header Banner */}
-        <div className="flex flex-col md:flex-row gap-6 items-start bg-zinc-900/40 border border-zinc-800/80 rounded-2xl p-6 mb-8 w-full min-w-0">
-          {season.poster_path && (
-            <div className="w-36 flex-shrink-0 mx-auto md:mx-0 rounded-xl overflow-hidden border border-zinc-800 bg-zinc-950">
-              <img
-                src={`https://image.tmdb.org/t/p/w342${season.poster_path}`}
-                alt={season.name}
-                className="w-full h-auto object-cover"
-              />
-            </div>
-          )}
+        <div className="lm-season-head">
+          {season.poster_path && <Poster key={season.poster_path} path={season.poster_path}/>}
           <div className="flex-1 w-full min-w-0 space-y-2">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
                 <h1 className="text-2xl sm:text-3xl font-black text-white">{season.name}</h1>
                 <p className="text-xs text-zinc-400 mt-0.5">
-                  Total de {season.episodes?.length || 0} episódios •{' '}
+                  {total} {total===1?'episódio':'episódios'} •{' '}
                   {season.air_date ? calendarDate(season.air_date) : 'Ano N/A'}
                 </p>
               </div>
@@ -285,15 +280,17 @@ export const SeasonDetailsPage: React.FC = () => {
               )}
             </div>
 
+            {isAuthenticated && historyState==='ready' && total>0 &&
+              <label className="lm-season-progress">{seen} de {total} vistos
+                <progress value={seen} max={total}/>
+              </label>}
             {seasonRating?.comment && (
               <p className="text-xs text-zinc-300 italic bg-zinc-950/60 border border-zinc-800/80 rounded-xl px-3 py-2">
                 "{seasonRating.comment}"
               </p>
             )}
 
-            <p className="text-zinc-300 text-sm leading-relaxed pt-1">
-              {hideSpoilers ? 'Sinopse oculta para evitar spoilers.' : season.overview || 'Nenhuma descrição disponível para esta temporada.'}
-            </p>
+            <SummaryText compact key={season.name+hideSpoilers} text={hideSpoilers ? 'Sinopse oculta para evitar spoilers.' : season.overview || 'Nenhuma descrição disponível para esta temporada.'}/>
           </div>
         </div>
 
@@ -333,7 +330,7 @@ export const SeasonDetailsPage: React.FC = () => {
                 )}
 
                 {/* Info & Details */}
-                <div className="flex-1 flex flex-col justify-between">
+                <div className="flex-1 min-w-0 flex flex-col justify-between">
                   <div>
                     <div className="flex items-start justify-between gap-2">
                       <div className="flex flex-wrap items-center gap-2">
@@ -398,20 +395,18 @@ export const SeasonDetailsPage: React.FC = () => {
                       )}
                     </div>
 
-                    <p className="text-xs text-zinc-300 line-clamp-2 leading-relaxed">
-                      {hidden ? 'Sinopse disponível após assistir.' : ep.overview || 'Sem descrição para este episódio.'}
-                    </p>
+                      <SummaryText compact key={String(hidden)} text={hidden ? 'Sinopse disponível após assistir.' : ep.overview || 'Sem descrição para este episódio.'}/>
                   </div>
 
                   {/* Episode Rating Action */}
                   <div className="flex flex-wrap gap-2 items-center justify-between pt-3 mt-2 border-t border-zinc-800/60">
                     {ratingObj ? (
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
                         <span className="text-xs font-bold text-amber-400 flex items-center gap-1">
                           <Star className="w-3.5 h-3.5 fill-amber-400" /> Minha Nota: {ratingObj.rating}/10
                         </span>
                         {!hidden && ratingObj.comment && (
-                          <span className="text-[11px] text-zinc-400 italic truncate max-w-xs">
+                          <span className="text-[11px] text-zinc-400 italic">
                             "{ratingObj.comment}"
                           </span>
                         )}

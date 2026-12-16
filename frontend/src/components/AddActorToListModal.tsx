@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { X, Plus, Trash2, Users, FolderPlus } from 'lucide-react';
 import { actorListApi } from '../services/api';
 import { ActorList } from '../types';
-import { toast } from 'sonner';
+import { Modal } from './Modal';
 
 interface AddActorToListModalProps {
   isOpen: boolean;
@@ -28,17 +28,12 @@ export const AddActorToListModal: React.FC<AddActorToListModalProps> = ({
   const [creating, setCreating] = useState(false);
   const [processingListId, setProcessingListId] = useState<number | null>(null);
 
-  useEffect(() => {
-    if (isOpen) {
-      loadLists();
-      document.body.style.overflow = 'hidden';
-    } else {
-      document.body.style.overflow = '';
-    }
-    return () => {
-      document.body.style.overflow = '';
-    };
-  }, [isOpen]);
+  const [message,setMessage]=useState('');
+  const busy=creating || processingListId!==null;
+  const close=()=>{ if (!busy) onClose(); };
+  useEffect(()=>{
+    if(isOpen) { setMessage(''); loadLists(); }
+  },[isOpen]);
 
   const loadLists = async () => {
     setLoading(true);
@@ -46,7 +41,7 @@ export const AddActorToListModal: React.FC<AddActorToListModalProps> = ({
       const res = await actorListApi.getUserLists();
       setLists(res.data);
     } catch (err) {
-      toast.error('Erro ao carregar listas de atores');
+      setMessage('Erro ao carregar listas de atores');
     } finally {
       setLoading(false);
     }
@@ -62,12 +57,12 @@ export const AddActorToListModal: React.FC<AddActorToListModalProps> = ({
         name: newListName.trim(),
         description: newListDesc.trim() || undefined,
       });
-      toast.success('Lista de atores criada!');
+      setMessage('Lista de atores criada!');
       setNewListName('');
       setNewListDesc('');
       setLists([res.data, ...lists]);
     } catch (err) {
-      toast.error('Erro ao criar lista');
+      setMessage('Erro ao criar lista');
     } finally {
       setCreating(false);
     }
@@ -86,7 +81,7 @@ export const AddActorToListModal: React.FC<AddActorToListModalProps> = ({
         profilePath,
         department,
       });
-      toast.success(`"${actorName}" adicionado à lista de atores!`);
+      setMessage(`"${actorName}" adicionado à lista de atores!`);
       if (res.data) {
         setLists((prev) => prev.map((l) => (l.id === listId ? res.data : l)));
       } else {
@@ -112,7 +107,7 @@ export const AddActorToListModal: React.FC<AddActorToListModalProps> = ({
         );
       }
     } catch (err: any) {
-      toast.error(err.response?.data?.message || 'Ator já está na lista ou erro');
+      setMessage(err.response?.data?.message || 'Ator já está na lista ou erro');
     } finally {
       setProcessingListId(null);
     }
@@ -122,7 +117,7 @@ export const AddActorToListModal: React.FC<AddActorToListModalProps> = ({
     setProcessingListId(listId);
     try {
       await actorListApi.removeActor(listId, actorId);
-      toast.info(`"${actorName}" removido da lista de atores!`);
+      setMessage(`"${actorName}" removido da lista de atores!`);
       setLists((prev) =>
         prev.map((l) =>
           l.id === listId
@@ -134,7 +129,7 @@ export const AddActorToListModal: React.FC<AddActorToListModalProps> = ({
         )
       );
     } catch (err: any) {
-      toast.error(err.response?.data?.message || 'Erro ao remover ator da lista');
+      setMessage(err.response?.data?.message || 'Erro ao remover ator da lista');
     } finally {
       setProcessingListId(null);
     }
@@ -143,7 +138,7 @@ export const AddActorToListModal: React.FC<AddActorToListModalProps> = ({
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/80 backdrop-blur-sm overflow-y-auto">
+    <Modal title="Adicionar artista à lista" className="lm-add-list lm-artist-picker" close={close}>
       <div className="relative w-full max-w-md bg-zinc-950 border border-zinc-800 rounded-2xl p-4 sm:p-6 shadow-2xl max-h-[90dvh] overflow-y-auto">
         <div className="flex items-center justify-between pb-4 border-b border-zinc-800">
           <div className="flex items-center gap-2">
@@ -151,7 +146,7 @@ export const AddActorToListModal: React.FC<AddActorToListModalProps> = ({
             <h3 className="text-base font-bold text-white">Adicionar Ator à Lista</h3>
           </div>
           <button
-            onClick={onClose}
+            aria-label="Fechar" disabled={busy} onClick={close}
             className="p-1 rounded-lg text-zinc-400 hover:text-white hover:bg-zinc-800 cursor-pointer"
           >
             <X className="w-5 h-5" />
@@ -163,6 +158,7 @@ export const AddActorToListModal: React.FC<AddActorToListModalProps> = ({
             Adicionando <span className="font-semibold text-zinc-200">"{actorName}"</span> para:
           </p>
 
+          <p role="status">{message}</p>
           <div className="max-h-48 overflow-y-auto space-y-2 pr-1">
             {loading ? (
               <p className="text-xs text-zinc-500 text-center py-4">Carregando listas...</p>
@@ -171,7 +167,7 @@ export const AddActorToListModal: React.FC<AddActorToListModalProps> = ({
             ) : (
               lists.map((list) => {
                 const inList = isActorInList(list);
-                const isBusy = processingListId === list.id;
+                const isBusy = busy;
 
                 return (
                   <div
@@ -218,14 +214,14 @@ export const AddActorToListModal: React.FC<AddActorToListModalProps> = ({
             <div className="flex gap-2">
               <input
                 type="text"
-                placeholder="Nome da lista de atores..."
+                aria-label="Nome da lista de atores" placeholder="Nome da lista"
                 value={newListName}
                 onChange={(e) => setNewListName(e.target.value)}
                 className="flex-1 bg-zinc-900/90 border border-zinc-800 rounded-lg px-3 py-1.5 text-xs text-zinc-100 placeholder-zinc-500 focus:outline-none focus:border-indigo-500/80 focus:ring-1 focus:ring-indigo-500/20"
               />
               <button
                 type="submit"
-                disabled={creating || !newListName.trim()}
+                disabled={busy || !newListName.trim()}
                 className="px-3.5 py-1.5 bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold rounded-lg disabled:opacity-50 cursor-pointer transition-colors"
               >
                 {creating ? 'Criando...' : 'Criar'}
@@ -234,6 +230,6 @@ export const AddActorToListModal: React.FC<AddActorToListModalProps> = ({
           </form>
         </div>
       </div>
-    </div>
+    </Modal>
   );
 };

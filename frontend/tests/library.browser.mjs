@@ -14,8 +14,8 @@ const movies=[{movieId:7,rating:9,ratedAt:today,addedAt:today,createdAt:today}];
 const series=[{serieId:'42',rating:8,status:'PLAN_TO_WATCH',ratedAt:today,createdAt:today,addedAt:today}];
 const tracked = {...series[0],serieId:'82',status:'COMPLETED'};
 const episodes=Array.from({length:8},(_,i)=>({episode_number:i+1,air_date:i===7?'2100-12-01':today,
-  name:'Capítulo '+(i+1),overview:'Uma mensagem da base muda a missão.',runtime:45, vote_average:7.7}));
-const season={name:'Primeira temporada',season_number:1,episodes,overview:'Os primeiros dias na estação.',air_date:today};
+  name:'Capítulo '+(i+1),overview:'Uma mensagem da base muda a missão. '.repeat(8),runtime:45, vote_average:7.7}));
+const season={poster_path:'/season.jpg',name:'Primeira temporada',season_number:1,episodes,overview:'Os primeiros dias na estação.',air_date:today};
 const episodeRatings=Array.from({length:32},(_,i)=>({id:i+1,serieId:'42',seasonNumber:i+1,episodeNumber:2,rating:8,ratedAt:today}));
 const errors=[],writes=[],seasonCalls=[];
 let busy=0, peak=0, firstTry=true, large=false, batchBusy=0, batchPeak=0, batchCount=0;
@@ -122,6 +122,10 @@ try {
       await expect(page.getByText('Estação polar',{exact:true}).first()).toBeVisible();
     }
     if(name==='perfil'){
+      await page.getByRole('button',{name:/Adicionar às Minhas Listas/i}).click();
+      await expect(page.getByRole('dialog')).toBeVisible();
+      await page.keyboard.press('Escape');
+      await expect(page.getByRole('dialog')).toHaveCount(0);
       await page.getByRole('button',{name:'Ler biografia completa'}).click();
       await page.getByRole('button',{name:'Recolher',exact:true}).click();
       await page.locator('.lm-credit-tools').getByText('Filmes').click();
@@ -187,6 +191,9 @@ try {
       assert.ok(peak<=3);
     }
     if(name==='temporada'){
+      const firstEpisode=page.locator('.lm-episode').first();
+      await firstEpisode.getByText('Ler sinopse completa').click();
+      await firstEpisode.getByText('Recolher sinopse').click();
       await page.setViewportSize({width:390,height:844});
       await page.getByRole('button',{name:'Avaliar Episódio'}).first().click();
       await expect(page.getByRole('dialog')).toBeVisible();

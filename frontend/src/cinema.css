@@ -586,3 +586,58 @@ html:has(dialog[open]) { overflow:hidden }
   .lm-rolling { animation:lm-roll .55s ease-out }
   @keyframes lm-roll { to { transform:rotate(360deg) } }
 }
+
+/* Fichas e capítulos */
+.lm-people,.lm-recommendations { min-width:0; margin-top:clamp(24px,4vw,44px) }
+.lm-body .lm-people { margin-top:0 }
+.lm-people header,.lm-people header div { display:flex; align-items:center; gap:6px }
+.lm-people header { justify-content:space-between; margin-bottom:12px }
+.lm-people h3,.lm-recommendations h3,.lm-overview h3 { font-size:clamp(17px,2vw,20px); font-weight:750; letter-spacing:-.02em }
+.lm-people button { display:grid; place-items:center; width:42px; height:42px; border:1px solid var(--lm-line); background:var(--lm-card); border-radius:50% }
+.lm-portraits { display:flex; gap:clamp(12px,2vw,20px); overflow-x:auto; padding:3px 3px 12px; scroll-snap-type:x proximity; scrollbar-width:thin }
+.lm-portraits a { flex:0 0 clamp(96px,13vw,138px); scroll-snap-align:start; font-size:14px }
+.lm-portraits a>:first-child { width:100%; height:auto; aspect-ratio:4/5; object-fit:cover; border-radius:13px; margin-bottom:8px }
+.lm-portraits strong,.lm-portraits span:last-child { display:block; line-height:1.35 }
+.lm-portraits span:last-child { color:var(--lm-muted); margin-top:4px; font-size:13px }
+.lm-people :is(button,a):hover,.lm-summary-short button,.lm-overview button { color:var(--lm-gold) }
+.lm-summary-short p { color:#c4cad8; font-size:14px; line-height:1.6 }
+.lm-summary-short button,.lm-overview button { padding:0; min-height:42px; font-size:14px; font-weight:600 }
+.lm-season-head { display:flex; align-items:start; gap:20px; border:1px solid var(--lm-line); background:var(--lm-card); padding:clamp(14px,3vw,24px); border-radius:18px; margin-bottom:24px }
+.lm-season-head .lm-cover { width:clamp(80px,18vw,144px); flex:none }
+.lm-season-progress { display:flex; align-items:center; gap:14px; font-size:13px }
+.lm-season-progress progress { flex:1; min-width:0; height:7px; accent-color:var(--lm-gold) }
+.lm-episode [aria-pressed] { flex:none }
+.lm-episode [aria-pressed=true] svg { color:inherit }
+.lm-random-actor { width:min(100%,512px) }
+.lm-artist-picker input { min-width:0; font-size:16px }
+.lm-artist-picker [role=status] { color:var(--lm-gold); font-size:14px }
+.lm-artist-picker [role=status]:empty { display:none }
+.lm-modal :is(input,textarea,select) { max-width:100% }
+@media(max-width:699px) {
+  .lm-season-head:has(.lm-cover) { display:grid; grid-template-columns:24vw minmax(0,1fr); gap:12px }
+  .lm-season-head .lm-cover { width:100% }
+  .lm-season-head:has(.lm-cover)>div:last-child { display:contents }
+  .lm-season-head:has(.lm-cover)>div:last-child>* { grid-column:1/-1; margin:0 }
+  .lm-season-head:has(.lm-cover)>div:last-child>div:first-child { grid-column:2; display:flex; flex-direction:column; align-items:start }
+  .lm-season-head h1 { font-size:21px }
+  .lm-season-head [data-rate] { padding:8px; font-size:13px; max-width:100%; align-self:start }
+  .lm-modal :is(input:not([type=range]),textarea,select) { font-size:16px }
+}
+@media(max-width:420px) {
+  .lm-episode { padding:12px }
+  .lm-episode [aria-pressed] { font-size:12px; padding-inline:8px }
+}
+
+.lm-season-progress progress { appearance:none; background:var(--lm-line); border:0; border-radius:8px; overflow:hidden }
+.lm-season-progress progress::-webkit-progress-bar { background:transparent }
+.lm-season-progress progress::-webkit-progress-value { background:var(--lm-gold); border-radius:8px }
+.lm-season-progress progress::-moz-progress-bar { background:var(--lm-gold) }
+.lm-favorite-label { display:none }
+@media(max-width:540px) {
+  .lm-detail-buttons { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); align-items:stretch }
+  .lm-detail-buttons button { display:flex; align-items:center; gap:6px; padding-inline:6px; line-height:1.35 }
+  .lm-detail-buttons button:has(.lucide-play) { grid-column:1/-1; order:1 }
+  .lm-detail-buttons svg { flex:none }
+  .lm-detail-buttons .lucide-list-plus { color:var(--lm-gold) }
+  .lm-favorite-label { display:inline; font-weight:600 }
+}

@@ -1,7 +1,7 @@
 import { CatalogImage } from '../components/CatalogImage';
 import { useQuery } from '@tanstack/react-query';
 import { RatingModal, AddToListModal } from '../components/DeferredDialogs';
-import { Backdrop, Poster, TitleIntro, Trailer } from '../components/DetailIntro';
+import { Backdrop, CastRail, SummaryText, Poster, TitleIntro, Trailer } from '../components/DetailIntro';
 import { calendarYear } from '../utils/calendar';
 import { officialSite } from '../utils/links';
 import React, { useState, useEffect, useRef } from 'react';
@@ -520,9 +520,10 @@ export const SerieDetailsPage: React.FC = () => {
                     ? 'bg-red-500/20 border-red-500/50 text-red-500 hover:bg-red-500/30'
                     : 'bg-zinc-900 border-zinc-800 text-zinc-400 hover:text-white hover:bg-zinc-800'
                 }`}
+                aria-label={isFavorite ? 'Remover dos favoritos' : 'Adicionar aos favoritos'}
                 title={isFavorite ? 'Remover dos favoritos' : 'Adicionar aos favoritos'}
               >
-                <Heart className={`w-4 h-4 ${isFavorite ? 'fill-red-500' : ''}`} />
+                <Heart className={`w-4 h-4 ${isFavorite ? 'fill-red-500' : ''}`} /><span className="lm-favorite-label">{isFavorite?'Favoritado':'Favoritar'}</span>
               </button>
 
               {/* Add to Custom List */}
@@ -562,12 +563,7 @@ export const SerieDetailsPage: React.FC = () => {
             </div>
 
             {/* Overview */}
-            <div className="lm-overview">
-              <h3 className="text-base font-bold text-white">Sinopse</h3>
-              <p className="text-zinc-300 text-sm sm:text-base leading-relaxed">
-                {serie.overview || 'Nenhuma sinopse disponível em português.'}
-              </p>
-            </div>
+            <SummaryText key={serie.id} text={serie.overview || 'Nenhuma sinopse disponível em português.'}/>
 
             {!!serie.seasons?.length && <div className="pt-4 lm-seasons">
               <h2 className="text-xl sm:text-2xl font-bold text-white mb-4 flex items-center gap-2">
@@ -627,42 +623,15 @@ export const SerieDetailsPage: React.FC = () => {
 
             {/* Cast Carousel */}
             {serie.credits?.cast && serie.credits.cast.length > 0 && (
-              <div className="pt-4 w-full min-w-0 max-w-full overflow-hidden">
-                <h3 className="text-xl font-bold text-white mb-4">Elenco Principal</h3>
-                <div className="flex gap-4 overflow-x-auto pb-4 scrollbar-thin scrollbar-thumb-zinc-800 horizontal-scroll touch-pan-x w-full max-w-full">
-                  {serie.credits.cast.slice(0, 15).map((actor) => (
-                    <Link
-                      key={actor.id}
-                      to={`/atores/${actor.id}`}
-                      className="flex-shrink-0 w-28 group text-center"
-                    >
-                      <div className="w-28 h-36 rounded-xl overflow-hidden bg-zinc-900 border border-zinc-800 group-hover:border-indigo-500/50 transition-colors">
-                        <CatalogImage person loading="lazy" decoding="async"
-                          src={
-                            actor.profile_path
-                              ? `https://image.tmdb.org/t/p/w185${actor.profile_path}`
-                              : ''
-                          }
-                          alt={actor.name}
-                          className="w-full h-full object-cover group-hover:scale-105 transition-transform"
-                        />
-                      </div>
-                      <p className="text-xs font-semibold text-zinc-200 mt-2 truncate group-hover:text-indigo-300">
-                        {actor.name}
-                      </p>
-                      <p className="text-[11px] text-zinc-500 truncate">{actor.character}</p>
-                    </Link>
-                  ))}
-                </div>
-              </div>
+            <CastRail cast={serie.credits.cast}/>
             )}
           </div>
         </div>
 
         {/* Recommendations */}
         {recommendations.length > 0 && (
-          <div className="mt-16 w-full min-w-0">
-            <h3 className="text-xl font-bold text-white mb-4">Séries Semelhantes</h3>
+          <div className="lm-recommendations">
+            <h3 className="text-xl font-bold text-white mb-4">Séries semelhantes</h3>
             <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-4 w-full">
               {recommendations.slice(0, 6).map((rec) => (
                 <MediaCard

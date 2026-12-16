@@ -1,8 +1,9 @@
-import { useState } from 'react';
-import { ArrowLeft, Film, Star, Tv, X } from 'lucide-react';
-import { useNavigate } from 'react-router-dom';
+import { CatalogImage } from './CatalogImage';
+import { useRef, useState } from 'react';
+import { ArrowLeft, ChevronLeft, ChevronRight, Film, Star, Tv, X } from 'lucide-react';
+import { Link, useNavigate } from 'react-router-dom';
 import { calendarDate, calendarYear } from '../utils/calendar';
-import type { TmdbMovie, TmdbSerie } from '../types';
+import type { TmdbCast, TmdbMovie, TmdbSerie } from '../types';
 import { Modal } from './Modal';
 
 type Title = TmdbMovie | TmdbSerie;
@@ -69,4 +70,43 @@ export function Trailer({ video, close }: {video:string, close:()=>void}) {
     <iframe title="Trailer no YouTube" referrerPolicy="strict-origin" src={'https://www.youtube-nocookie.com/embed/'+encodeURIComponent(video)+'?autoplay=1'}
       allow="accelerometer; autoplay; encrypted-media; picture-in-picture" allowFullScreen/>
   </Modal>;
+}
+
+export function SummaryText({ text, compact=false }: {text:string; compact?:boolean}) {
+  const [expanded,setExpanded]=useState(false);
+  const limit=compact ? 165 : 400;
+  const long=text.length>limit+40;
+  const preview=long && !expanded ? text.slice(0,limit).replace(/ +[^ ]*$/, '')+'…' : text;
+  return <div className={compact?'lm-summary-short':'lm-overview'}>
+    {!compact && <h3>Sinopse</h3>}
+    <p>{preview}</p>
+    {long && <button type="button" aria-expanded={expanded} onClick={()=>setExpanded(!expanded)}>
+      {expanded?'Recolher sinopse':'Ler sinopse completa'}
+    </button>}
+  </div>;
+}
+
+export function CastRail({ cast }: {cast:TmdbCast[]}) {
+  const rail=useRef<HTMLDivElement>(null);
+  function move(direction:number) {
+    const el=rail.current;
+    if(el) el.scrollBy({left:direction*el.clientWidth*.85,behavior:window.matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'});
+  }
+  return <section className="lm-people" aria-label="Elenco principal">
+    <header>
+      <h3>Elenco principal</h3>
+      {cast.length>2 && <div>
+        <button aria-label="Elenco anterior" onClick={()=>move(-1)}><ChevronLeft size={19}/></button>
+        <button aria-label="Próximos artistas" onClick={()=>move(1)}><ChevronRight size={19}/></button>
+      </div>}
+    </header>
+    <div ref={rail} className="lm-portraits">
+      {cast.slice(0,15).map((actor,index)=><Link key={actor.id+'-'+index} to={'/atores/'+actor.id}>
+        <CatalogImage person loading="lazy" decoding="async" alt=""
+          src={actor.profile_path?'https://image.tmdb.org/t/p/w185'+actor.profile_path:''}/>
+        <strong>{actor.name}</strong>
+        <span>{actor.character}</span>
+      </Link>)}
+    </div>
+  </section>;
 }

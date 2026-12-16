@@ -1950,7 +1950,7 @@ export const ActorsPage: React.FC = () => {
       {/* MODAL: ESCOLHER ALEATÓRIO (SORTEIO) */}
       {/* ========================================================================= */}
       {isRandomModalOpen && randomItem && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/85 backdrop-blur-md animate-in fade-in duration-200">
+        <Modal title="Sorteio" className="lm-random-actor" close={()=>setIsRandomModalOpen(false)}>
           <div className="relative bg-[#12121a] border border-amber-500/40 text-white rounded-3xl overflow-hidden w-full max-w-lg shadow-2xl shadow-amber-950/30 flex flex-col">
             {/* Backdrop com Glow */}
             {randomItem.backdrop_path && (
@@ -1980,7 +1980,7 @@ export const ActorsPage: React.FC = () => {
                 </div>
               </div>
               <button
-                onClick={() => setIsRandomModalOpen(false)}
+                aria-label="Fechar sorteio" onClick={() => setIsRandomModalOpen(false)}
                 className="text-white/40 hover:text-white transition-colors p-1.5 rounded-lg hover:bg-white/5 cursor-pointer"
               >
                 <X className="w-5 h-5" />
@@ -2080,7 +2080,7 @@ export const ActorsPage: React.FC = () => {
               </div>
             </div>
           </div>
-        </div>
+        </Modal>
       )}
 
       {/* MODAL: CRIAR LISTA DE ATORES */}

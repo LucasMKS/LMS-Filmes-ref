@@ -46,6 +46,8 @@ try {
         Object.assign(item,{status:'Returning Series',number_of_seasons:3,number_of_episodes:32,
           seasons:[1,2,3].map(n=>({id:n,season_number:n,name:'Temporada '+n,episode_count:n===3?12:10,air_date:(2025+n)+'-01-01'}))});
       } else Object.assign(item,{runtime:112});
+      item.overview=(item.overview+' ').repeat(5);
+      item.credits.cast=Array.from({length:15},(_,id)=>({id:id+1,name:'Artista '+id,character:'Tripulante da estação'}));
       return route.fulfill({json:item});
     }
     const number=Number(u.searchParams.get('page')||1);
@@ -56,6 +58,12 @@ try {
     await page.setViewportSize({width:390,height:844});
     await page.goto(origin+path);
     await page.waitForLoadState('networkidle');
+    if(path.endsWith('/1') && !process.env.BASELINE){
+      await expect(page.locator('.lm-portraits a')).toHaveCount(15);
+      await page.getByText('Ler sinopse completa').click();
+      await page.getByText('Recolher sinopse').click();
+      await page.evaluate(()=>scrollTo(0,0));
+    }
     if(path==='/filmes/1') await expect(page.getByText('01/01/2026',{exact:true})).toBeVisible();
     if(path==='/series/1') await expect(page.getByText('2026 – presente')).toBeVisible();
     if(path==='/') {
@@ -128,7 +136,8 @@ try {
     await page.getByRole('button',{name:'Filtros'}).click();
     await page.getByLabel('Gênero',{exact:true}).selectOption('18');
     await expect(page.locator('.lm-posters article')).toHaveCount(3);
-    await page.getByRole('button',{name:'Buscar mais títulos'}).click();
+    // A rolagem de click() pode disparar a carga automática antes do clique.
+    await page.getByRole('button',{name:'Buscar mais títulos'}).press('Enter');
     await expect(page.locator('.lm-posters article')).toHaveCount(4);
     await page.getByLabel('Gênero',{exact:true}).selectOption('80');
     await expect(page.getByText('Nenhuma correspondência neste grupo.')).toBeVisible();
