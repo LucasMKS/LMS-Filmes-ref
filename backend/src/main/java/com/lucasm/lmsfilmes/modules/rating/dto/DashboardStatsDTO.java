@@ -1,25 +1,14 @@
 package com.lucasm.lmsfilmes.modules.rating.dto;
 
-import lombok.AllArgsConstructor;
-import lombok.Builder;
-import lombok.Data;
-import lombok.NoArgsConstructor;
+import java.util.List;
 
-import java.io.Serializable;
-
-@Data
-@Builder
-@NoArgsConstructor
-@AllArgsConstructor
-public class DashboardStatsDTO implements Serializable {
-    private static final long serialVersionUID = 1L;
-
-    private long totalMovies;
-    private long totalSeries;
-    private long totalEpisodesWatched;
-    private long estimatedMinutesSpent;
-    private long estimatedHoursSpent;
-    private long estimatedDaysSpent;
-    private Double averageMovieRating;
-    private Double averageSerieRating;
+public record DashboardStatsDTO(
+        long totalMovies, long totalMoviesRated, long totalSeries, long totalEpisodesWatched,
+        long estimatedMinutesSpent, long estimatedHoursSpent, long estimatedDaysSpent,
+        double averageMovieRating, double averageSerieRating, double averageRating,
+        List<Integer> years, List<Band> distribution, List<RecentTitle> recent, Library library
+) {
+    public record Band(int bucket, long movies, long series) {}
+    public record RecentTitle(String type, String id, String title, String posterPath, double rating) {}
+    public record Library(long watchlist, long tracking, long lists, long items) {}
 }

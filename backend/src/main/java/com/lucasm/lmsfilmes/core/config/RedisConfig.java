@@ -83,7 +83,6 @@ public class RedisConfig implements CachingConfigurer {
 
         // User Lookups & Stats
         cacheConfigurations.put("userIdByEmail", defaultConfig.entryTtl(Duration.ofHours(12)));
-        cacheConfigurations.put("dashboardStats", defaultConfig.entryTtl(Duration.ofMinutes(10)));
         cacheConfigurations.put("mediaBalance", defaultConfig.entryTtl(Duration.ofMinutes(10)));
         cacheConfigurations.put("mediaBalanceSummary", defaultConfig.entryTtl(Duration.ofMinutes(10)));
 

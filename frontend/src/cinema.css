@@ -641,3 +641,9 @@ html:has(dialog[open]) { overflow:hidden }
   .lm-detail-buttons .lucide-list-plus { color:var(--lm-gold) }
   .lm-favorite-label { display:inline; font-weight:600 }
 }
+
+.lm-account-dropdown { max-height:calc(100dvh - 84px); overflow-y:auto }
+.lm-stats-link,.lm-ratings-tags button { min-height:44px; display:inline-flex; justify-content:center; align-items:center; gap:7px; padding:8px 12px; border-radius:10px; color:var(--lm-gold); font-size:14px; font-weight:620; background:#ffbe5412; border:1px solid #ffbe5438 }
+.lm-stats-link:hover,.lm-ratings-tags button:hover { background:#ffbe5426 }
+.lm-ratings-tags { display:flex; flex-wrap:wrap; gap:8px; margin:-8px 0 20px }
+@media (max-width:480px) { .lm-stats-link { flex:1 } }

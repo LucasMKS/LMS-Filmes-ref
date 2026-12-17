@@ -375,7 +375,8 @@ export const actorListsApi = actorListApi;
 
 // --- DASHBOARD & STATS API ---
 export const dashboardApi = {
-  getStats: async () => apiClient.get<DashboardStats>('/rate/dashboard/stats'),
+  getStats: (year: number | undefined, signal: AbortSignal) =>
+    apiClient.get<DashboardStats>('/rate/dashboard/stats', {params:{year}, signal}),
 };
 
 export const mediaStatsApi = {

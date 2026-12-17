@@ -1,267 +1,277 @@
-import React, { useState, useEffect } from 'react';
-import { dashboardApi, mediaStatsApi, ratingApi, customListApi, watchlistApi } from '../services/api';
-import { DashboardStats, MediaBalance, RatedMovie, RatedSerie } from '../types';
-import { 
-  BarChart2, 
-  Film, 
-  Tv, 
-  CheckCircle2, 
-  Clock, 
-  Star, 
-  Layers, 
-  TrendingUp, 
-  Award,
-  ListVideo,
-  FolderHeart,
-  Sparkles
+import { useState } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
+import { useQuery } from '@tanstack/react-query';
+import {
+  ArrowRight, ArrowUpRight, Bookmark, CalendarDays, ChevronDown, ChevronRight,
+  CirclePlay, Clock3, Film, Layers, Radio, RefreshCw, Star, Tv, X
 } from 'lucide-react';
-import { toast } from 'sonner';
+import { CatalogImage } from '../components/CatalogImage';
+import { useAuthStore } from '../store/useAuthStore';
+import { dashboardApi } from '../services/api';
+import type { DashboardStats } from '../types';
+import { ratingsLink, scoreLabel, statsYear, type Scope } from '../utils/stats';
+import './dashboard.css';
 
-export const DashboardPage: React.FC = () => {
-  const [stats, setStats] = useState<DashboardStats | null>(null);
-  const [balance, setBalance] = useState<MediaBalance | null>(null);
-  const [watchlistCount, setWatchlistCount] = useState(0);
-  const [customListsCount, setCustomListsCount] = useState(0);
-  const [customListItemsCount, setCustomListItemsCount] = useState(0);
-  const [loading, setLoading] = useState(true);
+const number = new Intl.NumberFormat('pt-BR');
+const decimal = new Intl.NumberFormat('pt-BR', {minimumFractionDigits:1, maximumFractionDigits:1});
+const count = (n:number, singular:string, plural:string) => number.format(n)+' '+(n===1?singular:plural);
+type Report = {stats:DashboardStats; year?:number};
 
-  useEffect(() => {
-    loadDashboardData();
-  }, []);
+function Reel() {
+  return <svg className="ds-reel" viewBox="0 0 202 180" fill="none" stroke="currentColor" aria-hidden>
+    <g transform="translate(136 87) rotate(-22)">
+      {[86,82,75,19,13,6].map(r=><circle key={r} r={r} strokeWidth={r===82?3:1.6}/>)}
+      {Array.from({length:6},(_,i)=><g key={i} transform={'rotate('+60*i+')'}>
+        <circle cy="-49" r="20" strokeWidth="2.5"/>
+        <circle cy="-49" r="16"/>
+        <circle cy="-26" r="2.6" transform="rotate(30)" fill="currentColor"/>
+      </g>)}
+    </g>
+    <path d="M-16 129 Q23 107 70 142 T163 169" strokeWidth="3"/>
+    <path d="M-16 137 Q23 115 70 150 T163 177" strokeWidth="4" strokeDasharray="5 5"/>
+    <path d="M-16 142 Q23 120 70 155 T163 182" strokeWidth="2"/>
+  </svg>;
+}
 
-  const loadDashboardData = async () => {
-    setLoading(true);
-    try {
-      const [statsRes, balRes, watchMRes, watchSRes, listsRes] = await Promise.allSettled([
-        dashboardApi.getStats(),
-        mediaStatsApi.getBalance(),
-        watchlistApi.getUserMovies(),
-        watchlistApi.getUserSeries(),
-        customListApi.getUserLists(),
-      ]);
-
-      if (statsRes.status === 'fulfilled') {
-        setStats(statsRes.value.data);
-      }
-      if (balRes.status === 'fulfilled') {
-        setBalance(balRes.value.data);
-      }
-      const mCount = watchMRes.status === 'fulfilled' ? (watchMRes.value.data || []).length : 0;
-      const sCount = watchSRes.status === 'fulfilled' ? (watchSRes.value.data || []).length : 0;
-      setWatchlistCount(mCount + sCount);
-
-      if (listsRes.status === 'fulfilled') {
-        const lists = listsRes.value.data || [];
-        setCustomListsCount(lists.length);
-        const totalItems = lists.reduce((acc: number, l: any) => acc + (l.items?.length || 0), 0);
-        setCustomListItemsCount(totalItems);
-      }
-    } catch {
-      toast.error('Erro ao carregar estatísticas');
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  if (loading) {
-    return (
-      <div className="min-h-screen flex items-center justify-center">
-        <div className="w-10 h-10 border-4 border-amber-500 border-t-transparent rounded-full animate-spin" />
+function Overview({stats:s,year}:Report) {
+  const [open,setOpen] = useState(false);
+  const hours = Math.floor(s.estimatedMinutesSpent / 60);
+  const minutes = s.estimatedMinutesSpent % 60;
+  const repeats = s.totalMovies-s.totalMoviesRated;
+  return <section aria-label="Resumo do período">
+    <div className="ds-ticket">
+      <div className="ds-time">
+        <Reel/>
+        <h2><Clock3 size={18}/>Tempo de tela estimado</h2>
+        <p className={hours>=10000?'ds-long':undefined}>
+          {(!!hours || !minutes) && <>{number.format(hours)}<span>h</span></>}
+          {!!minutes && <> {minutes}<span>min</span></>}
+        </p>
+        <button aria-expanded={open} aria-controls="ds-explain" onClick={()=>setOpen(!open)}>
+          Como calculamos <ChevronDown size={15}/>
+        </button>
       </div>
-    );
-  }
-
-  const moviePercent = balance?.moviePercentage || 50;
-  const seriePercent = balance?.seriePercentage || 50;
-
-  return (
-    <div className="min-h-screen pb-16 pt-6">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        {/* Header */}
-        <div className="mb-8">
-          <h1 className="text-2xl sm:text-3xl font-black text-white flex items-center gap-2">
-            <BarChart2 className="w-7 h-7 text-amber-400" />
-            Estatísticas de Consumo
-          </h1>
-          <p className="text-xs sm:text-sm text-zinc-400 mt-1">
-            Métricas detalhadas sobre seus hábitos de cinema, maratonas e notas médias
-          </p>
+      <div className="ds-kpis">
+        <Link to={ratingsLink('filmes',year)}>
+          <Film/><strong>{number.format(s.totalMoviesRated)}</strong>
+          <span>{s.totalMoviesRated===1?'Filme avaliado':'Filmes avaliados'}</span>
+          <ArrowUpRight size={15}/>
+        </Link>
+        <Link to={ratingsLink('series',year)}>
+          <Tv/><strong>{number.format(s.totalSeries)}</strong>
+          <span>{s.totalSeries===1?'Série avaliada':'Séries avaliadas'}</span>
+          <ArrowUpRight size={15}/>
+        </Link>
+        <div>
+          <CirclePlay/><strong>{number.format(s.totalEpisodesWatched)}</strong>
+          <span>{s.totalEpisodesWatched===1?'Episódio visto':'Episódios vistos'}</span>
         </div>
-
-        {/* Highlight Stats Cards */}
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-8">
-          <div className="p-5 rounded-2xl bg-zinc-900/60 border border-zinc-800 space-y-2">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold text-zinc-400 uppercase tracking-wider">Filmes Avaliados</span>
-              <Film className="w-4 h-4 text-amber-400" />
-            </div>
-            <p className="text-2xl sm:text-3xl font-black text-white">{stats?.totalMoviesRated || 0}</p>
-            <p className="text-[11px] text-zinc-500">Média: {stats?.averageMovieRating?.toFixed(1) || '0.0'}/10</p>
-          </div>
-
-          <div className="p-5 rounded-2xl bg-zinc-900/60 border border-zinc-800 space-y-2">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold text-zinc-400 uppercase tracking-wider">Séries Avaliadas</span>
-              <Tv className="w-4 h-4 text-amber-400" />
-            </div>
-            <p className="text-2xl sm:text-3xl font-black text-white">{stats?.totalSeriesRated || 0}</p>
-            <p className="text-[11px] text-zinc-500">Média: {stats?.averageSerieRating?.toFixed(1) || '0.0'}/10</p>
-          </div>
-
-          <div className="p-5 rounded-2xl bg-zinc-900/60 border border-zinc-800 space-y-2">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold text-zinc-400 uppercase tracking-wider">Episódios Vistos</span>
-              <CheckCircle2 className="w-4 h-4 text-emerald-400" />
-            </div>
-            <p className="text-2xl sm:text-3xl font-black text-white">{stats?.totalEpisodesWatched || 0}</p>
-            <p className="text-[11px] text-zinc-500">Temporadas concluídas</p>
-          </div>
-
-          <div className="p-5 rounded-2xl bg-zinc-900/60 border border-zinc-800 space-y-2">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold text-zinc-400 uppercase tracking-wider">Tempo Total</span>
-              <Clock className="w-4 h-4 text-blue-400" />
-            </div>
-            <p className="text-2xl sm:text-3xl font-black text-white">
-              {stats?.totalTimeWatchedHours || 0}<span className="text-base text-zinc-500 font-normal">h</span>
-            </p>
-            <p className="text-[11px] text-zinc-500">
-              ~{stats?.totalTimeWatchedDays ? stats.totalTimeWatchedDays.toFixed(1) : '0'} dias de tela
-            </p>
-          </div>
-        </div>
-
-        {/* Secondary Row: Watchlist, Listas e Perfil Persona */}
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-8">
-          <div className="p-5 rounded-2xl bg-zinc-900/40 border border-zinc-800 flex items-center justify-between">
-            <div>
-              <span className="text-xs font-semibold text-zinc-400 uppercase tracking-wider">Em Fila (Watchlist)</span>
-              <p className="text-2xl font-black text-white mt-1">{watchlistCount}</p>
-              <p className="text-[11px] text-zinc-500">Títulos salvos para assistir</p>
-            </div>
-            <div className="p-3 rounded-xl bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
-              <ListVideo className="w-5 h-5" />
-            </div>
-          </div>
-
-          <div className="p-5 rounded-2xl bg-zinc-900/40 border border-zinc-800 flex items-center justify-between">
-            <div>
-              <span className="text-xs font-semibold text-zinc-400 uppercase tracking-wider">Listas Criadas</span>
-              <p className="text-2xl font-black text-white mt-1">{customListsCount}</p>
-              <p className="text-[11px] text-zinc-500">{customListItemsCount} mídias organizadas</p>
-            </div>
-            <div className="p-3 rounded-xl bg-purple-500/10 text-purple-400 border border-purple-500/20">
-              <FolderHeart className="w-5 h-5" />
-            </div>
-          </div>
-
-          <div className="p-5 rounded-2xl bg-gradient-to-r from-purple-950/40 to-amber-950/20 border border-purple-500/30 flex items-center gap-3">
-            <div className="p-3 rounded-xl bg-purple-500/20 text-purple-300 border border-purple-500/40 shrink-0">
-              <Award className="w-5 h-5" />
-            </div>
-            <div>
-              <span className="text-[10px] font-bold uppercase tracking-wider text-purple-400 flex items-center gap-1">
-                <Sparkles className="w-3 h-3" /> Perfil de Espectador
-              </span>
-              <h4 className="text-sm font-bold text-white mt-0.5">
-                {(() => {
-                  const total = (stats?.totalMoviesRated || 0) + (stats?.totalSeriesRated || 0);
-                  if (total === 0) return 'Iniciante Curioso 🎬';
-                  const avg = ((stats?.averageMovieRating || 0) + (stats?.averageSerieRating || 0)) / 2;
-                  if (avg >= 8.5) return 'Espectador Entusiasta 🌟';
-                  if (avg >= 7.0) return 'Cinéfilo Equilibrado 🎬';
-                  if (avg >= 5.0) return 'Crítico Exigente 🧐';
-                  return 'Espectador Implacável ⚡';
-                })()}
-              </h4>
-              <p className="text-[11px] text-zinc-400">
-                {(() => {
-                  const total = (stats?.totalMoviesRated || 0) + (stats?.totalSeriesRated || 0);
-                  if (total === 0) return 'Avalie títulos para desbloquear seu perfil.';
-                  const avg = ((stats?.averageMovieRating || 0) + (stats?.averageSerieRating || 0)) / 2;
-                  if (avg >= 8.5) return 'Você vê o melhor em quase tudo que assiste.';
-                  if (avg >= 7.0) return 'Aprecia boas produções com critério e bom gosto.';
-                  if (avg >= 5.0) return 'Suas notas são bastante criteriosas.';
-                  return 'Muito difícil de agradar! Apenas obras-primas passam.';
-                })()}
-              </p>
-            </div>
-          </div>
-        </div>
-
-        {/* Media Balance Section */}
-        <div className="p-6 rounded-2xl bg-zinc-900/40 border border-zinc-800 mb-8">
-          <div className="flex items-center justify-between mb-4">
-            <div>
-              <h2 className="text-base font-bold text-white flex items-center gap-2">
-                <TrendingUp className="w-5 h-5 text-amber-400" />
-                Balanço de Consumo: Filmes vs Séries
-              </h2>
-              <p className="text-xs text-zinc-400 mt-0.5">
-                Proporção de produções cinematográficas contra episódios seriados
-              </p>
-            </div>
-            <div className="text-xs font-bold text-amber-400">
-              {moviePercent.toFixed(0)}% Filmes • {seriePercent.toFixed(0)}% Séries
-            </div>
-          </div>
-
-          {/* Progress bar */}
-          <div className="w-full h-4 rounded-full bg-zinc-800 overflow-hidden flex">
-            <div
-              style={{ width: `${moviePercent}%` }}
-              className="h-full bg-gradient-to-r from-amber-500 to-amber-400 transition-all duration-500"
-              title={`Filmes: ${moviePercent.toFixed(1)}%`}
-            />
-            <div
-              style={{ width: `${seriePercent}%` }}
-              className="h-full bg-gradient-to-r from-purple-600 to-indigo-500 transition-all duration-500"
-              title={`Séries: ${seriePercent.toFixed(1)}%`}
-            />
-          </div>
-
-          <div className="flex justify-between items-center text-xs text-zinc-400 mt-3 pt-2 border-t border-zinc-800/60">
-            <span className="flex items-center gap-1.5">
-              <span className="w-2.5 h-2.5 rounded-full bg-amber-400" /> Filmes ({balance?.totalMovies || 0})
-            </span>
-            <span className="flex items-center gap-1.5">
-              <span className="w-2.5 h-2.5 rounded-full bg-indigo-500" /> Séries ({balance?.totalSeries || 0})
-            </span>
-          </div>
-        </div>
-
-        {/* Rating Distribution */}
-        {stats?.ratingDistribution && (
-          <div className="p-6 rounded-2xl bg-zinc-900/40 border border-zinc-800">
-            <h2 className="text-base font-bold text-white flex items-center gap-2 mb-6">
-              <Star className="w-5 h-5 text-amber-400 fill-amber-400" />
-              Distribuição de Notas (1 a 10)
-            </h2>
-
-            <div className="space-y-2.5">
-              {[10, 9, 8, 7, 6, 5, 4, 3, 2, 1].map((score) => {
-                const count = stats.ratingDistribution[score] || 0;
-                const totalEvaluations =
-                  (stats.totalMoviesRated || 0) + (stats.totalSeriesRated || 0);
-                const pct = totalEvaluations > 0 ? (count / totalEvaluations) * 100 : 0;
-
-                return (
-                  <div key={score} className="flex items-center gap-3 text-xs">
-                    <span className="w-8 font-bold text-zinc-300 text-right">{score} ★</span>
-                    <div className="flex-1 h-3.5 rounded-full bg-zinc-800/80 overflow-hidden">
-                      <div
-                        style={{ width: `${pct}%` }}
-                        className="h-full bg-amber-400 rounded-full transition-all duration-500"
-                      />
-                    </div>
-                    <span className="w-12 text-zinc-400 text-right">{count}</span>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-        )}
       </div>
     </div>
-  );
-};
+    <div className="ds-explain" id="ds-explain" hidden={!open}>
+      <button aria-label="Fechar explicação" onClick={()=>setOpen(false)}><X size={17}/></button>
+      <p>Estimamos 2 horas por filme avaliado ou revisto e 45 minutos por episódio marcado como visto.
+        {' '}Neste período, contamos {count(s.totalMovies,'exibição de filme','exibições de filmes')},
+        {' '}incluindo {count(repeats,'reprise','reprises')}, e {count(s.totalEpisodesWatched,'episódio','episódios')}.</p>
+      <p>Os títulos e as reprises de filmes entram no ano da primeira avaliação.
+        {' '}Para episódios, vale a data da marcação. A nota da série por si só não soma episódios.</p>
+    </div>
+  </section>;
+}
+
+const scopes = [['todos','Todos'],['filmes','Filmes'],['series','Séries']] as const;
+
+function Distribution({stats,year}:Report) {
+  const [params,setParams] = useSearchParams();
+  const type = params.get('tipo');
+  const scope:Scope = type==='filmes' || type==='series' ? type : 'todos';
+  const setScope=(value:Scope)=>{
+    const next=new URLSearchParams(params);
+    if(value==='todos') next.delete('tipo');
+    else next.set('tipo',value);
+    setParams(next,{replace:true});
+  };
+  const bands = [4,5,6,7,8,9,10].map(bucket=>{
+    const raw=stats.distribution.find(item=>item.bucket===bucket);
+    const movies=scope==='series'?0:raw?.movies??0;
+    const series=scope==='filmes'?0:raw?.series??0;
+    return {bucket,movies,series,total:movies+series};
+  });
+  const max=Math.max(...bands.map(b=>b.total));
+  return <section className="ds-panel ds-notes">
+    <header>
+      <h2>Distribuição das notas</h2>
+      <div role="group" aria-label="Filtrar notas por tipo" className="ds-picker">
+        {scopes.map(([value,text])=><button key={value} aria-pressed={scope===value}
+          onClick={()=>setScope(value)}>{text}</button>)}
+      </div>
+    </header>
+    {max>0 ? <>
+      <div className="ds-bars" role="group" aria-label="Títulos por faixa de nota">
+        {bands.map(({bucket,movies,series,total})=>{
+          const label = count(total,'título','títulos')+' com nota '+scoreLabel(bucket);
+          const bar = <>
+            <span className="ds-plot">
+              <b className={total>=1000?'ds-long':undefined} style={{bottom:(total/max*100)+'%'}}>{number.format(total)}</b>
+              <span className="ds-bar" style={{height:(total/max*100)+'%'}}>
+                {!!series && <i style={{flex:series}} className="ds-series"/>}
+                {!!movies && <i style={{flex:movies}} className="ds-movies"/>}
+              </span>
+            </span>
+            <span className="ds-tick">{bucket===4?'< 5':bucket}</span>
+          </>;
+          return total ? <Link key={bucket} to={ratingsLink(scope,year,bucket)} aria-label={'Ver '+label}
+            title={label+' · '+count(movies,'filme','filmes')+' e '+count(series,'série','séries')}>{bar}</Link> :
+            <span key={bucket} aria-label={label}>{bar}</span>;
+        })}
+      </div>
+      <footer>
+        {scope!=='series' && <span><i className="ds-movies"/>Filmes</span>}
+        {scope!=='filmes' && <span><i className="ds-series"/>Séries</span>}
+        <span>Selecione uma barra para ver os títulos</span>
+      </footer>
+    </> : <p className="ds-none" role="status">Nenhuma avaliação desse tipo no período.</p>}
+  </section>;
+}
+
+function Mix({stats:s,year}:Report) {
+  const total=s.totalMoviesRated+s.totalSeries;
+  const percent=s.totalMoviesRated*100/total;
+  const share = Math.round(percent);
+  const shareLabel = (pct:number, amount:number) =>
+    pct===0 && amount>0 ? '<1%' : pct===100 && amount<total ? '>99%' : pct+'%';
+  return <section className="ds-panel ds-mix">
+    <header><h2>Filmes e séries</h2>
+      <Link to={ratingsLink('todos',year)}>Ver avaliações <ArrowRight size={15}/></Link>
+    </header>
+    <div>
+      <div className="ds-ring">
+        <svg viewBox="0 0 100 100" aria-hidden>
+          <circle cx="50" cy="50" r="44" fill="none" strokeWidth="8" stroke="var(--ds-tv)"/>
+          <circle cx="50" cy="50" r="44" fill="none" strokeWidth="8" stroke="var(--lm-gold)"
+            pathLength="100" strokeDasharray={percent+' 100'} transform="rotate(-90 50 50)"/>
+        </svg>
+        <strong className={total>=10000?'ds-long':undefined}>{number.format(total)}</strong><small>{total===1?'título':'títulos'}</small>
+      </div>
+      <div className="ds-split">
+        {([['filmes','Filmes',share,s.totalMoviesRated,s.averageMovieRating],
+          ['series','Séries',100-share,s.totalSeries,s.averageSerieRating]] as const).map(([type,label,pct,n,avg])=>
+          <Link key={type} to={ratingsLink(type,year)}>
+            <span><i className={type==='filmes'?'ds-movies':'ds-series'}/>{label}<b>{shareLabel(pct,n)}</b></span>
+            <small>{number.format(n)}<span>Média {n?decimal.format(avg):'—'}</span></small>
+          </Link>)}
+      </div>
+    </div>
+    <footer>Média geral <strong><Star size={17} fill="currentColor"/>{decimal.format(s.averageRating)} <small>/ 10</small></strong></footer>
+  </section>;
+}
+
+function Recent({stats,year}:Report) {
+  if (!stats.recent.length) return null;
+  return <section className="ds-recent">
+    <header>
+      <h2>Avaliações recentes</h2>
+      <Link to={ratingsLink('todos',year)}>Ver todas <ArrowRight size={16}/></Link>
+    </header>
+    <div>
+      {stats.recent.map(item=>{
+        const movie=item.type==='movie';
+        const type=movie?'Filme':'Série';
+        const title=item.title || type+' #'+item.id;
+        return <Link key={item.type+item.id} to={(movie?'/filmes/':'/series/')+encodeURIComponent(item.id)}>
+          <div>
+            <CatalogImage src={item.posterPath?'https://image.tmdb.org/t/p/w342'+item.posterPath:''} alt="" width="342" height="513"/>
+            <span><Star size={14} fill="currentColor"/>{decimal.format(item.rating)}</span>
+          </div>
+          <strong title={title}>{title}</strong>
+          <small>{type}</small>
+        </Link>;
+      })}
+    </div>
+  </section>;
+}
+
+function Library({data}:{data:DashboardStats['library']}) {
+  return <section className="ds-library">
+    <h2>Minha biblioteca <small>Agora</small></h2>
+    <div>
+      <Link to="/watchlist"><Bookmark/><span>Watchlist</span><b>{number.format(data.watchlist)}</b><ChevronRight/></Link>
+      <Link to="/watchlist?aba=acompanhando"><Radio/><span>Acompanhando</span><b>{number.format(data.tracking)}</b><ChevronRight/></Link>
+      <Link to="/listas"><Layers/><span>Minhas listas <small>{count(data.items,'item','itens')}</small></span>
+        <b>{number.format(data.lists)}</b><ChevronRight/></Link>
+    </div>
+  </section>;
+}
+
+function ReportBody({stats,year}:Report) {
+  const hasRatings=stats.totalMoviesRated+stats.totalSeries>0;
+  return <>
+    <Overview stats={stats} year={year}/>
+    {hasRatings ? <>
+      <div className="ds-grid">
+        <Distribution stats={stats} year={year}/>
+        <Mix stats={stats} year={year}/>
+      </div>
+      <Recent stats={stats} year={year}/>
+    </> : <div className="ds-message">
+      <Film size={36}/>
+      <h2>{year?'Nenhuma avaliação em '+year:'Sua primeira avaliação começa aqui'}</h2>
+      <p>As notas de filmes e séries vão aparecer aqui conforme você avaliar os títulos.</p>
+      {year ? <Link className="lm-primary" to="/estatisticas">Ver todo o período</Link> :
+        <Link className="lm-primary" to="/filmes">Explorar filmes <ArrowRight size={16}/></Link>}
+    </div>}
+    <Library data={stats.library}/>
+  </>;
+}
+
+export function DashboardPage() {
+  const owner = useAuthStore(state=>state.user?.id);
+  const [params,setParams] = useSearchParams();
+  const year=statsYear(params.get('ano'));
+  const selectYear=(value:string)=>{
+    const next=new URLSearchParams(params);
+    if(value) next.set('ano',value);
+    else next.delete('ano');
+    setParams(next,{replace:true});
+  };
+  const {data, isPending, isFetching, isError, refetch} = useQuery({
+    queryKey:['dashboard',owner,year],
+    queryFn:async ({signal})=>{
+      const {data}=await dashboardApi.getStats(year,signal);
+      if (!data?.library || !Array.isArray(data.distribution) || !Array.isArray(data.years) || !Array.isArray(data.recent)) {
+        throw new Error('Resumo indisponível');
+      }
+      return data;
+    },
+    gcTime:0, staleTime:0, retry:false, networkMode:'always',
+  });
+  const options = [...new Set([...(year?[year]:[]),...(data?.years||[])])].sort((a,b)=>b-a);
+  return <div className="lm-wrap lm-library lm-stats">
+    <header className="ds-head">
+      <h1>Estatísticas</h1>
+      <div>
+        <label>
+          <CalendarDays size={17}/>
+          <select aria-label="Ano das estatísticas" value={year||''}
+            onChange={e=>selectYear(e.target.value)}>
+            <option value="">Todo o período</option>
+            {options.map(n=><option key={n} value={n}>{n}</option>)}
+          </select>
+          <ChevronDown size={16}/>
+        </label>
+        <button onClick={()=>refetch()} disabled={isFetching} title="Atualizar estatísticas" aria-label="Atualizar estatísticas">
+          <RefreshCw size={17}/>
+        </button>
+      </div>
+    </header>
+    {isPending && <div className="ds-loading" role="status">
+      <span>Carregando estatísticas…</span><div/><div/>
+    </div>}
+    {isError && <div className="ds-message" role="alert">
+      <h2>{data?'Não foi possível atualizar as estatísticas':'Não foi possível carregar as estatísticas'}</h2>
+      {data && <p>Os números abaixo são da última consulta.</p>}
+      <button className="lm-primary" disabled={isFetching} onClick={()=>refetch()}>Tentar novamente</button>
+    </div>}
+    {data && <ReportBody stats={data} year={year}/>}
+  </div>;
+}

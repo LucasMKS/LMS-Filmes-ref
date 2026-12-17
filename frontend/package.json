@@ -5,8 +5,8 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "test": "node --experimental-strip-types --test tests/nextEpisode.test.mjs tests/catalog.test.mjs",
-    "test:browser": "node tests/catalog.browser.mjs && node tests/account.browser.mjs && node tests/seriesTracking.browser.mjs && node tests/library.browser.mjs",
+    "test": "node --experimental-strip-types --test tests/nextEpisode.test.mjs tests/catalog.test.mjs tests/stats.test.mjs",
+    "test:browser": "node tests/catalog.browser.mjs && node tests/account.browser.mjs && node tests/seriesTracking.browser.mjs && node tests/library.browser.mjs && node tests/dashboard.browser.mjs",
     "build": "tsc -b && vite build",
     "preview": "vite preview"
   },

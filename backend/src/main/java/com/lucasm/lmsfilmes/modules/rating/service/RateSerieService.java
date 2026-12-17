@@ -38,13 +38,13 @@ public class RateSerieService {
     private final LifeOsWebhookClient lifeOsWebhookClient;
 
     @Transactional
-    @CacheEvict(value = {"userRatedSeries", "dashboardStats", "mediaBalance"}, allEntries = true)
+    @CacheEvict(value = {"userRatedSeries", "mediaBalance"}, allEntries = true)
     public RatingSerieResponseDTO rateSerie(SerieRatingRequestDTO request, String email) {
         return rateSerie(request, email, null);
     }
 
     @Transactional
-    @CacheEvict(value = {"userRatedSeries", "dashboardStats", "mediaBalance"}, allEntries = true)
+    @CacheEvict(value = {"userRatedSeries", "mediaBalance"}, allEntries = true)
     public RatingSerieResponseDTO rateSerie(SerieRatingRequestDTO request, String email, String syncSource) {
         Long userId = authService.getUserIdByIdentifier(email);
         if (userId == null) {
@@ -96,7 +96,7 @@ public class RateSerieService {
     }
 
     @Transactional
-    @CacheEvict(value = {"userRatedSeries", "dashboardStats", "mediaBalance"}, allEntries = true)
+    @CacheEvict(value = {"userRatedSeries", "mediaBalance"}, allEntries = true)
     public void updateRewatchCount(String serieId, Integer rewatchCount, String email) {
         if (rewatchCount == null || rewatchCount < 0) return;
         Long userId = authService.getUserIdByIdentifier(email);
@@ -166,7 +166,7 @@ public class RateSerieService {
     }
 
     @Transactional
-    @CacheEvict(value = {"userRatedSeries", "dashboardStats", "mediaBalance"}, allEntries = true)
+    @CacheEvict(value = {"userRatedSeries", "mediaBalance"}, allEntries = true)
     public void deleteSerieRating(String serieId, String email) {
         Long userId = authService.getUserIdByIdentifier(email);
         if (userId != null) {

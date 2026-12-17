@@ -13,6 +13,7 @@ const ActorsPage = React.lazy(() => import('./pages/ActorsPage').then(m => ({ de
 const ActorDetailsPage = React.lazy(() => import('./pages/ActorDetailsPage').then(m => ({ default: m.ActorDetailsPage })));
 const WatchlistPage = React.lazy(() => import('./pages/WatchlistPage').then(m => ({ default: m.WatchlistPage })));
 const FavoritesPage = React.lazy(() => import('./pages/FavoritesPage').then(m => ({ default: m.FavoritesPage })));
+const DashboardPage = React.lazy(() => import('./pages/DashboardPage').then(m => ({ default:m.DashboardPage })));
 const RatingsPage = React.lazy(() => import('./pages/RatingsPage').then(m => ({ default: m.RatingsPage })));
 const ListsPage = React.lazy(() => import('./pages/ListsPage').then(m => ({ default: m.ListsPage })));
 const ListDetailsPage = React.lazy(() => import('./pages/ListDetailsPage').then(m => ({ default: m.ListDetailsPage })));
@@ -89,8 +90,29 @@ const Footer: React.FC = () => {
   );
 };
 
-export const App: React.FC = () => {
+// A rota de estatísticas usa agregados próprios. Evita baixar a biblioteca completa ao abrir um link direto.
+function LibraryBootstrap() {
+  const {pathname} = useLocation();
+  const summaryOnly = /^\/(estatisticas|dashboard)\/?$/i.test(pathname);
   const isAuthenticated = useAuthStore(s => s.isAuthenticated);
+  const fetchRatings = useUserRatingsStore(state => state.fetchRatings);
+  const fetchFavorites = useFavoritesStore(state => state.fetchFavorites);
+  const fetchWatchlist = useWatchlistStore(state => state.fetchWatchlist);
+
+
+  useEffect(() => {
+    if (!isAuthenticated) queryClient.clear();
+    if (isAuthenticated && !summaryOnly) {
+      fetchRatings();
+      fetchFavorites();
+      fetchWatchlist();
+    }
+  }, [isAuthenticated, summaryOnly, fetchRatings, fetchFavorites, fetchWatchlist]);
+
+  return null;
+}
+
+export const App: React.FC = () => {
   const token = useAuthStore(s => s.token);
   useEffect(() => {
     const initialCookie = Cookies.get('auth_token') || null;
@@ -111,24 +133,11 @@ export const App: React.FC = () => {
       document.removeEventListener('visibilitychange',check);
     };
   },[token]);
-  const fetchRatings = useUserRatingsStore(state => state.fetchRatings);
-  const fetchFavorites = useFavoritesStore(state => state.fetchFavorites);
-  const fetchWatchlist = useWatchlistStore(state => state.fetchWatchlist);
-
-
-  useEffect(() => {
-    if (!isAuthenticated) queryClient.clear();
-    if (isAuthenticated) {
-      fetchRatings();
-      fetchFavorites();
-      fetchWatchlist();
-    }
-  }, [isAuthenticated, fetchRatings, fetchFavorites, fetchWatchlist]);
-
   return (
     <QueryClientProvider client={queryClient}>
       <BrowserRouter>
         <ScrollToTop />
+        <LibraryBootstrap />
         <div className="min-h-screen flex flex-col bg-zinc-950 text-zinc-100 selection:bg-amber-500/30 selection:text-amber-300 font-sans antialiased w-full max-w-full overflow-x-hidden">
           <Navbar />
           <main id="conteudo" tabIndex={-1} className="flex-1 w-full max-w-full min-w-0">
@@ -162,6 +171,8 @@ export const App: React.FC = () => {
                   </ProtectedRoute>
                 }
               />
+              <Route path="/estatisticas" element={<ProtectedRoute><DashboardPage /></ProtectedRoute>} />
+              <Route path="/dashboard" element={<Navigate to="/estatisticas" replace />} />
               <Route
                 path="/avaliados"
                 element={

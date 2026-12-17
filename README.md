@@ -105,6 +105,15 @@ Proxy reverso para a API já pré-configurado no `vite.config.ts`.
 
 ---
 
+## Estatísticas
+
+Acesse `/estatisticas` pelo menu da conta, por **Mais** no celular ou por **Minhas avaliações**. O painel exige login. Para ver os títulos de uma faixa de notas, selecione a barra correspondente. O ano da avaliação e o tipo de título ficam na URL e podem ser combinados com o filtro de ano de lançamento em **Minhas avaliações**.
+
+- A média geral usa uma nota por título. As reprises não alteram o peso da nota.
+- O tempo estimado considera 120 minutos por filme ou reprise e 45 minutos por episódio marcado como visto. Como as reprises de filmes não têm data própria, entram no ano da avaliação original. Uma série avaliada sem episódios marcados não acrescenta minutos.
+- As avaliações recentes e a distribuição usam a data da primeira avaliação. A biblioteca mostra a fila e as listas atuais, qualquer que seja o ano selecionado. O total de listas inclui as de atores.
+- `GET /rate/dashboard/stats` aceita o parâmetro opcional `year`. A resposta mantém `totalMovies` como número de exibições e usa `totalMoviesRated` para filmes distintos. O resumo não faz consultas ao TMDB.
+
 ## Biblioteca e notificações
 
 - Para montar cartões, a interface consulta `GET /movies/batch?view=card&ids=7,42` e `GET /series/batch?view=card&ids=7,42`. Cada lote aceita até 40 IDs. A resposta traz `items` por ID e uma lista `failed` de falhas temporárias. Sem `view=card`, a API continua retornando o mapa original com até 250 IDs.

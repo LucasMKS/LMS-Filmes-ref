@@ -6,7 +6,7 @@ import { LibraryHeader, MediaFilters, type ReleaseFilter, type MinRatingFilter, 
 import { preferences } from '../utils/storage';
 import { useAuthStore } from '../store/useAuthStore';
 import React, { useState, useEffect, useMemo, useRef } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { watchlistApi, libraryCards } from '../services/api';
 import { WatchlistMovie, WatchlistSerie, MovieCard, SerieCard } from '../types';
 import { MediaCard } from '../components/MediaCard';
@@ -32,7 +32,15 @@ export const WatchlistPage: React.FC = () => {
   const watchlistStore = useWatchlistStore();
   const owner = useAuthStore(state => state.user?.id);
 
-  const [filterType, setFilterType] = useState<'all' | 'movie' | 'serie' | 'completed'>('all');
+  const [params,setParams] = useSearchParams();
+  const tab=params.get('aba');
+  const filterType=tab==='acompanhando'?'completed':tab==='filmes'?'movie':tab==='series'?'serie':'all';
+  const setFilterType=(type:'all'|'movie'|'serie'|'completed')=>{
+    const next=new URLSearchParams(params);
+    if (type==='all') next.delete('aba');
+    else next.set('aba', {movie:'filmes',serie:'series',completed:'acompanhando'}[type]);
+    setParams(next,{replace:true});
+  };
   const [releaseFilter, setReleaseFilter] = useState<ReleaseFilter>('all');
   const [minRating, setMinRating] = useState<MinRatingFilter>('all');
   const [sortBy, setSortBy] = useState<SortOption>('added-desc');

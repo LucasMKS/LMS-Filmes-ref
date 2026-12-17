@@ -19,13 +19,18 @@ interface SseBroadcastMessage {
   data: SseNotificationPayload;
 }
 
-function displayToast(type: string, data: SseNotificationPayload) {
+async function displayToast(type: string, data: SseNotificationPayload) {
   if (!data || typeof data !== 'object') return;
   if (type === 'POPCORN_SESSION') {
     const { token } = useAuthStore.getState();
+    if (!token) return;
+    if (!useWatchlistStore.getState().isLoaded || !useUserRatingsStore.getState().isLoaded) {
+      await Promise.allSettled([useWatchlistStore.getState().fetchWatchlist(), useUserRatingsStore.getState().fetchRatings()]);
+      if (useAuthStore.getState().token !== token) return;
+    }
     const { pendingMovieIds, isLoaded } = useWatchlistStore.getState();
     const { movieRatings, isLoaded:ratingsLoaded } = useUserRatingsStore.getState();
-    if (!token || !isLoaded || !ratingsLoaded) return;
+    if (!isLoaded || !ratingsLoaded) return;
     const ids = [...pendingMovieIds].filter(id => Number.isSafeInteger(id) && id > 0 && !movieRatings[id]);
     if (!ids.length) return;
     const draw = typeof data.draw === 'number' && data.draw >= 0 && data.draw < 1 ? data.draw : Math.random();

@@ -39,7 +39,7 @@ public class RateMovieService {
     private final LifeOsWebhookClient lifeOsWebhookClient;
 
     @Transactional
-    @CacheEvict(value = {"userRatedMovies", "dashboardStats", "mediaBalance"}, allEntries = true)
+    @CacheEvict(value = {"userRatedMovies", "mediaBalance"}, allEntries = true)
     public RatingMovieResponseDTO rateMovie(RatingRequestDTO request, String email) {
         Long userId = authService.getUserIdByIdentifier(email);
         if (userId == null) {
@@ -146,7 +146,7 @@ public class RateMovieService {
     }
 
     @Transactional
-    @CacheEvict(value = {"userRatedMovies", "dashboardStats", "mediaBalance"}, allEntries = true)
+    @CacheEvict(value = {"userRatedMovies", "mediaBalance"}, allEntries = true)
     public void deleteMovieRating(String movieId, String email) {
         Long userId = authService.getUserIdByIdentifier(email);
         if (userId != null) {

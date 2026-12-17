@@ -4,13 +4,14 @@ import { LibraryHeader } from '../components/LibraryHeader';
 import { mapLimited } from '../utils/parallel';
 import { preferences } from '../utils/storage';
 import React, { useState, useEffect, useMemo } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
+import { matchesScore, ratingBand, scoreLabel, statsYear } from '../utils/stats';
 import { ratingApi, movieApi, serieApi, favoriteApi } from '../services/api';
 import { RatingMovieResponse, RatingSerieResponse, RatedEpisode, MovieCard, SerieCard, TmdbEpisode, SeasonDetail } from '../types';
 import { MediaCard } from '../components/MediaCard';
 import { useActorMediaSearch } from '../hooks/useActorMediaSearch';
 import { getReleaseTimestamp } from '../utils/mediaFilters';
-import { Star, Film, Tv } from 'lucide-react';
+import { Star, Film, Tv, ChartColumn, X } from 'lucide-react';
 import { toast } from 'sonner';
 
 export interface EnrichedEpisodeRating extends RatedEpisode {
@@ -21,9 +22,24 @@ export interface EnrichedEpisodeRating extends RatedEpisode {
 const seasonKey = (episode: RatedEpisode) => String(episode.serieId) + '_' + episode.seasonNumber;
 
 export const RatingsPage: React.FC = () => {
-  const [activeTab, setActiveTab] = useState<'movies' | 'series' | 'episodes'>('movies');
+  const [params, setParams] = useSearchParams();
+  const scope = params.get('tipo');
+  const activeTab = scope==='series'?'series':scope==='episodios'?'episodes':'movies';
+  const ratedYear = statsYear(params.get('anoAvaliacao'));
+  const setCriteria = (values:Record<string,string|null>)=>{
+    const next=new URLSearchParams(params);
+    for (const [key,value] of Object.entries(values)) {
+      if (value) next.set(key,value);
+      else next.delete(key);
+    }
+    setParams(next,{replace:true});
+  };
   const [searchQuery, setSearchQuery] = useState('');
-  const [selectedRating, setSelectedRating] = useState<string>('all');
+  const selectedRating = ratingBand(params.get('nota'));
+  const setSelectedRating=(value:string)=>{
+    const band=value==='range-under-5'?'abaixo-5':value.replace(/^(exact|range)-/,'');
+    setCriteria({nota:value==='all'?null:band});
+  };
   const [selectedYear, setSelectedYear] = useState<string>('all');
   const [sortBy, setSortBy] = useState<
     'rated-desc' | 'rated-asc' | 'release-desc' | 'release-asc' | 'rating-desc' | 'rating-asc' | 'rewatch-desc' | 'title-asc'
@@ -32,7 +48,8 @@ export const RatingsPage: React.FC = () => {
   const [onlyRewatched, setOnlyRewatched] = useState(false);
   const [visibleLimit, setVisibleLimit] = useState(24);
   const [loading, setLoading] = useState(true);
-  const [viewMode, setViewMode] = useState<'split' | 'unified'>('split');
+  const viewMode=scope==='todos'?'split':scope==='filmes'||scope==='series'?'unified'
+    :preferences.getItem('lms_avaliacoes_view_mode')==='unified'?'unified':'split';
 
   const { matchedMediaKeys, matchedActorNames, searchingActors } = useActorMediaSearch(searchQuery);
 
@@ -71,22 +88,18 @@ export const RatingsPage: React.FC = () => {
   } | null>(null);
 
   useEffect(() => {
-    const saved = preferences.getItem('lms_avaliacoes_view_mode');
-    if (saved === 'split' || saved === 'unified') {
-      setViewMode(saved);
-    }
     void loadRatings();
     return () => ratingsRequest.current?.abort();
   }, []);
 
-  const handleViewModeChange = (mode: 'split' | 'unified') => {
-    setViewMode(mode);
-    preferences.setItem('lms_avaliacoes_view_mode', mode);
+  const selectScope = (tipo:string) => {
+    if (tipo!=='episodios') preferences.setItem('lms_avaliacoes_view_mode', tipo==='todos'?'split':'unified');
+    setCriteria({tipo});
   };
 
   useEffect(() => {
     setVisibleLimit(24);
-  }, [searchQuery, activeTab, viewMode, selectedRating, selectedYear]);
+  }, [searchQuery, activeTab, viewMode, selectedRating, ratedYear, selectedYear]);
 
   const ratingsRequest = React.useRef<AbortController | null>(null);
   const loadRatings = async () => {
@@ -203,21 +216,7 @@ export const RatingsPage: React.FC = () => {
     return list;
   }, [availableYears]);
 
-  const matchesRating = (userRating: number) => {
-    if (selectedRating === 'all') return true;
-    if (selectedRating === 'min-9') return userRating >= 9;
-    if (selectedRating === 'min-8') return userRating >= 8;
-    if (selectedRating === 'min-7') return userRating >= 7;
-    if (selectedRating === 'min-6') return userRating >= 6;
-    if (selectedRating === 'exact-10') return userRating === 10;
-    if (selectedRating === 'range-9') return userRating >= 9 && userRating < 10;
-    if (selectedRating === 'range-8') return userRating >= 8 && userRating < 9;
-    if (selectedRating === 'range-7') return userRating >= 7 && userRating < 8;
-    if (selectedRating === 'range-6') return userRating >= 6 && userRating < 7;
-    if (selectedRating === 'range-5') return userRating >= 5 && userRating < 6;
-    if (selectedRating === 'range-under-5') return userRating < 5;
-    return true;
-  };
+
 
   const matchesYear = (dateStr?: string | null) => {
     if (selectedYear === 'all') return true;
@@ -236,7 +235,7 @@ export const RatingsPage: React.FC = () => {
 
   const handleResetFilters = () => {
     setSearchQuery('');
-    setSelectedRating('all');
+    setCriteria({nota:null,anoAvaliacao:null});
     setSelectedYear('all');
     setSortBy('rated-desc');
     setOnlyWithComment(false);
@@ -247,12 +246,13 @@ export const RatingsPage: React.FC = () => {
 
   const filteredMovies = useMemo(() => {
     const base = movieRatings.filter((item) => {
+      if (ratedYear && !item.ratedAt?.startsWith(ratedYear+'-')) return false;
       if (q) {
         const title = (item.details?.title || '').toLowerCase();
         const actorMatches = matchedMediaKeys.has(`movie-${item.movieId}`);
         if (!title.includes(q) && !actorMatches) return false;
       }
-      if (!matchesRating(item.rating)) return false;
+      if (!matchesScore(item.rating,selectedRating)) return false;
       if (!matchesYear(item.details?.release_date)) return false;
       if (onlyWithComment && !item.comment?.trim()) return false;
       if (onlyRewatched && !(item.rewatchCount && item.rewatchCount > 0)) return false;
@@ -279,16 +279,17 @@ export const RatingsPage: React.FC = () => {
       if (sortBy === 'title-asc') return (a.details?.title || '').localeCompare(b.details?.title || '', 'pt-BR');
       return 0;
     });
-  }, [movieRatings, q, matchedMediaKeys, selectedRating, selectedYear, onlyWithComment, onlyRewatched, sortBy]);
+  }, [movieRatings, q, matchedMediaKeys, selectedRating, ratedYear, selectedYear, onlyWithComment, onlyRewatched, sortBy]);
 
   const filteredSeries = useMemo(() => {
     const base = serieRatings.filter((item) => {
+      if (ratedYear && !item.ratedAt?.startsWith(ratedYear+'-')) return false;
       if (q) {
         const name = (item.details?.name || '').toLowerCase();
         const actorMatches = matchedMediaKeys.has(`tv-${item.serieId}`);
         if (!name.includes(q) && !actorMatches) return false;
       }
-      if (!matchesRating(item.rating)) return false;
+      if (!matchesScore(item.rating,selectedRating)) return false;
       if (!matchesYear(item.details?.first_air_date)) return false;
       if (onlyWithComment && !item.comment?.trim()) return false;
       if (onlyRewatched && !(item.rewatchCount && item.rewatchCount > 0)) return false;
@@ -315,10 +316,11 @@ export const RatingsPage: React.FC = () => {
       if (sortBy === 'title-asc') return (a.details?.name || '').localeCompare(b.details?.name || '', 'pt-BR');
       return 0;
     });
-  }, [serieRatings, q, matchedMediaKeys, selectedRating, selectedYear, onlyWithComment, onlyRewatched, sortBy]);
+  }, [serieRatings, q, matchedMediaKeys, selectedRating, ratedYear, selectedYear, onlyWithComment, onlyRewatched, sortBy]);
 
   const filteredEpisodes = useMemo(() => {
     const base = episodeRatings.filter((item) => {
+      if (ratedYear && !(item.ratedAt || item.createdAt)?.startsWith(ratedYear+'-')) return false;
       if (q) {
         const serieTitle = (item.serieDetails?.name || '').toLowerCase();
         const epTitle = (item.episodeDetails?.name || '').toLowerCase();
@@ -329,7 +331,7 @@ export const RatingsPage: React.FC = () => {
           return false;
         }
       }
-      if (!matchesRating(item.rating)) return false;
+      if (!matchesScore(item.rating,selectedRating)) return false;
       const epDate = item.episodeDetails?.air_date || item.serieDetails?.first_air_date;
       if (!matchesYear(epDate)) return false;
       if (onlyWithComment && !item.comment?.trim()) return false;
@@ -355,7 +357,7 @@ export const RatingsPage: React.FC = () => {
       if (sortBy === 'title-asc') return (a.serieDetails?.name || '').localeCompare(b.serieDetails?.name || '', 'pt-BR');
       return 0;
     });
-  }, [episodeRatings, q, matchedMediaKeys, selectedRating, selectedYear, onlyWithComment, sortBy]);
+  }, [episodeRatings, q, matchedMediaKeys, selectedRating, ratedYear, selectedYear, onlyWithComment, sortBy]);
 
   // Nos filtros por título/data o resultado depende dos detalhes de episódios
   // fora da página. Na navegação normal só consultamos as temporadas visíveis.
@@ -401,14 +403,16 @@ export const RatingsPage: React.FC = () => {
       <div className="lm-wrap">
         <LibraryHeader
           search={searchQuery} onSearch={setSearchQuery} actors={matchedActorNames} searching={searchingActors}
+          actions={<Link to={'/estatisticas'+(ratedYear?'?ano='+ratedYear:'')} className="lm-stats-link">
+            <ChartColumn size={16}/>Estatísticas</Link>}
           title="Minhas avaliações" count={movieRatings.length + serieRatings.length + episodeRatings.length}
-          active={!!q || selectedRating!=='all' || selectedYear!=='all' || sortBy!=='rated-desc' || onlyWithComment || onlyRewatched}
+          active={!!q || !!ratedYear || selectedRating!=='all' || selectedYear!=='all' || sortBy!=='rated-desc' || onlyWithComment || onlyRewatched}
           reset={handleResetFilters} placeholder="Buscar título, episódio ou artista"
           tabs={<>
-            <button aria-pressed={viewMode==='split' && activeTab!=='episodes'} onClick={()=>{setActiveTab('movies');handleViewModeChange('split');}}>Filmes e séries</button>
-            <button aria-pressed={viewMode==='unified' && activeTab==='movies'} onClick={()=>{setActiveTab('movies');handleViewModeChange('unified');}}>Filmes ({filteredMovies.length})</button>
-            <button aria-pressed={viewMode==='unified' && activeTab==='series'} onClick={()=>{setActiveTab('series');handleViewModeChange('unified');}}>Séries ({filteredSeries.length})</button>
-            <button aria-pressed={activeTab==='episodes'} onClick={()=>setActiveTab('episodes')}>Episódios ({filteredEpisodes.length})</button>
+            <button aria-pressed={viewMode==='split' && activeTab!=='episodes'} onClick={()=>selectScope('todos')}>Filmes e séries</button>
+            <button aria-pressed={viewMode==='unified' && activeTab==='movies'} onClick={()=>selectScope('filmes')}>Filmes ({filteredMovies.length})</button>
+            <button aria-pressed={viewMode==='unified' && activeTab==='series'} onClick={()=>selectScope('series')}>Séries ({filteredSeries.length})</button>
+            <button aria-pressed={activeTab==='episodes'} onClick={()=>selectScope('episodios')}>Episódios ({filteredEpisodes.length})</button>
           </>}>
           <label>Minha nota
             <select value={selectedRating} onChange={e=>setSelectedRating(e.target.value)}>
@@ -468,6 +472,13 @@ export const RatingsPage: React.FC = () => {
           <label className="lm-check"><input type="checkbox" checked={onlyWithComment} onChange={e=>setOnlyWithComment(e.target.checked)}/>Com comentário</label>
           {activeTab!=='episodes' && <label className="lm-check"><input type="checkbox" checked={onlyRewatched} onChange={e=>setOnlyRewatched(e.target.checked)}/>Reassistidos</label>}
         </LibraryHeader>
+        {(ratedYear || selectedRating!=='all') && <div className="lm-ratings-tags">
+          {ratedYear && <button onClick={()=>setCriteria({anoAvaliacao:null})}>Avaliados em {ratedYear} <X size={14}/></button>}
+          {selectedRating!=='all' && <button onClick={()=>setSelectedRating('all')}>
+            Nota {selectedRating.startsWith('min-') ? selectedRating.slice(4)+'+' :
+              scoreLabel(selectedRating==='range-under-5'?4:Number(selectedRating.split('-')[1]))} <X size={14}/>
+          </button>}
+        </div>}
 
         {requestingEpisodes && <p className="lm-fetching" role="status">Carregando detalhes dos episódios…</p>}
         {loading ? (
@@ -494,11 +505,11 @@ export const RatingsPage: React.FC = () => {
                 <div className="flex-1 flex flex-col items-center justify-center py-12 text-center border border-dashed border-white/[0.06] rounded-xl bg-[#0a0a0f]/30">
                   <Film className="w-8 h-8 text-white/15 mb-2" />
                   <p className="text-white/40 text-sm font-medium">
-                    {searchQuery || selectedRating !== 'all' || selectedYear !== 'all'
+                    {searchQuery || ratedYear || selectedRating !== 'all' || selectedYear !== 'all'
                       ? 'Nenhum filme corresponde aos filtros'
                       : 'Nenhum filme avaliado'}
                   </p>
-                  {(searchQuery || selectedRating !== 'all' || selectedYear !== 'all') && (
+                  {(searchQuery || ratedYear || selectedRating !== 'all' || selectedYear !== 'all') && (
                     <button
                       onClick={handleResetFilters}
                       className="mt-3 text-xs text-indigo-400 hover:text-indigo-300 underline cursor-pointer"
@@ -558,11 +569,11 @@ export const RatingsPage: React.FC = () => {
                 <div className="flex-1 flex flex-col items-center justify-center py-12 text-center border border-dashed border-white/[0.06] rounded-xl bg-[#0a0a0f]/30">
                   <Tv className="w-8 h-8 text-white/15 mb-2" />
                   <p className="text-white/40 text-sm font-medium">
-                    {searchQuery || selectedRating !== 'all' || selectedYear !== 'all'
+                    {searchQuery || ratedYear || selectedRating !== 'all' || selectedYear !== 'all'
                       ? 'Nenhuma série corresponde aos filtros'
                       : 'Nenhuma série avaliada'}
                   </p>
-                  {(searchQuery || selectedRating !== 'all' || selectedYear !== 'all') && (
+                  {(searchQuery || ratedYear || selectedRating !== 'all' || selectedYear !== 'all') && (
                     <button
                       onClick={handleResetFilters}
                       className="mt-3 text-xs text-violet-400 hover:text-violet-300 underline cursor-pointer"
@@ -616,7 +627,7 @@ export const RatingsPage: React.FC = () => {
           <div className="text-center py-20 bg-[#14141c]/40 rounded-2xl border border-white/[0.06]">
             <Star className="w-12 h-12 text-zinc-600 mx-auto mb-3" />
             <h3 className="text-lg font-bold text-zinc-300">
-              {searchQuery || selectedRating !== 'all' || selectedYear !== 'all'
+              {searchQuery || ratedYear || selectedRating !== 'all' || selectedYear !== 'all'
                 ? 'Nenhuma avaliação encontrada com os filtros selecionados'
                 : activeTab === 'movies'
                 ? 'Nenhum filme avaliado ainda'
@@ -624,7 +635,7 @@ export const RatingsPage: React.FC = () => {
                 ? 'Nenhuma série avaliada ainda'
                 : 'Nenhum episódio avaliado ainda'}
             </h3>
-            {(searchQuery || selectedRating !== 'all' || selectedYear !== 'all') && (
+            {(searchQuery || ratedYear || selectedRating !== 'all' || selectedYear !== 'all') && (
               <button
                 onClick={handleResetFilters}
                 className="mt-4 px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold rounded-xl transition-all cursor-pointer shadow-lg shadow-indigo-600/20"

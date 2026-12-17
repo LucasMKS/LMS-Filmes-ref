@@ -377,15 +377,24 @@ export interface ActorList {
 }
 
 export interface DashboardStats {
+  totalMovies: number;
   totalMoviesRated: number;
-  totalSeriesRated: number;
+  totalSeries: number;
   totalEpisodesWatched: number;
-  totalTimeWatchedMinutes: number;
-  totalTimeWatchedHours: number;
-  totalTimeWatchedDays: number;
+  estimatedMinutesSpent: number;
   averageMovieRating: number;
   averageSerieRating: number;
-  ratingDistribution?: Record<number, number>;
+  averageRating: number;
+  years: number[];
+  distribution: {bucket: number; movies: number; series: number}[];
+  recent: {
+    type: 'movie'|'serie';
+    id: string;
+    title: string | null;
+    posterPath: string | null;
+    rating: number;
+  }[];
+  library: {watchlist: number; tracking: number; lists: number; items: number};
 }
 
 export interface MediaBalance {

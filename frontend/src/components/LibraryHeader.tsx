@@ -20,11 +20,12 @@ interface Props {
   active:boolean;
   reset:()=>void;
   surprise?:()=>void;
+  actions?:ReactNode;
   placeholder?:string;
 }
 
 export function LibraryHeader({title,count,search,onSearch,actors,searching,tabs,children,mode,onMode,
-  active,reset,surprise,placeholder='Buscar por título ou artista'}:Props) {
+  active,reset,surprise,actions,placeholder='Buscar por título ou artista'}:Props) {
   const [expanded,setExpanded]=useState(false);
   const id=useId();
   return <header className="lm-library-head">
@@ -41,6 +42,7 @@ export function LibraryHeader({title,count,search,onSearch,actors,searching,tabs
     <div className="lm-library-tools">
       <div className="lm-library-tabs" role="group" aria-label="Exibir títulos">{tabs}</div>
       <div className="lm-library-actions">
+        {actions}
         {mode && onMode && <div className="lm-mode" role="group" aria-label="Visualização">
           <button aria-label="Separar por tipo" title="Separar por tipo" aria-pressed={mode==='split'} onClick={()=>onMode('split')}><Columns2 size={16}/></button>
           <button aria-label="Grade única" title="Grade única" aria-pressed={mode==='unified'} onClick={()=>onMode('unified')}><LayoutGrid size={16}/></button>
