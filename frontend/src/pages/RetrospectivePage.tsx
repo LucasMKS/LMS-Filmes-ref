@@ -1,0 +1,209 @@
+import { useRef, useState, type TouchEvent } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
+import { useQuery } from '@tanstack/react-query';
+import { CalendarDays, ChartColumn, ChevronDown, ChevronLeft, ChevronRight, Clapperboard,
+  Download, Film, History, PlayCircle, RotateCcw, Star, Tv } from 'lucide-react';
+import { useAuthStore } from '../store/useAuthStore';
+import { dashboardApi } from '../services/api';
+import { CatalogImage } from '../components/CatalogImage';
+import type { Retrospective } from '../types';
+import { statsYear, ratingsLink } from '../utils/stats';
+import './retrospective.css';
+
+const integer=new Intl.NumberFormat('pt-BR');
+const decimal=new Intl.NumberFormat('pt-BR',{minimumFractionDigits:1,maximumFractionDigits:1});
+const monthNames=['Janeiro','Fevereiro','Março','Abril','Maio','Junho','Julho','Agosto','Setembro','Outubro','Novembro','Dezembro'];
+const amount=(n:number,singular:string,plural:string)=>integer.format(n)+' '+(n===1?singular:plural);
+const chapters={summary:'Resumo',ratings:'Notas',series:'Séries',months:'Ritmo'};
+type Chapter=keyof typeof chapters;
+
+function Summary({data:d}:{data:Retrospective}) {
+  const hours=Math.floor(d.estimatedMinutes/60);
+  const minutes=d.estimatedMinutes%60;
+  return <div className="yr-cover">
+    <div className="yr-scene" aria-hidden="true"><b>{d.year}</b></div>
+    <div className="yr-summary">
+      <span className="yr-kicker"><Clapperboard size={17}/>Seu ano em cena</span>
+      <h2>
+        {d.estimatedMinutes>0?<>{hours>0&&<>{integer.format(hours)}<small> h</small></>}
+          {minutes>0&&<> {minutes}<small> min</small></>}</>:
+          <>{d.activeDays}<small> {d.activeDays===1?'dia':'dias'}</small></>}
+      </h2>
+      <p>{d.estimatedMinutes?'Tempo de tela estimado':'Com atividade registrada'}</p>
+      <div className="yr-numbers">
+        <Link to={ratingsLink('filmes',d.year)}><Film/><b>{integer.format(d.movies)}</b>
+          <span>{d.movies===1?'Filme avaliado':'Filmes avaliados'}</span></Link>
+        <Link to={ratingsLink('series',d.year)}><Tv/><b>{integer.format(d.series)}</b>
+          <span>{d.series===1?'Série avaliada':'Séries avaliadas'}</span></Link>
+        <Link to={'/historico?tipo=vistos&ano='+d.year}><PlayCircle/><b>{integer.format(d.watched)}</b>
+          <span>{d.watched===1?'Episódio visto':'Episódios vistos'}</span></Link>
+      </div>
+    </div>
+  </div>;
+}
+
+function Ranking({data,byRating}:{data:Retrospective;byRating:boolean}) {
+  const items=byRating?data.bestRated:data.mostWatched;
+  return <div className="yr-panel">
+    <span className="yr-kicker">{byRating?<Star size={16}/>:<Tv size={17}/>}{data.year}</span>
+    <h2>{byRating?'Suas maiores notas':'Séries mais vistas'}</h2>
+    <p>{byRating?'Sua média para filmes e séries foi '+decimal.format(data.averageRating??0)+'.':
+      amount(data.watched,'episódio marcado como visto','episódios marcados como vistos')+' no ano.'}</p>
+    <ol className="yr-rank">
+      {items.map((item,i)=>{
+        const movie='type' in item&&item.type==='movie';
+        const title=item.title||(movie?'Filme':'Série')+' #'+item.id;
+        return <li key={(movie?'m':'s')+item.id}>
+          <Link to={(movie?'/filmes/':'/series/')+encodeURIComponent(item.id)}>
+            <div>
+              <CatalogImage src={item.posterPath?'https://image.tmdb.org/t/p/w342'+item.posterPath:''} alt="" width="342" height="513"/>
+              <b>0{i+1}</b>
+            </div>
+            <strong title={title}>{title}</strong>
+            <span>{'rating' in item?<><Star fill="currentColor" size={15}/>{decimal.format(item.rating)}
+              <small>{movie?'Filme':'Série'}</small></>:amount(item.episodes,'episódio','episódios')}</span>
+          </Link>
+        </li>;
+      })}
+    </ol>
+  </div>;
+}
+
+function Rhythm({data:d}:{data:Retrospective}) {
+  const peak=d.months.reduce((a,b)=>a.activities>=b.activities?a:b);
+  const [selected,setSelected]=useState(peak.month);
+  const month=d.months[selected-1];
+  const start=d.streakStart?.slice(5,10).split('-').reverse().join('/');
+  return <div className="yr-panel yr-rhythm">
+    <span className="yr-kicker"><CalendarDays size={17}/>{d.year}</span>
+    <h2>{amount(d.activeDays,'dia com atividade','dias com atividade')}</h2>
+    <p>{d.longestStreak>1?'Sua maior sequência foi de '+d.longestStreak+' dias, a partir de '+start+'.':
+      'Cada dia conta uma vez, mesmo com várias atividades.'}</p>
+    <div className="yr-chart" role="group" aria-label="Atividades por mês">
+      {d.months.map(m=><button key={m.month} aria-pressed={m.month===selected} onClick={()=>setSelected(m.month)}
+        aria-label={monthNames[m.month-1]+', '+amount(m.activities,'atividade','atividades')}>
+        <span><i style={{height:(m.activities?Math.max(2,m.activities/peak.activities*100):0)+'%'}}/></span>
+        <b>{monthNames[m.month-1].slice(0,3)}</b>
+      </button>)}
+    </div>
+    <div className="yr-month" aria-live="polite">
+      <strong>{monthNames[selected-1]}</strong>
+      <span>{amount(month.activities,'atividade','atividades')} em {amount(month.activeDays,'dia','dias')}</span>
+      {month.activities===peak.activities&&<b>Pico do ano</b>}
+    </div>
+    <p>Inclui avaliações de filmes, séries, temporadas e episódios, além das marcações de episódios vistos.</p>
+  </div>;
+}
+
+function Story({data}:{data:Retrospective}) {
+  const steps:Chapter[]=['summary'];
+  if (data.bestRated.length) steps.push('ratings');
+  if (data.mostWatched.length) steps.push('series');
+  steps.push('months');
+  const [index,go]=useState(0);
+  const [saving,setSaving]=useState(false);
+  const [failed,setFailed]=useState(false);
+  const start=useRef<{x:number;y:number}|null>(null);
+  const current=steps[index];
+  const last=index===steps.length-1;
+  const move=(n:number)=>go(Math.max(0,Math.min(steps.length-1,index+n)));
+  const swipe=(event:TouchEvent)=>{
+    const point=start.current;
+    start.current=null;
+    if (!point||!event.changedTouches.length) return;
+    const dx=event.changedTouches[0].clientX-point.x;
+    const dy=event.changedTouches[0].clientY-point.y;
+    if (Math.abs(dx)>55&&Math.abs(dx)>Math.abs(dy)*1.6) move(dx<0?1:-1);
+  };
+  const download=async()=>{
+    setSaving(true);
+    setFailed(false);
+    try {
+      const {savePoster}=await import('../utils/yearPoster');
+      await savePoster(data);
+    } catch { setFailed(true); }
+    finally { setSaving(false); }
+  };
+  return <>
+    <section aria-label={'Retrospectiva de '+data.year} className="yr-book" tabIndex={0}
+      onKeyDown={event=>{
+        if (event.altKey||event.metaKey||event.ctrlKey) return;
+        if (event.key==='ArrowLeft'||event.key==='ArrowRight') {
+          event.preventDefault();
+          move(event.key==='ArrowRight'?1:-1);
+        }
+      }}>
+      <div className="yr-stage" onTouchStart={e=>{
+        const point=e.touches[0];
+        start.current=e.touches.length===1?{x:point.clientX,y:point.clientY}:null;
+      }} onTouchEnd={swipe} onTouchCancel={()=>{start.current=null;}}>
+        {current==='summary'?<Summary data={data}/>:current==='months'?<Rhythm data={data}/>:
+          <Ranking data={data} byRating={current==='ratings'}/>}
+      </div>
+      <nav className="yr-controls" aria-label="Capítulos">
+        <button aria-label="Capítulo anterior" disabled={!index} onClick={()=>move(-1)}><ChevronLeft size={19}/></button>
+        <div>{steps.map((step,i)=><button key={step} aria-current={step===current?'step':undefined}
+          aria-label={chapters[step]} onClick={()=>go(i)}><span>{chapters[step]}</span></button>)}</div>
+        <span className="sr-only" aria-live="polite">{chapters[current]}, capítulo {index+1} de {steps.length}</span>
+        <button className="lm-primary" onClick={()=>last?go(0):move(1)}>
+          {last?<>Rever<RotateCcw size={16}/></>:<>Avançar<ChevronRight size={17}/></>}
+        </button>
+      </nav>
+    </section>
+    <div className="yr-actions">
+      <Link to={'/historico?ano='+data.year}><History size={17}/>Histórico de {data.year}</Link>
+      <button onClick={download} disabled={saving}><Download size={17}/>{saving?'Preparando…':'Baixar pôster'}</button>
+    </div>
+    {failed&&<p role="alert">Não foi possível gerar o pôster. Tente novamente.</p>}
+    <details className="yr-help">
+      <summary>Como calculamos os números</summary>
+      <p>Usamos a data da primeira avaliação e a nota atual. As avaliações de temporadas e episódios entram no gráfico de atividade, sem alterar a média de filmes e séries.</p>
+      <p>Estimamos 2 horas por filme ou reprise e 45 minutos por episódio marcado como visto.
+        Reprises de filmes entram no ano da primeira avaliação e não criam dias de atividade. O cálculo inclui {amount(data.movieReplays,'reprise','reprises')}.</p>
+      <p>O pôster contém apenas os números do ano e é gerado neste dispositivo.</p>
+    </details>
+  </>;
+}
+
+export default function RetrospectivePage() {
+  const owner=useAuthStore(s=>s.user?.id);
+  const [params,setParams]=useSearchParams();
+  const year=statsYear(params.get('ano'));
+  const {data,isPending,isError,refetch}=useQuery({
+    queryKey:['retrospective',owner,year],
+    queryFn:async({signal})=>{
+      const {data}=await dashboardApi.getRetrospective(year,signal);
+      if (!Array.isArray(data?.months)||data.months.length!==12||!Array.isArray(data.years)
+        ||!Array.isArray(data.bestRated)||!Array.isArray(data.mostWatched)) throw new Error('Retrospectiva indisponível');
+      return data;
+    },
+    gcTime:0,retry:false,refetchOnWindowFocus:false,refetchOnReconnect:false,networkMode:'always',
+  });
+  const chosen=year??data?.year;
+  const years=[...new Set([...(chosen?[chosen]:[]),...(data?.years||[])])].sort((a,b)=>b-a);
+  return <div className="lm-wrap lm-library yr-page">
+    <header className="yr-head">
+      <h1>Retrospectiva</h1>
+      <label>
+        <CalendarDays size={17}/>
+        <select aria-label="Ano da retrospectiva" value={chosen||''} disabled={!data}
+          onChange={event=>setParams({ano:event.target.value})}>
+          {!years.length&&<option value="">Ano</option>}
+          {years.map(y=><option key={y} value={y}>{y}</option>)}
+        </select>
+        <ChevronDown size={16}/>
+      </label>
+      <Link to={'/estatisticas'+(chosen?'?ano='+chosen:'')} aria-label="Estatísticas"><ChartColumn size={18}/><span>Estatísticas</span></Link>
+    </header>
+    {isPending&&<div className="yr-loading" role="status">Preparando sua retrospectiva…</div>}
+    {isError&&<div className="lm-feedback" role="alert"><h2>Não foi possível carregar a retrospectiva</h2>
+      <button onClick={()=>refetch()}>Tentar novamente</button></div>}
+    {data&&(data.activeDays?<Story key={data.year} data={data}/>:<div className="lm-feedback yr-empty">
+      <Clapperboard size={37}/><h2>Nenhuma atividade em {data.year}</h2>
+      {data.years.length?<Link className="lm-primary" to={'/retrospectiva?ano='+data.years[0]}>Ver {data.years[0]}</Link>:<>
+        <p>Avalie um título ou marque um episódio como visto para começar.</p>
+        <Link className="lm-primary" to="/filmes">Explorar filmes</Link>
+      </>}
+    </div>)}
+  </div>;
+}

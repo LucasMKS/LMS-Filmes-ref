@@ -108,13 +108,17 @@ public class DashboardService {
 
         // totalMovies mantém o contrato anterior, com as revisões. As médias usam títulos distintos.
         long plays = movies.count + movies.repeats;
-        long minutes = plays * 120 + watched * 45;
+        long minutes = estimatedMinutes(plays, watched);
         return new DashboardStatsDTO(plays, movies.count, series.count, watched, minutes, minutes / 60, minutes / 1440,
                 mean(movies.sum, movies.count), mean(series.sum, series.count),
                 mean(movies.sum + series.sum, movies.count + series.count), years, bands, recent, library);
     }
 
-    private static double mean(double sum, long count) {
+    static long estimatedMinutes(long plays, long watched) {
+        return plays * 120 + watched * 45;
+    }
+
+    static double mean(double sum, long count) {
         return count == 0 ? 0 : Math.round(sum * 10 / count) / 10.0;
     }
 

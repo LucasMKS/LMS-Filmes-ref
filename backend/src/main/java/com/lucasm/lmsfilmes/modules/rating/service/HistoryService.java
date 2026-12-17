@@ -122,14 +122,19 @@ public class HistoryService {
             var last = rows.getLast();
             next = last.date() + "_" + last.key();
         }
-        List<Integer> years = List.of();
-        if (after == null) {
-            String available = Arrays.stream(Source.values())
-                    .map(s -> "select cast(extract(year from " + s.date + ") as integer) as yr" + s.from)
-                    .collect(Collectors.joining(" union "));
-            years = db.queryForList(available + " order by yr desc", args, Integer.class).stream()
-                    .filter(y -> y >= 1900 && y <= current).toList();
-        }
-        return new HistoryPageDTO(rows, next, years);
+        return new HistoryPageDTO(rows, next, after == null ? activityYears(db, args, current) : List.of());
     }
+
+    // O histórico e a retrospectiva partem das mesmas atividades datadas da conta.
+    static List<Integer> activityYears(NamedParameterJdbcTemplate db, MapSqlParameterSource args, int current) {
+        String available = Arrays.stream(Source.values())
+                .map(s -> "select cast(extract(year from " + s.date + ") as integer) as yr" + s.from)
+                .collect(Collectors.joining(" union "));
+        return db.queryForList(available + " order by yr desc", args, Integer.class).stream()
+                .filter(y -> y >= 1900 && y <= current).toList();
+    }
+
+    static final String YEAR_EVENTS = Arrays.stream(Source.values())
+            .map(s -> s.columns + s.from + " and " + s.date + " >= :start and " + s.date + " < :end")
+            .collect(Collectors.joining(" union all "));
 }

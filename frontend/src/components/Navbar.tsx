@@ -1,13 +1,13 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { ChartColumn, Bookmark, ChevronDown, Ellipsis, Film, Heart, History, Layers, LogOut, Search, Sparkles, Star, Tv, Users, X } from 'lucide-react';
+import { ChartColumn, Bookmark, ChevronDown, Ellipsis, Film, Clapperboard, Heart, History, Layers, LogOut, Search, Sparkles, Star, Tv, Users, X } from 'lucide-react';
 import { useAuthStore } from '../store/useAuthStore';
 import { useSSE } from '../hooks/useSSE';
 
 const links = [
   ['Filmes', '/', Film], ['Séries', '/series', Tv], ['Watchlist', '/watchlist', Bookmark],
   ['Favoritos', '/favoritos', Heart], ['Avaliados', '/avaliados', Star],
-  ['Para você', '/para-voce', Sparkles], ['Estatísticas', '/estatisticas', ChartColumn], ['Histórico', '/historico', History], ['Minhas listas', '/listas', Layers], ['Atores', '/listas/atores', Users]
+  ['Para você', '/para-voce', Sparkles], ['Estatísticas', '/estatisticas', ChartColumn], ['Retrospectiva', '/retrospectiva', Clapperboard], ['Histórico', '/historico', History], ['Minhas listas', '/listas', Layers], ['Atores', '/listas/atores', Users]
 ] as const;
 
 export function Navbar() {

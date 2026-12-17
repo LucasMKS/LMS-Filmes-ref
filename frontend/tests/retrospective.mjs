@@ -1,0 +1,118 @@
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+
+export async function checkRetrospective({page,expect,origin,requests,titles}) {
+  const report={
+    year:2025,years:[2025,2024,2023],movies:126,series:24,watched:327,movieReplays:9,
+    estimatedMinutes:30915,averageRating:8.2,activeDays:154,longestStreak:12,streakStart:'2025-05-29',
+    months:[32,25,41,38,44,62,70,29,24,39,41,32].map((activities,i)=>({month:i+1,activities,activeDays:i===6?22:12})),
+    bestRated:titles.slice(0,3).map((title,i)=>({id:String(i+1),type:i===1?'serie':'movie',title,posterPath:'/'+i+'.jpg',rating:[10,9.7,9.2][i]})),
+    mostWatched:[{id:'2',title:titles[1],posterPath:'/1.jpg',episodes:86},
+      {id:'7',title:'Uma história extraordinária '.repeat(8),posterPath:'/3.jpg',episodes:59},
+      {id:'4',title:null,posterPath:null,episodes:41}],
+  };
+  const empty={...report,activeDays:0,bestRated:[],mostWatched:[],averageRating:null,years:[]};
+  const calls=[];
+  let failure=false,first=true;
+  await page.route('**/api/rate/dashboard/retrospective*',route=>{
+    const req=route.request();
+    const year=new URL(req.url()).searchParams.get('year');
+    calls.push(year);
+    assert.equal(req.headers().authorization,'Bearer fake.test');
+    if(failure)return route.fulfill({status:503,json:{}});
+    if(!first)return route.fulfill({json:empty});
+    const json=year==='2024'?{...report,year:2024,bestRated:[],movies:0,series:0,averageRating:null,estimatedMinutes:45}:
+      year==='2023'?{...report,year:2023,mostWatched:[],movies:0,watched:0,estimatedMinutes:0}:
+      year==='2020'?{...empty,year:2020,years:report.years}:report;
+    return route.fulfill({json});
+  });
+  const main=page.getByRole('main');
+  const button=name=>main.getByRole('button',{name,exact:true});
+  const year=main.getByRole('combobox',{name:'Ano da retrospectiva'});
+  const poster=button('Baixar pôster');
+  const current=step=>expect(button(step)).toHaveAttribute('aria-current','step');
+  await page.goto(origin+'/estatisticas?ano=2025');
+  const link=main.getByRole('link',{name:'Ver retrospectiva 2025'});
+  await expect(link).toHaveAttribute('href','/retrospectiva?ano=2025');
+  requests.length=0;
+  await link.click();
+  await current('Resumo');
+  await expect(main).toContainText('515 h 15 min');
+  assert.deepEqual(calls,['2025']);
+  await page.reload();
+  await expect(year).toHaveValue('2025');
+  await page.waitForLoadState('networkidle');
+  assert.deepEqual(requests,[]);
+  assert.deepEqual(calls,['2025','2025']);
+  assert.ok(await page.evaluate(()=>!performance.getEntriesByType('resource').some(e=>e.name.includes('/yearPoster-'))));
+  for (const width of [320,360,390,490,640,701,800,960,1440]) {
+    await page.setViewportSize({width,height:width===390?844:940});
+    for(const step of ['Resumo','Notas','Séries','Ritmo']) {
+      await button(step).click();
+      await current(step);
+      const overflow=await page.evaluate(()=>[document.documentElement,...document.querySelectorAll('.yr-head,.yr-book,.yr-stage,.yr-chart,.yr-rank,.yr-controls,.yr-actions')]
+        .filter(el=>el.scrollWidth>el.clientWidth+1).map(el=>el.className));
+      assert.deepEqual(overflow,[],step+' a '+width+'px');
+      if([390,1440].includes(width)||step==='Resumo'&&[320,701].includes(width)){
+        await page.evaluate(()=>window.scrollTo(0,0));
+        await page.screenshot({path:'test-results/ano-'+step+'-'+width+'.png'});
+      }
+    }
+  }
+  await expect(main.locator('.yr-month')).toContainText('Julho');
+  const swipe=(dx,dy)=>main.locator('.yr-stage').evaluate((target,[x,y])=>{
+    const point=(clientX,clientY)=>new Touch({identifier:1,target,clientX,clientY});
+    target.dispatchEvent(new TouchEvent('touchstart',{bubbles:true,touches:[point(120,140)]}));
+    target.dispatchEvent(new TouchEvent('touchend',{bubbles:true,changedTouches:[point(120+x,140+y)]}));
+  },[dx,dy]);
+  await swipe(60,115);
+  await current('Ritmo');
+  await swipe(100,5);
+  await current('Séries');
+  await swipe(-100,0);
+  await current('Ritmo');
+  await main.getByRole('button',{name:/Janeiro,/}).click();
+  await expect(main.locator('.yr-month')).toContainText('32 atividades');
+  await button('Rever').click();
+  await current('Resumo');
+  await page.keyboard.press('ArrowRight');
+  await current('Notas');
+  await expect(main.locator('.yr-rank a').nth(1)).toHaveAttribute('href','/series/2');
+  await button('Avançar').click();
+  await current('Séries');
+  await expect(main.locator('.yr-rank')).toContainText('Série #4');
+  await button('Resumo').click();
+  const waiting=page.waitForEvent('download');
+  await poster.click();
+  const download=await waiting;
+  assert.equal(download.suggestedFilename(),'LMS-Filmes-2025.png');
+  const path='test-results/poster-2025.png';
+  await download.saveAs(path);
+  const file=readFileSync(path);
+  assert.equal(file.readUInt32BE(16),1080);
+  assert.equal(file.readUInt32BE(20),1350);
+  assert.equal(calls.length,2);
+  await year.selectOption('2024');
+  await expect(main.locator('.yr-summary')).toContainText('45 min');
+  await expect(button('Notas')).toHaveCount(0);
+  await expect(main.getByRole('link',{name:'Histórico de 2024'})).toHaveAttribute('href','/historico?ano=2024');
+  await year.selectOption('2023');
+  await expect(main.locator('.yr-summary')).toContainText('154 dias');
+  await expect(button('Séries')).toHaveCount(0);
+  await page.goBack();
+  await expect(year).toHaveValue('2024');
+  await expect(main.locator('.yr-summary')).toContainText('45 min');
+  await page.goto(origin+'/retrospectiva?ano=2020');
+  await main.getByRole('link',{name:'Ver 2025'}).click();
+  await expect(year).toHaveValue('2025');
+  failure=true;
+  await page.goto(origin+'/retrospectiva?ano=inválido');
+  await expect(main.getByRole('alert')).toBeVisible();
+  assert.equal(calls.at(-1),null);
+  failure=false;
+  first=false;
+  await button('Tentar novamente').click();
+  await expect(main.getByRole('link',{name:'Explorar filmes'})).toBeVisible();
+  await expect(poster).toHaveCount(0);
+  console.log('OK retrospectiva, 9 larguras, quatro capítulos, anos, uma consulta por abertura e pôster PNG');
+}

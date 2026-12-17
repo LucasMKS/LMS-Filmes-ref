@@ -1,0 +1,126 @@
+.yr-page { max-width:1100px; font-variant-numeric:tabular-nums; overflow-wrap:anywhere; --night:#100f1c; --cream:#fff2d7 }
+.yr-head,.yr-head a,.yr-head label,.yr-kicker,.yr-controls,.yr-controls>div,.yr-actions,.yr-actions>*,.yr-rank span,.yr-month {
+  display:flex; align-items:center; gap:8px;
+}
+.yr-head { margin-bottom:21px; gap:15px }
+.yr-head h1 { font-weight:800; font-size:clamp(26px,3vw,36px); letter-spacing:-.04em; line-height:1.2 }
+.yr-head label { position:relative }
+.yr-head select { appearance:none; font-size:15px; background:var(--lm-card); height:44px; border:1px solid #3c404b; border-radius:12px; padding:0 33px 0 40px; font-weight:650 }
+.yr-head label svg { pointer-events:none; position:absolute; right:11px; color:var(--lm-muted) }
+.yr-head label svg:first-child { left:13px }
+.yr-head a,.yr-actions>* { color:var(--lm-gold); min-height:44px; font-weight:620; font-size:14px }
+.yr-head a { margin-left:auto }
+.yr-head a:hover,.yr-actions a:hover,.yr-help summary:hover { text-decoration:underline }
+.yr-book,.yr-loading,.yr-empty { border-radius:24px; background:var(--night); border:1px solid #383241; overflow:clip; color:var(--cream) }
+.yr-stage { touch-action:pan-y pinch-zoom }
+.yr-cover,.yr-panel,.yr-loading { min-height:clamp(475px,48vw,520px); position:relative; display:flex; flex-direction:column; justify-content:center }
+.yr-loading { align-items:center }
+.yr-scene { width:61%; position:absolute; inset:0 0 0 auto; background:center/cover url('/retrospectiva.svg'); display:flex; justify-content:center; overflow:hidden }
+.yr-scene::after { content:""; position:absolute; inset:0; background:linear-gradient(90deg,var(--night),transparent 33%) }
+.yr-scene b { font-size:clamp(110px,13vw,167px); letter-spacing:-.085em; line-height:1; padding-right:.08em; margin-top:11%; font-weight:850; color:var(--cream); text-shadow:0 6px 40px #ff935534; z-index:1 }
+.yr-summary { position:relative; margin-left:5%; width:42%; padding-block:28px }
+.yr-kicker { font-size:13px; letter-spacing:.14em; text-transform:uppercase; font-weight:730; color:#ffc37c }
+.yr-summary h2 { font-size:clamp(53px,6vw,82px); letter-spacing:-.065em; font-weight:800; line-height:1.1; margin:19px 0 7px; font-variant-numeric:normal }
+.yr-summary h2 small { font-size:.48em; color:#ffc37c; letter-spacing:-.04em; font-weight:650 }
+.yr-summary p,.yr-panel p { color:#d5cddd; font-size:15px; line-height:1.45 }
+.yr-numbers { display:grid; grid-template-columns:repeat(3,1fr); gap:6px; border-top:1px dashed #756072; margin-top:35px; padding-top:22px }
+.yr-numbers a { padding:6px 0; display:grid; gap:6px; border-radius:8px; align-content:start }
+.yr-numbers a:hover span { color:var(--lm-gold); text-decoration:underline }
+.yr-numbers svg { width:19px; color:#ffc37c }
+.yr-numbers a:nth-child(2) svg { color:#c6b1ff }
+.yr-numbers a:last-child svg { color:#83dbc6 }
+.yr-numbers b { font-size:clamp(25px,2.6vw,34px); letter-spacing:-.04em; line-height:1.15 }
+.yr-numbers span { color:#e1d7e4; font-size:14px; line-height:1.3; max-width:9ch }
+.yr-controls { background:#191824; padding:14px 24px; justify-content:space-between; border-top:1px solid #39313e }
+.yr-controls>button:first-child { display:grid; place-items:center; width:44px; height:44px; border:1px solid #585364; border-radius:12px }
+.yr-controls>button:disabled { opacity:.4 }
+.yr-controls>div { gap:7px }
+.yr-controls>div button { min-height:44px; color:#c2bcca; font-size:14px; padding:0 15px; font-weight:580; border-radius:11px }
+.yr-controls>div button[aria-current] { background:#41302c; color:#ffca81 }
+.yr-controls>div button:hover,.yr-controls>button:first-child:enabled:hover { background:#353043 }
+.yr-actions { justify-content:space-between; margin:19px 0 14px }
+.yr-actions button { padding:0 15px; border-radius:12px; border:1px solid #74553a; background:#2c221d }
+.yr-actions button:hover { border-color:var(--lm-gold) }
+.yr-help,.yr-page>p { color:var(--lm-muted); font-size:14px; line-height:1.6 }
+.yr-help summary { cursor:pointer; font-weight:610; padding:8px 0 }
+.yr-help p { max-width:80ch; margin-bottom:6px }
+.yr-panel { background:radial-gradient(ellipse at 95% 0%,#56344e,transparent 53%),linear-gradient(45deg,#15131e,#1b182c); align-items:center; text-align:center; padding:28px 5% }
+.yr-panel h2 { font-size:clamp(29px,3.3vw,44px); letter-spacing:-.04em; margin:8px 0; font-weight:760; line-height:1.1 }
+.yr-rank { display:flex; justify-content:center; gap:clamp(20px,5vw,64px); margin-top:22px; width:100% }
+.yr-rank li { width:min(25%,160px) }
+.yr-rank a { display:flex; flex-direction:column; align-items:center; gap:8px; border-radius:12px }
+.yr-rank a:hover strong { color:#ffca81 }
+.yr-rank a>div { position:relative; width:100% }
+.yr-rank img,.yr-rank .lm-missing { display:block; border-radius:12px; aspect-ratio:2/3; width:100%; height:auto; object-fit:cover; background:#302837; box-shadow:0 9px 24px #0004 }
+.yr-rank .lm-missing { display:grid; place-items:center }
+.yr-rank b { background:#211a29; color:var(--cream); border:1px solid #836981; border-radius:50%; width:39px; height:39px; position:absolute; left:-13px; top:9px; display:grid; place-items:center; font-weight:750 }
+.yr-rank li:first-child b { background:#ffca81; color:#211719; border-color:#ffca81 }
+.yr-rank strong { font-size:16px; line-height:1.3; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden }
+.yr-rank span { color:#ffca81; font-size:15px; font-weight:660; gap:5px; margin-top:auto }
+.yr-rank small { font-size:13px; color:#c8c1cc; margin-left:3px }
+.yr-chart { display:grid; grid-template-columns:repeat(12,1fr); width:min(100%,810px); margin:28px 0 16px }
+.yr-chart button { display:grid; gap:9px; justify-items:center; color:#cabed4; font-size:13px; border-radius:8px }
+.yr-chart button span { height:155px; width:57%; display:flex; align-items:flex-end; border-radius:7px; background:#ffffff09 }
+.yr-chart i { display:block; background:#ac90d2; width:100%; border-radius:7px }
+.yr-chart button[aria-pressed=true] i,.yr-chart button:hover i { background:#ffbd6d }
+.yr-chart button[aria-pressed=true] { color:#ffce8c }
+.yr-month { justify-content:center; flex-wrap:wrap; gap:5px 13px; min-height:57px }
+.yr-month b { color:#ffca81; font-size:13px; padding:4px 8px; background:#402b2c; border-radius:8px }
+.yr-rhythm p:last-child { font-size:13px; max-width:68ch; margin-top:12px }
+@media(min-width:701px) and (max-width:1000px) {
+  .yr-scene { background-position:86% center }
+}
+@media(max-width:800px) {
+  .yr-controls { padding:11px 14px }
+  .yr-controls>div button { padding:0 9px; font-size:13px }
+  .yr-numbers span { font-size:13px }
+  .yr-summary h2 { font-size:48px }
+}
+@media(max-width:700px) {
+  .yr-head { gap:10px; margin-bottom:16px }
+  .yr-head a span,.yr-head label svg:first-child { display:none }
+  .yr-head a { width:36px; justify-content:center }
+  .yr-head select { padding-left:10px; padding-right:25px; font-size:14px }
+  .yr-head label svg:last-child { right:6px }
+  .yr-book,.yr-loading { border-radius:18px }
+  .yr-cover,.yr-panel,.yr-loading { min-height:460px }
+  .yr-cover { justify-content:flex-start }
+  .yr-scene { position:relative; width:100%; height:clamp(214px,63vw,295px); background-size:cover; background-position:50% 65% }
+  .yr-scene::after { background:linear-gradient(0deg,var(--night),transparent 23%) }
+  .yr-scene b { font-size:clamp(67px,19vw,89px); margin-top:6% }
+  .yr-summary { width:100%; padding:0 18px 15px; margin:-12px 0 0; text-align:center }
+  .yr-kicker { justify-content:center; font-size:11px }
+  .yr-summary h2 { margin:8px 0 3px; font-size:clamp(37px,10vw,47px) }
+  .yr-summary p,.yr-panel p { font-size:14px }
+  .yr-numbers { margin-top:16px; padding-top:9px }
+  .yr-numbers a { justify-items:center; gap:4px }
+  .yr-numbers svg { height:18px }
+  .yr-controls { gap:5px; padding:10px }
+  .yr-controls>div { flex:1; max-width:240px; gap:4px }
+  .yr-controls>div button { flex:1; padding:0; display:grid; align-content:center }
+  .yr-controls>div button span { display:none }
+  .yr-controls>div button::before { content:''; display:block; height:5px; border-radius:5px; background:#564e65 }
+  .yr-controls>div button[aria-current]::before { background:var(--lm-gold) }
+  .yr-controls>div button[aria-current],.yr-controls>div button:hover { background:transparent }
+  .yr-controls .lm-primary { padding-inline:10px; font-size:13px; gap:4px }
+  .yr-rank { display:grid; grid-template-columns:1fr; gap:12px; margin-top:19px; padding-left:9px }
+  .yr-rank li { width:100%; min-width:0 }
+  .yr-rank a { display:grid; grid-template-columns:62px minmax(0,1fr); grid-template-rows:1fr 1fr; text-align:left; gap:5px 13px }
+  .yr-rank a>div { grid-row:1/3 }
+  .yr-rank b { font-size:12px; width:28px; height:28px; top:5px }
+  .yr-rank strong { align-self:end; font-size:15px }
+  .yr-rank span { align-self:start; margin:0; font-size:14px }
+  .yr-chart { grid-template-columns:repeat(6,1fr); row-gap:18px; margin:20px 0 10px }
+  .yr-chart button span { height:70px }
+  .yr-month { font-size:14px }
+  .yr-actions>* { font-size:13px; gap:5px }
+  .yr-actions { margin-top:12px }
+  .yr-actions button { padding:0 9px }
+}
+@media(max-width:365px) {
+  .yr-head h1 { font-size:22px }
+  .yr-head { gap:4px }
+  .yr-panel { padding:20px 13px }
+  .yr-actions>* { font-size:12px; gap:4px }
+  .yr-summary { padding-inline:9px }
+}

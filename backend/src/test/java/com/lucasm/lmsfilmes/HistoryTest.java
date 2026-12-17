@@ -4,6 +4,8 @@ import com.lucasm.lmsfilmes.core.exception.InputValidationException;
 import com.lucasm.lmsfilmes.core.exception.ResourceNotFoundException;
 import com.lucasm.lmsfilmes.modules.auth.service.AuthService;
 import com.lucasm.lmsfilmes.modules.rating.controller.HistoryController;
+import com.lucasm.lmsfilmes.modules.rating.controller.RetrospectiveController;
+import com.lucasm.lmsfilmes.modules.rating.service.RetrospectiveService;
 import com.lucasm.lmsfilmes.modules.rating.dto.HistoryPageDTO.Entry;
 import com.lucasm.lmsfilmes.modules.rating.service.HistoryService;
 import org.junit.jupiter.api.BeforeEach;
@@ -22,6 +24,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
 class HistoryTest {
+    private RetrospectiveService review;
     private HistoryService history;
     private JdbcTemplate sql;
 
@@ -34,7 +37,9 @@ class HistoryTest {
         when(auth.getUserIdByIdentifier("lucas")).thenReturn(7L);
         when(auth.getUserIdByIdentifier("other")).thenReturn(8L);
         when(auth.getUserIdByIdentifier("unknown")).thenReturn(null);
+        when(auth.getUserIdByIdentifier("leap")).thenReturn(19L);
         sql = new JdbcTemplate(source);
+        review = new RetrospectiveService(new NamedParameterJdbcTemplate(sql),auth);
         history = new HistoryService(new NamedParameterJdbcTemplate(sql), auth);
         sql.execute("create table if not exists ratings_movies(id bigint, user_id bigint, movie_id varchar, created_at timestamp, rating double precision, rewatch_count int)");
         sql.execute("create table if not exists ratings_series(id bigint, user_id bigint, serie_id varchar, created_at timestamp, rating double precision, rewatch_count int)");
@@ -120,6 +125,68 @@ class HistoryTest {
             assertEquals("season_1",second.items().getFirst().key());
         } finally {
             sql.update("delete from ratings_episodes where id between 2 and 24");
+        }
+    }
+
+    @Test void retrospectiveUsesLatestActiveYearAndKeepsActivitySeparateFromTime() {
+        var data = review.get("lucas",null);
+        assertEquals(2025,data.year());
+        assertEquals(List.of(2025,2024,2023),data.years());
+        assertEquals(1,data.activeDays());
+        assertEquals(1,data.longestStreak());
+        assertEquals(12,data.months().size());
+        assertEquals(49,data.months().getFirst().activities());
+        assertEquals(46,data.mostWatched().getFirst().episodes());
+        assertEquals(46*45,data.estimatedMinutes());
+        assertEquals("Série",data.bestRated().getFirst().title());
+        assertEquals(8.0,data.averageRating());
+        var older = review.get("lucas",2024);
+        assertEquals(0.0,older.averageRating());
+        assertEquals(3,older.movieReplays());
+        assertEquals(480,older.estimatedMinutes());
+        assertEquals(1,older.months().getLast().activities());
+        assertEquals("Filme",older.bestRated().getFirst().title());
+        var watched = review.get("lucas",2023);
+        assertNull(watched.averageRating());
+        assertNull(watched.mostWatched().getFirst().title());
+        assertEquals(45,watched.estimatedMinutes());
+        assertTrue(watched.bestRated().isEmpty());
+    }
+
+    @Test void retrospectiveHandlesLeapDaysTiesAndTopThree() {
+        sql.update("""
+            insert into ratings_movies values
+            (51,19,'1','2024-02-28',9,0),(52,19,'2','2024-02-29',10,0),
+            (53,19,'3','2024-03-01',9,0),(54,19,'4','2024-03-03',7,0)
+            """);
+        try {
+            var data=review.get("leap",2024);
+            assertEquals(4,data.activeDays());
+            assertEquals(3,data.longestStreak());
+            assertEquals("2024-02-28",data.streakStart().toString());
+            assertEquals(2,data.months().get(1).activeDays());
+            assertEquals(8.8,data.averageRating());
+            assertEquals(List.of("2","3","1"),data.bestRated().stream().map(t->t.id()).toList());
+        } finally {
+            sql.update("delete from ratings_movies where user_id=19");
+        }
+    }
+
+    @Test void privateRetrospectiveValidatesAccountAndYear() {
+        var controller = new RetrospectiveController(review);
+        var account = mock(Authentication.class);
+        when(account.getName()).thenReturn("other");
+        var response = controller.get(account,"2025");
+        assertEquals("no-store",response.getHeaders().getCacheControl());
+        var empty = response.getBody();
+        assertNotNull(empty);
+        assertEquals(List.of(2022,2021),empty.years());
+        assertEquals(0,empty.activeDays());
+        assertNull(empty.streakStart());
+        assertTrue(empty.bestRated().isEmpty());
+        assertThrows(ResourceNotFoundException.class,()->review.get("unknown",null));
+        for (String invalid : List.of("1899","abc","9999","2025-01")) {
+            assertThrows(InputValidationException.class,()->controller.get(account,invalid));
         }
     }
 

@@ -124,6 +124,16 @@ Acesse `/estatisticas` pelo menu da conta, por **Mais** no celular ou por **Minh
 - As avaliações recentes e a distribuição usam a data da primeira avaliação. A biblioteca mostra a fila e as listas atuais, qualquer que seja o ano selecionado. O total de listas inclui as de atores.
 - `GET /rate/dashboard/stats` aceita o parâmetro opcional `year`. A resposta mantém `totalMovies` como número de exibições e usa `totalMoviesRated` para filmes distintos. O resumo não faz consultas ao TMDB.
 
+## Retrospectiva anual
+
+Abra **Retrospectiva** no menu da conta, em **Mais** no celular ou no painel de estatísticas. A página `/retrospectiva` abre o ano mais recente com atividade. Para escolher outro, use o seletor ou um link como `/retrospectiva?ano=2025`.
+
+- Percorra os capítulos pelos botões, pelas setas do teclado ou deslizando para os lados. As maiores notas e as séries mais vistas aparecem quando há dados para cada ranking. Selecione um mês no gráfico para ver o total de atividades e dias ativos.
+- O tempo estimado segue a fórmula das estatísticas. As notas são as atuais, atribuídas ao ano da primeira avaliação. As três maiores notas de filmes e séries usam a avaliação mais recente como desempate. O ranking de séries conta episódios marcados como vistos.
+- Cada avaliação de filme, série, temporada ou episódio e cada marcação como visto contam como uma atividade. A sequência de dias consecutivos considera apenas o ano selecionado. Reprises sem data própria não criam dias ativos. A retrospectiva reflete os registros ainda presentes na conta.
+- **Baixar pôster** gera um PNG de 1080 × 1350 no navegador com a arte local e os números da conta, sem dados de identificação, nomes de títulos ou comentários.
+- `GET /rate/dashboard/retrospective` exige login, aceita `year` opcional e responde com `Cache-Control: no-store`. A consulta usa o catálogo local e não acessa o TMDB.
+
 ## Histórico de atividades
 
 Acesse `/historico` pelo menu da conta, por **Mais** no celular ou por **Ver histórico** no painel. O total de episódios vistos também abre o histórico com o ano do painel. Os filtros de ano e atividade ficam na URL, como em `/historico?ano=2025&tipo=vistos`. Selecione um episódio para abrir a temporada diretamente nele.

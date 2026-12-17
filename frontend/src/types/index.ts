@@ -425,6 +425,23 @@ export interface ActivityPage {
   years: number[];
 }
 
+export interface Retrospective {
+  year: number;
+  years: number[];
+  movies: number;
+  series: number;
+  watched: number;
+  movieReplays: number;
+  estimatedMinutes: number;
+  averageRating: number | null;
+  activeDays: number;
+  longestStreak: number;
+  streakStart: string | null;
+  months: {month:number; activities:number; activeDays:number}[];
+  bestRated: {type:'movie'|'serie'; id:string; title:string|null; posterPath:string|null; rating:number}[];
+  mostWatched: {id:string; title:string|null; posterPath:string|null; episodes:number}[];
+}
+
 export interface DashboardStats {
   totalMovies: number;
   totalMoviesRated: number;

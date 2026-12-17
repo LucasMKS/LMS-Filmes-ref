@@ -6,7 +6,7 @@ import {
   AuthResponse,
   CustomList,
   ActorList,
-  ActivityPage, ActivityType, DashboardStats, RecommendationPage, RecommendationType,
+  Retrospective, ActivityPage, ActivityType, DashboardStats, RecommendationPage, RecommendationType,
   MediaBalance,
   RatedMovie,
   RatedSerie,
@@ -380,6 +380,8 @@ export const recommendationApi = {
 };
 
 export const dashboardApi = {
+  getRetrospective: (year: number | undefined, signal: AbortSignal) =>
+    apiClient.get<Retrospective>('/rate/dashboard/retrospective', {params:{year},signal}),
   getHistory: (year: number | undefined, type: ActivityType | 'all', cursor: string | undefined, signal: AbortSignal) =>
     apiClient.get<ActivityPage>('/rate/dashboard/history', {params:{year,type,cursor},signal}),
   getStats: (year: number | undefined, signal: AbortSignal) =>

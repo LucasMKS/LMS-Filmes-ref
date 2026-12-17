@@ -1,5 +1,6 @@
 import {createRequire} from 'node:module';
 import {preview} from 'vite';
+import {checkRetrospective} from './retrospective.mjs';
 import {checkHistory} from './history.mjs';
 import assert from 'node:assert/strict';
 import {mkdirSync,readFileSync} from 'node:fs';
@@ -60,6 +61,8 @@ try {
     return route.fulfill({json:routes[path]||[]});
   });
   await page.goto(origin+'/estatisticas');
+  await page.waitForURL(origin+'/login');
+  await page.goto(origin+'/retrospectiva');
   await page.waitForURL(origin+'/login');
   await page.goto(origin+'/historico');
   await page.waitForURL(origin+'/login');
@@ -146,6 +149,7 @@ try {
   await expect(main.getByRole('heading',{level:1})).toHaveText('Estatísticas');
   noHistory=false;
   await checkHistory({page,origin,expect,requests,titles});
+  await checkRetrospective({page,origin,expect,requests,titles});
   assert.deepEqual(errors,[]);
   console.log('OK painel, 9 larguras, conta, filtros, falhas, 1 consulta na entrada, '+bytes+' bytes gzip (JS e CSS exclusivos)');
 } finally { await browser?.close(); await server.close(); }

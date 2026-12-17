@@ -209,3 +209,8 @@
   .ds-kpis span { font-size:13px }
   .ds-time h2 { font-size:14px }
 }
+
+.ds-year { display:flex; gap:12px; align-items:center; padding:17px 19px; margin-top:24px; color:#ffcf8c; font-weight:650; font-size:15px; background:linear-gradient(105deg,#322321,#302039); border:1px solid #634138; border-radius:15px }
+.ds-year svg { flex:none }
+.ds-year svg:last-child { margin-left:auto }
+.ds-year:hover { border-color:var(--lm-gold) }

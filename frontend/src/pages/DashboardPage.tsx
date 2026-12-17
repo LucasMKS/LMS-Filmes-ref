@@ -3,7 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import {
   ArrowRight, ArrowUpRight, Bookmark, CalendarDays, ChevronDown, ChevronRight,
-  CirclePlay, Clock3, Film, Layers, Radio, RefreshCw, Star, Tv, X
+  CirclePlay, Clock3, Clapperboard, Film, Layers, Radio, RefreshCw, Star, Tv, X
 } from 'lucide-react';
 import { CatalogImage } from '../components/CatalogImage';
 import { useAuthStore } from '../store/useAuthStore';
@@ -221,6 +221,9 @@ function ReportBody({stats,year}:Report) {
       {year ? <Link className="lm-primary" to="/estatisticas">Ver todo o período</Link> :
         <Link className="lm-primary" to="/filmes">Explorar filmes <ArrowRight size={16}/></Link>}
     </div>}
+    <Link className="ds-year" to={'/retrospectiva'+(year?'?ano='+year:'')}>
+      <Clapperboard aria-hidden/>Ver retrospectiva {year||'anual'}<ArrowRight size={18}/>
+    </Link>
     <Library data={stats.library}/>
   </>;
 }
