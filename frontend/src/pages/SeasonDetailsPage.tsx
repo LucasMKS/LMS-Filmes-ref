@@ -4,7 +4,7 @@ import { mapLimited } from '../utils/parallel';
 import { preferences } from '../utils/storage';
 import { calendarDate } from '../utils/calendar';
 import React, { useState, useEffect } from 'react';
-import { useParams, Link, useNavigate } from 'react-router-dom';
+import { useParams, Link, useNavigate, useLocation } from 'react-router-dom';
 import { serieApi, watchedEpisodeApi, ratingApi } from '../services/api';
 import { SeasonDetail, EpisodeRatingResponse, RatedSeason, TmdbEpisode } from '../types';
 import { isMediaReleased as isEpisodeReleased } from '../utils/mediaFilters';
@@ -190,6 +190,16 @@ export const SeasonDetailsPage: React.FC = () => {
     } finally { setSaving(false); }
   };
 
+  const {hash} = useLocation();
+  useEffect(() => {
+    if (loading || !season || !/^#episodio-\d+$/.test(hash)) return;
+    const target = document.getElementById(hash.slice(1));
+    if (target) {
+      target.focus({preventScroll:true});
+      target.scrollIntoView({block:'center'});
+    }
+  }, [loading,season,hash]);
+
   if (loading) {
     return (
       <div className="min-h-screen flex items-center justify-center">
@@ -315,6 +325,7 @@ export const SeasonDetailsPage: React.FC = () => {
             return (
               <div
                 key={ep.episode_number}
+                id={'episodio-'+ep.episode_number} tabIndex={-1}
                 className={`lm-episode flex flex-col sm:flex-row gap-4 p-4 rounded-xl border transition-all ${
                   isWatched
                     ? 'bg-zinc-900/40 border-indigo-500/25'

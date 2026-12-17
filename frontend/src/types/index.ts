@@ -376,6 +376,27 @@ export interface ActorList {
   items: ActorListItem[];
 }
 
+export type ActivityType = 'movie' | 'serie' | 'season' | 'episode' | 'watched';
+
+export interface HistoryEntry {
+  key: string;
+  type: ActivityType;
+  date: string;
+  mediaId: string;
+  title: string | null;
+  posterPath: string | null;
+  season: number | null;
+  episode: number | null;
+  rating: number | null;
+  repeats: number;
+}
+
+export interface ActivityPage {
+  items: HistoryEntry[];
+  nextCursor: string | null;
+  years: number[];
+}
+
 export interface DashboardStats {
   totalMovies: number;
   totalMoviesRated: number;

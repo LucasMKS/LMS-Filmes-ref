@@ -1,5 +1,6 @@
 import {createRequire} from 'node:module';
 import {preview} from 'vite';
+import {checkHistory} from './history.mjs';
 import assert from 'node:assert/strict';
 import {mkdirSync,readFileSync} from 'node:fs';
 import {gzipSync} from 'node:zlib';
@@ -59,6 +60,8 @@ try {
     return route.fulfill({json:routes[path]||[]});
   });
   await page.goto(origin+'/estatisticas');
+  await page.waitForURL(origin+'/login');
+  await page.goto(origin+'/historico');
   await page.waitForURL(origin+'/login');
   assert.deepEqual(requests,[]);
   await page.context().addCookies([{name:'auth_token',value:'fake.test',url:origin}]);
@@ -141,6 +144,8 @@ try {
   await page.getByRole('button',{name:'Mais',exact:true}).click();
   await page.getByRole('dialog').getByRole('link',{name:'Estatísticas'}).click();
   await expect(main.getByRole('heading',{level:1})).toHaveText('Estatísticas');
+  noHistory=false;
+  await checkHistory({page,origin,expect,requests,titles});
   assert.deepEqual(errors,[]);
   console.log('OK painel, 9 larguras, conta, filtros, falhas, 1 consulta na entrada, '+bytes+' bytes gzip (JS e CSS exclusivos)');
 } finally { await browser?.close(); await server.close(); }

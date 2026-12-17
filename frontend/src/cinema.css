@@ -335,6 +335,7 @@ html:has(dialog[open]) { overflow:hidden }
 .lm-season [data-rate] svg { fill:currentColor; color:inherit }
 .lm-history-error { display:flex; align-items:center; flex-wrap:wrap; gap:12px; color:#ffb5a5; margin-bottom:18px }
 .lm-season label { color:var(--lm-muted) }
+.lm-episode:target { outline:2px solid var(--lm-gold); outline-offset:3px }
 .lm-episode { min-width:0; background:#15181f; border:1px solid var(--lm-line); border-radius:15px }
 .lm-episode>div { min-width:0 }
 .lm-episode button { padding:8px 12px }
@@ -513,7 +514,13 @@ html:has(dialog[open]) { overflow:hidden }
 .lm-posters>.lm-card { content-visibility:auto; contain-intrinsic-block-size:auto 340px }
 @media(min-width:701px){ .lm-top .lm-search { display:none } }
 @media(max-width:1060px){ .lm-top nav a:nth-child(n+4) { display:none } }
-@media(max-width:800px){ .lm-top .lm-join { display:none } .lm-inline { width:216px } }
+@media(max-width:800px){
+  .lm-top .lm-join { display:none }
+  .lm-inline { width:216px }
+  .lm-inline input { padding-inline:6px }
+  .lm-inline input::placeholder { font-size:13px }
+  .lm-inline input:placeholder-shown::-webkit-search-cancel-button { display:none }
+}
 @media(max-width:700px){
   .lm-inline { display:none }
   .lm-options select { width:100%; font-size:16px }

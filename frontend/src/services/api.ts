@@ -6,7 +6,7 @@ import {
   AuthResponse,
   CustomList,
   ActorList,
-  DashboardStats,
+  ActivityPage, ActivityType, DashboardStats,
   MediaBalance,
   RatedMovie,
   RatedSerie,
@@ -375,6 +375,8 @@ export const actorListsApi = actorListApi;
 
 // --- DASHBOARD & STATS API ---
 export const dashboardApi = {
+  getHistory: (year: number | undefined, type: ActivityType | 'all', cursor: string | undefined, signal: AbortSignal) =>
+    apiClient.get<ActivityPage>('/rate/dashboard/history', {params:{year,type,cursor},signal}),
   getStats: (year: number | undefined, signal: AbortSignal) =>
     apiClient.get<DashboardStats>('/rate/dashboard/stats', {params:{year}, signal}),
 };

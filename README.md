@@ -114,6 +114,14 @@ Acesse `/estatisticas` pelo menu da conta, por **Mais** no celular ou por **Minh
 - As avaliações recentes e a distribuição usam a data da primeira avaliação. A biblioteca mostra a fila e as listas atuais, qualquer que seja o ano selecionado. O total de listas inclui as de atores.
 - `GET /rate/dashboard/stats` aceita o parâmetro opcional `year`. A resposta mantém `totalMovies` como número de exibições e usa `totalMoviesRated` para filmes distintos. O resumo não faz consultas ao TMDB.
 
+## Histórico de atividades
+
+Acesse `/historico` pelo menu da conta, por **Mais** no celular ou por **Ver histórico** no painel. O total de episódios vistos também abre o histórico com o ano do painel. Os filtros de ano e atividade ficam na URL, como em `/historico?ano=2025&tipo=vistos`. Selecione um episódio para abrir a temporada diretamente nele.
+
+- A lista reúne as avaliações de filmes, séries, temporadas e episódios e as marcações de episódios vistos. Mostra os registros atuais da conta. Ao apagar uma avaliação ou desmarcar um episódio, a atividade correspondente deixa de aparecer.
+- A data é a da primeira avaliação ou da marcação como visto. Alterar a nota mantém a data original e mostra a nota atual. As reprises de filmes e séries aparecem como contagem junto à avaliação, pois não têm datas individuais.
+- `GET /rate/dashboard/history` usa a conta autenticada. Aceita `year`, `type` (`all`, `movie`, `serie`, `season`, `episode` ou `watched`) e o `cursor` devolvido em `nextCursor`. Retorna até 24 atividades e, na primeira página, os anos disponíveis. Os títulos e as capas vêm do catálogo local. Registros sem data são omitidos.
+
 ## Biblioteca e notificações
 
 - Para montar cartões, a interface consulta `GET /movies/batch?view=card&ids=7,42` e `GET /series/batch?view=card&ids=7,42`. Cada lote aceita até 40 IDs. A resposta traz `items` por ID e uma lista `failed` de falhas temporárias. Sem `view=card`, a API continua retornando o mapa original com até 250 IDs.

@@ -62,10 +62,11 @@ function Overview({stats:s,year}:Report) {
           <span>{s.totalSeries===1?'Série avaliada':'Séries avaliadas'}</span>
           <ArrowUpRight size={15}/>
         </Link>
-        <div>
+        <Link to={'/historico?tipo=vistos'+(year?'&ano='+year:'')}>
           <CirclePlay/><strong>{number.format(s.totalEpisodesWatched)}</strong>
           <span>{s.totalEpisodesWatched===1?'Episódio visto':'Episódios vistos'}</span>
-        </div>
+          <ArrowUpRight size={15}/>
+        </Link>
       </div>
     </div>
     <div className="ds-explain" id="ds-explain" hidden={!open}>
@@ -171,7 +172,7 @@ function Recent({stats,year}:Report) {
   return <section className="ds-recent">
     <header>
       <h2>Avaliações recentes</h2>
-      <Link to={ratingsLink('todos',year)}>Ver todas <ArrowRight size={16}/></Link>
+      <Link to={'/historico'+(year?'?ano='+year:'')}>Ver histórico <ArrowRight size={16}/></Link>
     </header>
     <div>
       {stats.recent.map(item=>{
