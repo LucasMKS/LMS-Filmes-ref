@@ -117,8 +117,7 @@ public class WatchlistService {
 
         Optional<WatchlistSerie> current = watchlistSerieRepository.findByUserIdAndSerieId(userId, serieId);
         if (current.isPresent() && current.get().getStatus() != WatchlistStatus.DROPPED) {
-            watchlistSerieRepository.delete(current.get());
-            lifeOsWebhookClient.notifyWatchlistChanged(userId.toString(), "SERIES", serieId, false);
+            removeOrStopTracking(current.get());
             return new WatchlistStatusResponse(false, null);
         }
         return updateSerieStatus(serieId, status == null ? WatchlistStatus.PLAN_TO_WATCH : status, email);
@@ -201,11 +200,20 @@ public class WatchlistService {
         Long userId = authService.getUserIdByIdentifier(email);
         if (userId != null) {
             watchlistSerieRepository.findByUserIdAndSerieId(userId, serieId)
-                    .ifPresent(ws -> {
-                        watchlistSerieRepository.delete(ws);
-                        lifeOsWebhookClient.notifyWatchlistChanged(String.valueOf(userId), "SERIES", serieId, false);
-                    });
+                    .ifPresent(this::removeOrStopTracking);
         }
+    }
+
+    private void removeOrStopTracking(WatchlistSerie item) {
+        if (item.getStatus() == WatchlistStatus.DROPPED) return;
+        if (item.getStatus() == WatchlistStatus.COMPLETED) {
+            // Uma nota antiga não deve parecer um vínculo perdido na próxima reconciliação.
+            item.setStatus(WatchlistStatus.DROPPED);
+            watchlistSerieRepository.save(item);
+        } else {
+            watchlistSerieRepository.delete(item);
+        }
+        lifeOsWebhookClient.notifyWatchlistChanged(item.getUserId().toString(), "SERIES", item.getSerieId(), false);
     }
 
     public static WatchlistStatus parseStatus(Object status) {

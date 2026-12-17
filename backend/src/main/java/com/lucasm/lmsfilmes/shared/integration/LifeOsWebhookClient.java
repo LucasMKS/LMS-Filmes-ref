@@ -1,52 +1,26 @@
 package com.lucasm.lmsfilmes.shared.integration;
 
-import lombok.extern.slf4j.Slf4j;
-import org.springframework.beans.factory.annotation.Value;
-import org.springframework.http.MediaType;
-import org.springframework.http.client.SimpleClientHttpRequestFactory;
-import org.springframework.scheduling.annotation.Async;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import lombok.RequiredArgsConstructor;
 import org.springframework.context.ApplicationEventPublisher;
-import org.springframework.transaction.event.TransactionalEventListener;
 import org.springframework.stereotype.Component;
-import org.springframework.web.client.RestClient;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.util.HashMap;
 import java.util.Map;
 
-/**
- * Cliente assíncrono para notificar o LifeOS sobre alterações feitas no LMS Filmes
- * (episódios assistidos/desmarcados, watchlist e avaliações/rewatch).
- *
- * Falhas de rede ou indisponibilidade do LifeOS nunca afetam a operação principal do LMS Filmes.
- */
-@Slf4j
+/** Salva o aviso na mesma transação que alterou a biblioteca. Não faz HTTP. */
 @Component
+@Transactional
+@RequiredArgsConstructor
 public class LifeOsWebhookClient {
-
-    private final RestClient restClient;
-    private final String internalSyncKey;
-    private final boolean enabled;
-
+    private final LifeOsOutboxRepository outbox;
+    private final LifeOsTransport transport;
+    private final ObjectMapper json;
     private final ApplicationEventPublisher events;
-    public record Delivery(Map<String, Object> payload) {}
 
-    public LifeOsWebhookClient(
-            ApplicationEventPublisher events,
-            @Value("${app.lifeos-url:http://lifeos-backend:8080}") String lifeOsBaseUrl,
-            @Value("${app.internal-sync-key:${jwt.auth.secret:}}") String internalSyncKey,
-            @Value("${app.lifeos-webhook-enabled:true}") boolean enabled) {
-        SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
-        factory.setConnectTimeout(3000);
-        factory.setReadTimeout(4000);
-
-        this.restClient = RestClient.builder()
-                .baseUrl(lifeOsBaseUrl)
-                .requestFactory(factory)
-                .build();
-        this.events = events;
-        this.internalSyncKey = internalSyncKey;
-        this.enabled = enabled && lifeOsBaseUrl != null && !lifeOsBaseUrl.isBlank();
-    }
+    record Queued() {}
 
     public void notifyEpisodeWatched(String userId, String serieId, Integer seasonNumber, Integer episodeNumber) {
         Map<String, Object> payload = new HashMap<>();
@@ -56,7 +30,7 @@ public class LifeOsWebhookClient {
         payload.put("mediaId", serieId);
         payload.put("seasonNumber", seasonNumber);
         payload.put("episodeNumber", episodeNumber);
-        events.publishEvent(new Delivery(payload));
+        enqueue(payload);
     }
 
     public void notifyEpisodeUnwatched(String userId, String serieId, Integer seasonNumber, Integer episodeNumber) {
@@ -67,7 +41,7 @@ public class LifeOsWebhookClient {
         payload.put("mediaId", serieId);
         payload.put("seasonNumber", seasonNumber);
         payload.put("episodeNumber", episodeNumber);
-        events.publishEvent(new Delivery(payload));
+        enqueue(payload);
     }
 
     public void notifyWatchlistChanged(String userId, String mediaType, String mediaId, boolean added) {
@@ -76,7 +50,7 @@ public class LifeOsWebhookClient {
         payload.put("userId", userId);
         payload.put("mediaType", mediaType);
         payload.put("mediaId", mediaId);
-        events.publishEvent(new Delivery(payload));
+        enqueue(payload);
     }
 
     public void notifyMediaRated(String userId, String mediaType, String mediaId, Double rating, Integer rewatchCount) {
@@ -87,28 +61,17 @@ public class LifeOsWebhookClient {
         payload.put("mediaId", mediaId);
         if (rating != null) payload.put("rating", rating);
         if (rewatchCount != null) payload.put("rewatchCount", rewatchCount);
-        events.publishEvent(new Delivery(payload));
+        enqueue(payload);
     }
 
-    @Async
-    @TransactionalEventListener(fallbackExecution = true)
-    public void send(Delivery delivery) {
-        Map<String, Object> payload = delivery.payload();
-        if (!enabled || internalSyncKey == null || internalSyncKey.isBlank()) {
-            return;
-        }
+    private void enqueue(Map<String, Object> payload) {
+        if (!transport.enabled()) return;
+        String stream = payload.get("userId") + ":" + payload.get("mediaType") + ":" + payload.get("mediaId");
         try {
-            restClient.post()
-                    .uri("/api/v1/media/internal/webhook")
-                    .header("X-Internal-Key", internalSyncKey)
-                    .contentType(MediaType.APPLICATION_JSON)
-                    .body(payload)
-                    .retrieve()
-                    .toBodilessEntity();
-            log.debug("Webhook enviado ao LifeOS: event={}, mediaId={}", payload.get("event"), payload.get("mediaId"));
-        } catch (Exception e) {
-            log.warn("Não foi possível notificar o LifeOS (event={}, mediaId={}): {}",
-                    payload.get("event"), payload.get("mediaId"), e.getMessage());
+            outbox.save(new LifeOsDelivery(stream, json.writeValueAsString(payload)));
+        } catch (JsonProcessingException e) {
+            throw new IllegalStateException("Não foi possível preparar o aviso do LifeOS", e);
         }
+        events.publishEvent(new Queued());
     }
 }

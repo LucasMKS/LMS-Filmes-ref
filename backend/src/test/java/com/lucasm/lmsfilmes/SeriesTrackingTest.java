@@ -2,6 +2,7 @@ package com.lucasm.lmsfilmes;
 
 import com.lucasm.lmsfilmes.modules.auth.service.AuthService;
 import com.lucasm.lmsfilmes.modules.favorite.model.WatchedEpisode;
+import com.lucasm.lmsfilmes.modules.favorite.model.WatchlistSerie;
 import com.lucasm.lmsfilmes.modules.favorite.repository.*;
 import com.lucasm.lmsfilmes.modules.favorite.service.*;
 import com.lucasm.lmsfilmes.modules.rating.dto.SerieRatingRequestDTO;
@@ -72,6 +73,47 @@ class SeriesTrackingTest {
             assertEquals(requested, watchlist.updateSerieStatus("11", requested, "lucas").getStatus());
         }
         verify(tracked, never()).delete(any());
+    }
+
+    @Test void stopTrackingIsPersistentAndReversibleWithoutDeletingHistory() {
+        var item = new WatchlistSerie();
+        item.setUserId(7L);
+        item.setSerieId("42");
+        item.setStatus(COMPLETED);
+        when(tracked.findByUserIdAndSerieId(7L,"42")).thenReturn(Optional.of(item));
+        when(tracked.findByUserIdOrderByAddedAtDesc(7L)).thenReturn(List.of(item));
+        when(tracked.findByUserIdAndSerieIdIn(7L,List.of("42"))).thenReturn(List.of(item));
+
+        watchlist.removeSerieFromWatchlist("42","lucas");
+        watchlist.removeSerieFromWatchlist("42","lucas");
+        assertEquals(DROPPED,item.getStatus());
+        verify(tracked).save(item);
+        verify(tracked,never()).delete(any());
+        verify(webhook).notifyWatchlistChanged("7","SERIES","42",false);
+        assertTrue(watchlist.getUserWatchlistSeries("lucas").isEmpty());
+        assertFalse(watchlist.getSerieWatchlistStatus("42","lucas").isInWatchlist());
+        assertFalse(watchlist.getSerieWatchlistStatuses(List.of("42"),"lucas").get("42").isInWatchlist());
+        verifyNoInteractions(episodes,ratings);
+
+        var rating = new RatingSerie();
+        rating.setRating(8.5);
+        when(ratings.findBySerieIdAndUserId("42",7L)).thenReturn(Optional.of(rating));
+        assertEquals(COMPLETED,watchlist.updateSerieStatus("42",PLAN_TO_WATCH,"lucas").getStatus());
+        assertEquals(List.of(item),watchlist.getUserWatchlistSeries("lucas"));
+        verify(webhook).notifyWatchlistChanged("7","SERIES","42",true);
+        watchlist.toggleSerieWatchlist("42",PLAN_TO_WATCH,"lucas");
+        assertEquals(DROPPED,item.getStatus());
+    }
+
+    @Test void removingAnOrdinaryQueueItemStillDeletesIt() {
+        var item = new WatchlistSerie();
+        item.setUserId(7L);
+        item.setSerieId("24");
+        item.setStatus(PLAN_TO_WATCH);
+        when(tracked.findByUserIdAndSerieId(7L,"24")).thenReturn(Optional.of(item));
+        watchlist.removeSerieFromWatchlist("24","lucas");
+        verify(tracked).delete(item);
+        verify(webhook).notifyWatchlistChanged("7","SERIES","24",false);
     }
 
     @Test void progressIsAccountScopedAndReturnsEmptyLists() {

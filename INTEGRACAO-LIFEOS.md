@@ -39,19 +39,42 @@ O LifeOS deixa de preencher episódios automaticamente a partir de uma nota. Nã
 
 A gravação da nota e o vínculo são transacionais. O frontend usa `PATCH /watchlist/serie/status` para definir o estado. O POST legado alterna inclusão e remoção. O LMS envia eventos após confirmar a transação para `/api/v1/media/internal/webhook`. O LifeOS consulta `GET /watchlist/series` e `POST /watched/episodes/progress` em lotes de até 25 séries. Uma resposta inválida ou indisponível não autoriza apagar dados. Uma lista válida vazia é diferente de uma consulta que falhou.
 
+## Entrega de avisos ao LifeOS
+
+Com a integração habilitada e configurada, o LMS grava cada aviso em `lifeos_outbox` na mesma transação que altera a biblioteca. O envio HTTP só começa depois da confirmação. Um rollback desfaz ambos. O Hibernate cria a tabela e seus índices na inicialização com `ddl-auto: update`. A nova fila não repete a migração das séries e não recria eventos antigos.
+
+Ao parar de acompanhar uma série com status `COMPLETED`, o LMS salva `DROPPED` e omite a série da watchlist, inclusive para o LifeOS. A nota e os episódios são mantidos. Retomar ou salvar uma nova avaliação reativa o vínculo. Remover um item comum da fila continua excluindo o registro da watchlist.
+
+- O endereço, o corpo JSON e a autenticação permanecem iguais. Cada tentativa envia o mesmo `X-LMS-Event-Id`. A chave de integração não é salva na fila.
+- Uma resposta 2xx confirma a entrega e remove a linha. Se a resposta se perder, o LMS pode repetir um aviso já aplicado. O LifeOS atual não deduplica pelo cabeçalho. O consumidor deve interpretar as ações como definições de estado e a contagem de revisões como valor absoluto.
+- A fila ordena os eventos por conta, tipo de mídia e título. Um erro temporário preserva a ordem desse grupo. A espera começa em 10 segundos, dobra até 15 minutos e persiste após reinícios. Uma reserva interrompida expira em 60 segundos.
+- A cada 10 segundos, o LMS verifica pendências. Cada execução processa até 25 avisos. HTTP 400 e 422 isolam a linha para diagnóstico e liberam o grupo. O log inclui identificador, tentativa e código HTTP. O código zero indica falha sem resposta HTTP.
+- Com `LIFEOS_WEBHOOK_ENABLED=false`, não são criados novos avisos e as pendências ficam pausadas. Ao reativar, confira se a sincronização manual é necessária para o período desativado.
+
+Para conferir a fila sem mostrar dados de contas, execute uma consulta somente de leitura no banco do LMS.
+
+```sql
+SELECT count(*) FILTER (WHERE available_at <= now()) AS prontos,
+       count(*) FILTER (WHERE available_at > now()) AS aguardando,
+       count(*) FILTER (WHERE available_at IS NULL) AS rejeitados,
+       coalesce(max(attempts), 0) AS maior_numero_de_tentativas
+FROM lifeos_outbox;
+```
+
+Se houver rejeições, compare o identificador do aviso no log com `event_id` e confira o contrato do receptor. Reenviar ações antigas sem verificar o estado atual pode desfazer mudanças recentes.
+
 ## Testes locais
 
 - Nos dois backends, execute `mvn.cmd -o test` com as dependências no cache. O [teste da migração](backend/src/test/resources/series-tracking-test.sql) usa tabelas temporárias e rollback. Execute-o somente em PostgreSQL de teste com `psql -X -v ON_ERROR_STOP=1 -f src/test/resources/series-tracking-test.sql` em `backend`.
-- No frontend do LMS, execute `npm.cmd test` e `npm.cmd run build`. Com o Chrome instalado, o cenário abaixo aproveita o Playwright do LifeOS na pasta vizinha e intercepta as APIs.
+- No frontend do LMS, execute `npm.cmd test` e `npm.cmd run build`. Com o Chrome instalado, o cenário abaixo usa o Playwright local do LMS e intercepta as APIs.
 - No frontend do LifeOS, execute `npm.cmd run build` e `npm.cmd run test:ui -- tests/lms-sync.spec.mjs tests/performance.spec.mjs`.
 
 ```powershell
-$env:NODE_PATH = (Resolve-Path ../../life-os-ref/frontend/node_modules).Path
 node tests/seriesTracking.browser.mjs
 ```
 
 ## Próximas melhorias sugeridas
 
-- Registrar eventos pendentes na mesma transação, com identificador único e novas tentativas. Hoje uma indisponibilidade pode atrasar a atualização até a próxima consulta.
-- Separar explicitamente a intenção de acompanhar, o status de exibição e o histórico de cada revisão. Guardar também a decisão de parar de acompanhar.
+- Deduplicar os identificadores dos eventos no LifeOS na mesma transação que aplica cada aviso.
+- Separar explicitamente a intenção de acompanhar, o status de exibição e o histórico de cada revisão. O status `DROPPED` já preserva a decisão de parar de acompanhar séries avaliadas.
 - Incluir o tipo de mídia na chave única da tabela local `media.user_tracked_media` e nos mapas de sincronização. Hoje um filme e uma série com o mesmo ID do TMDB ainda podem disputar o mesmo registro local. Essa alteração exige uma migração coordenada.
