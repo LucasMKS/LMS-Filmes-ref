@@ -81,7 +81,8 @@ public class MovieService {
         }
     }
 
-    @Cacheable(value = "moviesPopular", key = "#page")
+    @Cacheable(value = "moviesPopular", key = "#page",
+            unless = "#result == null || #result.results == null || #result.results.isEmpty()")
     public TmdbPageDTO<TmdbDTO> getPopularMovies(int page) {
         return fetchPaginatedData("/movie/popular?page=" + page + "&region=BR");
     }
@@ -135,7 +136,8 @@ public class MovieService {
         }
     }
 
-    @Cacheable(value = "movieRecommendations", key = "#movieId")
+    @Cacheable(value = "movieRecommendations", key = "#movieId",
+            unless = "#result == null || #result.results == null || #result.results.isEmpty()")
     public TmdbPageDTO<TmdbDTO> getMovieRecommendations(String movieId) {
         return fetchPaginatedData("/movie/" + movieId + "/recommendations");
     }

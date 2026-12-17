@@ -42,6 +42,55 @@ export const MediaCard = React.memo(function MediaCard({
   onWatchlistChange,
   onQuickView,
 }: MediaCardProps) {
+  const [imgError, setImgError] = useState(false);
+
+  // w342 é ~50% mais leve que w500, garantindo nitidez máxima no mobile sem pesar na rede
+  const posterSrc = posterPath ? `https://image.tmdb.org/t/p/w342${posterPath}` : null;
+  const posterSrcSet = posterPath
+    ? `https://image.tmdb.org/t/p/w342${posterPath} 1x, https://image.tmdb.org/t/p/w500${posterPath} 2x`
+    : undefined;
+
+  const year =
+    releaseDate && /^\d{4}/.test(releaseDate.trim())
+      ? parseInt(releaseDate.trim().slice(0, 4), 10)
+      : null;
+  const isUpcoming = !isMediaReleased(releaseDate);
+  const detailUrl = type === 'movie' ? `/filmes/${id}` : `/series/${id}`;
+  const hasUserRating = userRating && userRating.rating && Number(userRating.rating) > 0;
+
+  return (
+    <article className="lm-card">
+      <Link className="lm-title" to={detailUrl}>
+        <div className="lm-poster">
+          {posterSrc && !imgError ?
+            <img width={342} height={513} alt="" src={posterSrc} srcSet={posterSrcSet}
+              sizes="(max-width: 639px) 45vw, (max-width: 1023px) 29vw, 205px"
+              loading="lazy" decoding="async" onError={()=>setImgError(true)} /> :
+            <div className="lm-art" aria-hidden="true">{type==='movie'?<Film size={36}/>:<Tv size={36}/>}</div>}
+          {voteAverage>0 && !watchlistCard && <span title="Nota do TMDB" className="lm-score lm-community"><Users size={14}/><span className="sr-only">TMDB </span>{Number(voteAverage).toFixed(1)}</span>}
+        </div>
+        <h3>{title}</h3>
+      </Link>
+      <div className="lm-facts">
+        <span>{year||(type==='movie'?'Filme':'Série')}</span>
+        {isUpcoming&&<span>Em breve</span>}
+        {watchlistCard&&!hasUserRating&&voteAverage>0&&<b className="lm-tmdb" title="Nota do TMDB"><Users size={14}/>TMDB {Number(voteAverage).toFixed(1)}</b>}
+        {hasUserRating&&<b title="Minha nota"><span className="sr-only">Minha nota </span><Star size={13} fill="currentColor"/>{Number(userRating.rating).toFixed(1)}</b>}
+        {userRating?.comment&&<MessageSquare size={13} aria-label="Com comentário"/>}
+      </div>
+      <MediaActions id={id} title={title} type={type} isFavoriteInitial={isFavoriteInitial}
+        watchlistStatusInitial={watchlistStatusInitial} onFavoriteChange={onFavoriteChange}
+        onWatchlistChange={onWatchlistChange} onQuickView={onQuickView}/>
+    </article>
+  );
+});
+
+type MediaActionsProps = Pick<MediaCardProps, 'id'|'title'|'type'|'isFavoriteInitial'|'watchlistStatusInitial'|
+  'onFavoriteChange'|'onWatchlistChange'|'onQuickView'> & {expanded?:boolean};
+
+export function MediaActions({
+  id, title, type, isFavoriteInitial, watchlistStatusInitial, onFavoriteChange, onWatchlistChange, onQuickView, expanded,
+}:MediaActionsProps) {
   const isAuthenticated = useAuthStore(state=>state.isAuthenticated);
   const isFavInStore = useFavoritesStore((state) =>
     type === 'movie'
@@ -68,21 +117,6 @@ export const MediaCard = React.memo(function MediaCard({
 
   const [loadingFav, setLoadingFav] = useState(false);
   const [loadingWatchlist, setLoadingWatchlist] = useState(false);
-  const [imgError, setImgError] = useState(false);
-
-  // w342 é ~50% mais leve que w500, garantindo nitidez máxima no mobile sem pesar na rede
-  const posterSrc = posterPath ? `https://image.tmdb.org/t/p/w342${posterPath}` : null;
-  const posterSrcSet = posterPath
-    ? `https://image.tmdb.org/t/p/w342${posterPath} 1x, https://image.tmdb.org/t/p/w500${posterPath} 2x`
-    : undefined;
-
-  const year =
-    releaseDate && /^\d{4}/.test(releaseDate.trim())
-      ? parseInt(releaseDate.trim().slice(0, 4), 10)
-      : null;
-  const isUpcoming = !isMediaReleased(releaseDate);
-  const detailUrl = type === 'movie' ? `/filmes/${id}` : `/series/${id}`;
-  const hasUserRating = userRating && userRating.rating && Number(userRating.rating) > 0;
 
   const handleToggleFavorite = async (e: React.MouseEvent) => {
     e.preventDefault();
@@ -136,36 +170,17 @@ export const MediaCard = React.memo(function MediaCard({
   const watchLabel = isCompletedTracking ? 'Parar de acompanhar no LifeOS'
     : inWatchlist ? 'Remover da watchlist' : 'Adicionar à watchlist';
   return (
-    <article className="lm-card">
-      <Link className="lm-title" to={detailUrl}>
-        <div className="lm-poster">
-          {posterSrc && !imgError ?
-            <img width={342} height={513} alt="" src={posterSrc} srcSet={posterSrcSet}
-              sizes="(max-width: 639px) 45vw, (max-width: 1023px) 29vw, 205px"
-              loading="lazy" decoding="async" onError={()=>setImgError(true)} /> :
-            <div className="lm-art" aria-hidden="true">{type==='movie'?<Film size={36}/>:<Tv size={36}/>}</div>}
-          {voteAverage>0 && !watchlistCard && <span title="Nota do TMDB" className="lm-score lm-community"><Users size={14}/><span className="sr-only">TMDB </span>{Number(voteAverage).toFixed(1)}</span>}
-        </div>
-        <h3>{title}</h3>
-      </Link>
-      <div className="lm-facts">
-        <span>{year||(type==='movie'?'Filme':'Série')}</span>
-        {isUpcoming&&<span>Em breve</span>}
-        {watchlistCard&&!hasUserRating&&voteAverage>0&&<b className="lm-tmdb" title="Nota do TMDB"><Users size={14}/>TMDB {Number(voteAverage).toFixed(1)}</b>}
-        {hasUserRating&&<b title="Minha nota"><span className="sr-only">Minha nota </span><Star size={13} fill="currentColor"/>{Number(userRating.rating).toFixed(1)}</b>}
-        {userRating?.comment&&<MessageSquare size={13} aria-label="Com comentário"/>}
-      </div>
-      <div className="lm-actions">
-        <button disabled={loadingFav} aria-pressed={isFavorite} onClick={handleToggleFavorite}
-          title={isFavorite?'Remover dos favoritos':'Adicionar aos favoritos'} aria-label={(isFavorite?'Remover dos favoritos — ':'Favoritar — ')+title}>
-          <Heart size={17} fill={isFavorite?'currentColor':'none'}/>
-        </button>
-        <button disabled={loadingWatchlist} aria-pressed={inWatchlist} onClick={handleToggleWatchlist}
-          title={watchLabel} aria-label={watchLabel+' — '+title} data-tracking={isCompletedTracking}>
-          <Bookmark size={17} fill={inWatchlist?'currentColor':'none'}/>
-        </button>
-        {onQuickView&&<button aria-label={'Prévia de '+title} title="Prévia" onClick={onQuickView}><Eye size={17}/></button>}
-      </div>
-    </article>
+    <div className={expanded?"rc-actions":"lm-actions"}>
+      <button disabled={loadingFav} aria-pressed={isFavorite} onClick={handleToggleFavorite}
+        title={isFavorite?'Remover dos favoritos':'Adicionar aos favoritos'} aria-label={(isFavorite?'Remover dos favoritos — ':'Favoritar — ')+title}>
+        <Heart size={17} fill={isFavorite?'currentColor':'none'}/>
+      </button>
+      <button disabled={loadingWatchlist} aria-pressed={inWatchlist} onClick={handleToggleWatchlist}
+        title={watchLabel} aria-label={watchLabel+' — '+title} data-tracking={isCompletedTracking}>
+        <Bookmark size={17} fill={inWatchlist?'currentColor':'none'}/>
+        {expanded && <span>{inWatchlist?'Na watchlist':'Watchlist'}</span>}
+      </button>
+      {onQuickView&&<button aria-label={'Prévia de '+title} title="Prévia" onClick={onQuickView}><Eye size={17}/></button>}
+    </div>
   );
-});
+}

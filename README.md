@@ -105,6 +105,16 @@ Proxy reverso para a API já pré-configurado no `vite.config.ts`.
 
 ---
 
+## Recomendações personalizadas
+
+Abra **Para você** nos catálogos de filmes e séries, no menu da conta ou em **Mais** no celular. O acesso exige login. A página `/para-voce` começa em filmes e `/para-voce?tipo=series` abre séries. Os filtros de gênero e nota mínima do TMDB ficam na URL.
+
+- Cada rodada usa até três referências da conta. Entram obras avaliadas com nota a partir de 7 e favoritos sem nota. Favoritos recebem mais peso, com desempate pelas reprises e pela data de avaliação. Uma nota abaixo de 7 exclui a referência, mesmo que seja favorita.
+- As sugestões têm data de lançamento conhecida e já passaram pela estreia. A ordenação leva em conta coincidências entre referências, a posição no TMDB e a média ponderada pelo número de votos. Sem referências, a tela identifica os títulos populares como ponto de partida.
+- A seleção exclui avaliações, favoritos ativos, registros da watchlist e séries com progresso ou avaliações de temporadas e episódios. Ao ocultar um título, o navegador lembra os últimos 200 IDs por conta e tipo. **Desfazer** e **Restaurar ocultos** não alteram a watchlist nem o LifeOS.
+- `GET /rate/recommendations` aceita `type` (`movie` ou `serie`) e `page` (de 1 a 8). A resposta personalizada usa `Cache-Control: no-store`. Apenas consultas públicas por título ou por página de populares usam o cache de catálogo. A aplicação não envia comentários, notas ou identificação da conta ao TMDB.
+- O servidor limita a espera pelo catálogo a cinco segundos por rodada e aproveita respostas parciais. Uma página tem até 60 candidatos antes dos filtros. A interface mostra um destaque e até 12 cartões de cada vez, aproveitando os resultados locais antes de buscar outra página.
+
 ## Estatísticas
 
 Acesse `/estatisticas` pelo menu da conta, por **Mais** no celular ou por **Minhas avaliações**. O painel exige login. Para ver os títulos de uma faixa de notas, selecione a barra correspondente. O ano da avaliação e o tipo de título ficam na URL e podem ser combinados com o filtro de ano de lançamento em **Minhas avaliações**.
@@ -142,7 +152,7 @@ npm.cmd test
 npm.cmd run test:browser
 ```
 
-Os testes de navegador usam o build local e dados simulados. A suíte do catálogo aplica a política de conteúdo do Nginx ao servidor de testes e verifica o carregamento de imagens e do trailer simulado.
+Os testes de navegador usam o build local e dados simulados. Os testes de recomendações verificam a separação por conta, cache, filtros, rolagem, falhas parciais e recuperação com armazenamento bloqueado. A suíte do catálogo aplica a política de conteúdo do Nginx ao servidor de testes e verifica o carregamento de imagens e do trailer simulado.
 
 ---
 

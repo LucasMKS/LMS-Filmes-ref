@@ -13,6 +13,7 @@ const ActorsPage = React.lazy(() => import('./pages/ActorsPage').then(m => ({ de
 const ActorDetailsPage = React.lazy(() => import('./pages/ActorDetailsPage').then(m => ({ default: m.ActorDetailsPage })));
 const WatchlistPage = React.lazy(() => import('./pages/WatchlistPage').then(m => ({ default: m.WatchlistPage })));
 const FavoritesPage = React.lazy(() => import('./pages/FavoritesPage').then(m => ({ default: m.FavoritesPage })));
+const RecommendationsPage = React.lazy(() => import('./pages/RecommendationsPage'));
 const HistoryPage = React.lazy(() => import('./pages/HistoryPage'));
 const DashboardPage = React.lazy(() => import('./pages/DashboardPage').then(m => ({ default:m.DashboardPage })));
 const RatingsPage = React.lazy(() => import('./pages/RatingsPage').then(m => ({ default: m.RatingsPage })));
@@ -91,10 +92,10 @@ const Footer: React.FC = () => {
   );
 };
 
-// Estatísticas e histórico têm consultas próprias, sem baixar a biblioteca completa.
+// Estas páginas têm consultas próprias e não precisam baixar a biblioteca completa.
 function LibraryBootstrap() {
   const {pathname} = useLocation();
-  const summaryOnly = /^\/(estatisticas|dashboard|historico)\/?$/i.test(pathname);
+  const summaryOnly = /^\/(estatisticas|dashboard|historico|para-voce)\/?$/i.test(pathname);
   const isAuthenticated = useAuthStore(s => s.isAuthenticated);
   const fetchRatings = useUserRatingsStore(state => state.fetchRatings);
   const fetchFavorites = useFavoritesStore(state => state.fetchFavorites);
@@ -172,6 +173,7 @@ export const App: React.FC = () => {
                   </ProtectedRoute>
                 }
               />
+              <Route path="/para-voce" element={<ProtectedRoute><RecommendationsPage /></ProtectedRoute>} />
               <Route path="/historico" element={<ProtectedRoute><HistoryPage /></ProtectedRoute>} />
               <Route path="/estatisticas" element={<ProtectedRoute><DashboardPage /></ProtectedRoute>} />
               <Route path="/dashboard" element={<Navigate to="/estatisticas" replace />} />

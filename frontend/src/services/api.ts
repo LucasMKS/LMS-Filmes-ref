@@ -6,7 +6,7 @@ import {
   AuthResponse,
   CustomList,
   ActorList,
-  ActivityPage, ActivityType, DashboardStats,
+  ActivityPage, ActivityType, DashboardStats, RecommendationPage, RecommendationType,
   MediaBalance,
   RatedMovie,
   RatedSerie,
@@ -374,6 +374,11 @@ export const actorListApi = {
 export const actorListsApi = actorListApi;
 
 // --- DASHBOARD & STATS API ---
+export const recommendationApi = {
+  get: (type: RecommendationType, page: number, signal: AbortSignal) =>
+    apiClient.get<RecommendationPage>('/rate/recommendations', {params:{type,page},signal}),
+};
+
 export const dashboardApi = {
   getHistory: (year: number | undefined, type: ActivityType | 'all', cursor: string | undefined, signal: AbortSignal) =>
     apiClient.get<ActivityPage>('/rate/dashboard/history', {params:{year,type,cursor},signal}),

@@ -81,7 +81,8 @@ public class SerieService {
         }
     }
 
-    @Cacheable(value = "seriesPopular", key = "#page")
+    @Cacheable(value = "seriesPopular", key = "#page",
+            unless = "#result == null || #result.results == null || #result.results.isEmpty()")
     public TmdbPageDTO<SeriesDTO> getPopularSeries(int page) {
         return fetchPaginatedData("/tv/popular?page=" + page);
     }
@@ -101,7 +102,8 @@ public class SerieService {
         return fetchPaginatedData("/tv/top_rated?page=" + page);
     }
 
-    @Cacheable(value = "seriesRecommendations", key = "#serieId")
+    @Cacheable(value = "seriesRecommendations", key = "#serieId",
+            unless = "#result == null || #result.results == null || #result.results.isEmpty()")
     public TmdbPageDTO<SeriesDTO> getSeriesRecommendations(String serieId) {
         return fetchPaginatedData("/tv/" + serieId + "/recommendations");
     }

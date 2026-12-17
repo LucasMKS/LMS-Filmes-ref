@@ -376,6 +376,34 @@ export interface ActorList {
   items: ActorListItem[];
 }
 
+export type RecommendationType = 'movie' | 'serie';
+
+export interface RecommendationReference {
+  id: number;
+  title: string | null;
+  rating: number | null;
+  favorite: boolean;
+}
+
+export interface Recommendation {
+  id: number;
+  title: string;
+  posterPath: string | null;
+  backdropPath: string | null;
+  releaseDate: string;
+  voteAverage: number;
+  genreIds: number[];
+  referenceIds: number[];
+}
+
+export interface RecommendationPage {
+  references: RecommendationReference[];
+  items: Recommendation[];
+  popular: boolean;
+  partial: boolean;
+  nextPage: number | null;
+}
+
 export type ActivityType = 'movie' | 'serie' | 'season' | 'episode' | 'watched';
 
 export interface HistoryEntry {

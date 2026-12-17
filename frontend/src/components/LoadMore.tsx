@@ -7,10 +7,12 @@ interface Props {
   busy?: boolean;
   failed?: boolean;
   automatic?: boolean;
+  visibleCount?: number;
 }
 
-export function LoadMore({load,label='Buscar mais títulos',busy=false,failed=false,automatic=true}:Props) {
+export function LoadMore({load,label='Buscar mais títulos',busy=false,failed=false,automatic=true,visibleCount}:Props) {
   const target=useRef<HTMLDivElement>(null);
+  const lastRequestY=useRef(0);
   const latest=useRef({load,busy,failed,automatic});
   useLayoutEffect(()=>{ latest.current={load,busy,failed,automatic}; });
 
@@ -20,21 +22,32 @@ export function LoadMore({load,label='Buscar mais títulos',busy=false,failed=fa
     if (!target.current || !window.IntersectionObserver) return;
     const request=()=>{
       const state=latest.current;
-      if (state.automatic && !state.busy && !state.failed && !document.hidden) state.load();
+      if (!state.automatic || state.busy || state.failed || document.hidden) return;
+      lastRequestY.current=window.scrollY;
+      state.load();
+    };
+    const onScroll=()=>{
+      if (window.scrollY<=lastRequestY.current) return;
+      window.removeEventListener('scroll',onScroll);
+      request();
     };
     const observer=new IntersectionObserver(entries=>{
-      window.removeEventListener('scroll',request);
-      if(!entries[entries.length-1]?.isIntersecting)return;
-      if(window.scrollY>0) request();
-      // Em uma grade curta o botão já pode estar visível na abertura.
-      else window.addEventListener('scroll',request,{once:true,passive:true});
+      window.removeEventListener('scroll',onScroll);
+      if(!entries[entries.length-1]?.isIntersecting){
+        lastRequestY.current=0;
+        return;
+      }
+      // Um lote curto pode manter o botão na mesma zona. Depois de atualizar a
+      // quantidade, aguarda outro movimento da página antes de pedir mais.
+      if(window.scrollY>lastRequestY.current) request();
+      else window.addEventListener('scroll',onScroll,{passive:true});
     },{rootMargin:'0px 0px 200px 0px'});
     observer.observe(target.current);
     return ()=>{
-      window.removeEventListener('scroll',request);
+      window.removeEventListener('scroll',onScroll);
       observer.disconnect();
     };
-  },[]);
+  },[visibleCount]);
 
   return <div className="lm-more" ref={target}>
     <span role="status">{failed?'Não foi possível carregar mais resultados.':busy?'Carregando…':''}</span>

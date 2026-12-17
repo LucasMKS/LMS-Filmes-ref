@@ -1,13 +1,13 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { ChartColumn, Bookmark, ChevronDown, Ellipsis, Film, Heart, History, Layers, LogOut, Search, Star, Tv, Users, X } from 'lucide-react';
+import { ChartColumn, Bookmark, ChevronDown, Ellipsis, Film, Heart, History, Layers, LogOut, Search, Sparkles, Star, Tv, Users, X } from 'lucide-react';
 import { useAuthStore } from '../store/useAuthStore';
 import { useSSE } from '../hooks/useSSE';
 
 const links = [
   ['Filmes', '/', Film], ['Séries', '/series', Tv], ['Watchlist', '/watchlist', Bookmark],
   ['Favoritos', '/favoritos', Heart], ['Avaliados', '/avaliados', Star],
-  ['Estatísticas', '/estatisticas', ChartColumn], ['Histórico', '/historico', History], ['Minhas listas', '/listas', Layers], ['Atores', '/listas/atores', Users]
+  ['Para você', '/para-voce', Sparkles], ['Estatísticas', '/estatisticas', ChartColumn], ['Histórico', '/historico', History], ['Minhas listas', '/listas', Layers], ['Atores', '/listas/atores', Users]
 ] as const;
 
 export function Navbar() {
@@ -22,7 +22,9 @@ export function Navbar() {
   const desktopField=useRef<HTMLInputElement>(null);
   const account=useRef<HTMLDivElement>(null);
   const [expanded,setExpanded]=useState(false);
-  const [scope,setScope]=useState(route.pathname.startsWith('/series'));
+  const seriesRoute = route.pathname.startsWith('/series') ||
+    (route.pathname==='/para-voce' && new URLSearchParams(route.search).get('tipo')==='series');
+  const [scope,setScope]=useState(seriesRoute);
   const submit=(value:string, tv:boolean)=>{
     const q=value.trim();
     if(!q)return;
@@ -37,8 +39,8 @@ export function Navbar() {
   };
   useEffect(()=>{
     setExpanded(false);
-    setScope(route.pathname.startsWith('/series'));
-  },[route.key,route.pathname]);
+    setScope(seriesRoute);
+  },[route.key,seriesRoute]);
   useEffect(()=>{
     if(!expanded)return;
     const outside=(event:Event)=>{
@@ -84,11 +86,11 @@ export function Navbar() {
   useLayoutEffect(()=>{
     const el=dialog.current;
     if(!panel||!el)return;
-    if(panel==='search')setSeries(route.pathname.startsWith('/series'));
+    if(panel==='search')setSeries(seriesRoute);
     el.showModal();
     field.current?.select();
     return ()=>el.close();
-  },[panel,route.pathname]);
+  },[panel,seriesRoute]);
 
   const active=(path:string)=>path==='/'?route.pathname==='/'||route.pathname.startsWith('/filmes'):
     path==='/listas'?route.pathname==='/listas'||/^\/listas\/\d/.test(route.pathname):route.pathname.startsWith(path);

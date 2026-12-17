@@ -1,12 +1,13 @@
 import { lazy, Suspense, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useInfiniteQuery } from '@tanstack/react-query';
-import { ArrowUpRight, ChevronLeft, ChevronRight, EyeOff, Search, Star, X, Users, SlidersHorizontal } from 'lucide-react';
+import { ArrowUpRight, ChevronLeft, ChevronRight, EyeOff, Search, Star, X, Users, SlidersHorizontal, Sparkles } from 'lucide-react';
 import { apiClient, movieApi, serieApi } from '../services/api';
 import { useUserRatingsStore } from '../store/useUserRatingsStore';
 import { useAuthStore } from '../store/useAuthStore';
 import { MediaCard } from '../components/MediaCard';
 import { LoadMore } from '../components/LoadMore';
+import { genreOptions, genres } from '../utils/genres';
 import type { TmdbMovie, TmdbSerie } from '../types';
 
 const Resume = lazy(() => import('../components/ResumeSeason').then(m => ({default:m.ResumeSeason})));
@@ -18,17 +19,6 @@ const series = [
   ['Populares',serieApi.getPopular],['No ar hoje',serieApi.getAiringToday],
   ['Nesta semana',serieApi.getOnTheAir],['Mais votadas',serieApi.getTopRated],
 ] as const;
-const genres:Record<number,string> = {
-  28:'Ação',12:'Aventura',16:'Animação',35:'Comédia',80:'Crime',99:'Documentário',18:'Drama',
-  10751:'Família',14:'Fantasia',36:'História',27:'Terror',10402:'Música',9648:'Mistério',10749:'Romance',
-  878:'Ficção científica',53:'Suspense',10752:'Guerra',37:'Faroeste',10759:'Ação e aventura',
-  10765:'Ficção e fantasia',10764:'Reality',10762:'Infantil',10768:'Guerra e política',10770:'Filme de TV',10763:'Notícias',10766:'Novela',10767:'Talk show',
-};
-const genreOptions = {
-  movie:[28,12,16,35,80,99,18,10751,14,36,27,10402,9648,10749,878,53,10752,37,10770],
-  serie:[10759,16,35,80,99,18,10751,10762,9648,10763,10764,10765,10766,10767,10768,37],
-};
-for(const options of Object.values(genreOptions))options.sort((a,b)=>genres[a].localeCompare(genres[b],'pt-BR'));
 
 function describe(item:TmdbMovie|TmdbSerie) {
   return 'title' in item ? {title:item.title,date:item.release_date} : {title:item.name,date:item.first_air_date};
@@ -138,6 +128,9 @@ export function Catalog({type}:{type:'movie'|'serie'}) {
         <div className="lm-tabs" role="group" aria-label="Categoria">
           {tabs.map(([title],i)=><button key={title} aria-pressed={label===title} onClick={()=>update({aba:i})}>{title}</button>)}
         </div>}
+      {logged&&!q&&<Link className="lm-for-you" to={film?'/para-voce':'/para-voce?tipo=series'}>
+        <Sparkles size={16}/>Para você
+      </Link>}
       <button className="lm-filter" aria-pressed={filters} aria-expanded={filters} onClick={()=>setFilters(!filters)}><SlidersHorizontal size={16}/>Filtros{active&&' •'}</button>
     </div>
     {filters&&<div className="lm-options">

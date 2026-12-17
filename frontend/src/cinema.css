@@ -82,6 +82,18 @@ html:has(dialog[open]) { overflow:hidden }
 .lm-tools { gap:14px; flex-wrap:wrap; margin:34px 0 20px }
 .lm-tools :is(h1,h2) { font-size:clamp(24px,2vw,30px); font-weight:740; line-height:1.18; letter-spacing:-.04em; overflow-wrap:anywhere; margin-right:12px; flex:0 1 auto; min-width:0 }
 .lm-filter:last-child { margin-left:auto }
+.lm-for-you { display:inline-flex; align-items:center; gap:6px; min-height:42px; margin-left:auto; color:var(--lm-gold); font-weight:640; font-size:14px }
+.lm-for-you:hover { text-decoration:underline }
+.lm-for-you+.lm-filter:last-child { margin-left:4px }
+@media(max-width:960px) {
+  .lm-catalog .lm-tools:has(.lm-for-you) .lm-tabs { order:4; flex-basis:100% }
+}
+@media(max-width:390px) {
+  .lm-catalog .lm-tools:has(.lm-for-you) { gap:7px }
+  .lm-catalog .lm-tools :is(h1,h2) { margin-right:0 }
+  .lm-for-you { font-size:13px; gap:4px }
+  .lm-for-you+.lm-filter:last-child { margin-left:0; padding-inline:8px; gap:4px; font-size:13px }
+}
 .lm-tabs { gap:6px; flex-wrap:wrap }
 .lm-tabs button { background:transparent; border-color:transparent }
 .lm-options [aria-pressed=true],.lm-filter[aria-pressed=true],.lm-tabs [aria-pressed=true] { background:#35291c; color:#ffca74; border-color:#694b22 }
