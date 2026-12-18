@@ -1,0 +1,144 @@
+import { createRequire } from 'node:module';
+import { readFileSync, mkdirSync } from 'node:fs';
+import assert from 'node:assert/strict';
+import { preview } from 'vite';
+
+const { chromium, expect } = createRequire(import.meta.url)('@playwright/test');
+const origin = 'http://127.0.0.1:4193';
+const csp = readFileSync('nginx.conf','utf8').match(/add_header Content-Security-Policy "([^"]+)"/)?.[1];
+assert.ok(csp?.includes("default-src 'self'"));
+const server = await preview({
+  configFile:false,
+  preview:{host:'127.0.0.1',port:4193,strictPort:true,headers:{'Content-Security-Policy':csp}},
+  plugins:[{name:'api-local', configurePreviewServer({middlewares}){
+    middlewares.use('/api', (req,res)=>{
+      res.setHeader('Content-Type','application/json');
+      if(req.url.startsWith('/private')) res.statusCode=401;
+      const data=req.url.includes('/popular')?{total_pages:1,results:[]}:req.url.includes('recommendations')?
+        {items:[],references:[],popular:true,partial:false,nextPage:null,settings:{genres:{},feedback:[]}}:[];
+      res.end(JSON.stringify(data));
+    });
+  }}]
+});
+let context;
+mkdirSync('test-results',{recursive:true});
+try {
+  // Um perfil temporário evita a restrição de instalação das janelas anônimas.
+  context=await chromium.launchPersistentContext('',{
+    channel:process.env.BROWSER_CHANNEL||'chrome',locale:'pt-BR',serviceWorkers:'allow'
+  });
+  const errors=[];
+  const page=await context.newPage();
+  page.setDefaultTimeout(8000);
+  page.on('pageerror',error=>errors.push(error.message));
+  page.on('console', m=>{if(m.type()==='error' && /content security policy/i.test(m.text()))errors.push(m.text());});
+  // Nunca abrir uma solicitação de instalação real na máquina de teste.
+  await page.addInitScript(()=>{
+    window.addEventListener('beforeinstallprompt',event=>{
+      if(event.isTrusted){ event.preventDefault(); event.stopImmediatePropagation(); }
+    },true);
+  });
+  await page.goto(origin+'/offline.html');
+  await page.evaluate(()=>Promise.all([caches.open('lms-filmes-offline-antigo'),caches.open('outra-aplicacao')]));
+  await page.goto(origin+'/login');
+  await page.waitForFunction(()=>navigator.serviceWorker?.controller);
+  const worker=await page.evaluate(async()=>{
+    const reg=await navigator.serviceWorker.ready;
+    return {active:reg.active.scriptURL,scope:reg.scope,cache:reg.updateViaCache};
+  });
+  assert.deepEqual(worker,{active:origin+'/sw.js',scope:origin+'/',cache:'none'});
+  const checkCache=async()=>{
+    const files=await page.evaluate(async()=>{
+      const keys=await caches.keys();
+      const files=await Promise.all(keys.map(async k=>(await (await caches.open(k)).keys()).map(r=>r.url)));
+      return [keys.sort(),files.flat()];
+    });
+    assert.deepEqual(files,[['lms-filmes-offline-v1','outra-aplicacao'],[origin+'/offline.html']]);
+  };
+  await checkCache();
+  const devtools=await context.newCDPSession(page);
+  const manifest=await devtools.send('Page.getAppManifest');
+  assert.equal(manifest.url,origin+'/app.webmanifest');
+  assert.deepEqual(manifest.errors,[]);
+  const app=JSON.parse(manifest.data);
+  assert.equal(app.display,'standalone');
+  assert.equal(app.start_url,'/');
+  assert.equal(app.scope,'/');
+  assert.equal(app.id,'/');
+  assert.deepEqual(app.shortcuts.map(s=>s.url),['/para-voce','/watchlist','/series']);
+  for (const {src,sizes} of [...app.icons,{src:'/apple-icon.png',sizes:'180x180'}]) {
+    const png=readFileSync('dist'+src);
+    assert.equal(png.readUInt32BE(16)+'x'+png.readUInt32BE(20),sizes);
+    assert.ok(png.length<30000);
+  }
+  const {installabilityErrors}=await devtools.send('Page.getInstallabilityErrors');
+  assert.deepEqual(installabilityErrors,[]);
+  const install=page.getByRole('button',{name:'Instalar app',exact:true});
+  const help=page.getByRole('dialog',{name:'Instalar LMS Filmes'});
+  await install.click();
+  await expect(help).toContainText('barra de endereço');
+  await page.keyboard.press('Escape');
+  await expect(help).toHaveCount(0);
+  await context.addCookies([{name:'auth_token',value:'fake.test',url:origin}]);
+  await page.evaluate(()=>localStorage.setItem('user_data',JSON.stringify({id:7,name:'Teste',nickname:'Teste'})));
+  const target=origin+'/para-voce?tipo=series&nota=7';
+  await page.goto(target);
+  await page.getByRole('button',{name:'Menu da conta'}).click();
+  await page.evaluate(()=>{
+    window.promptCount=0;
+    const event=new Event('beforeinstallprompt',{cancelable:true});
+    event.prompt=async()=>{window.promptCount++;return {outcome:'dismissed'};};
+    window.dispatchEvent(event);
+    if(!event.defaultPrevented)throw new Error('O convite não foi guardado');
+  });
+  assert.equal(await page.evaluate(()=>window.promptCount),0);
+  await install.click();
+  assert.equal(await page.evaluate(()=>window.promptCount),1);
+  await expect(help).toHaveCount(0);
+  await page.setViewportSize({width:390,height:810});
+  const more=page.getByRole('button',{name:'Mais',exact:true});
+  await more.click();
+  await install.click();
+  await expect(help).toBeVisible();
+  await expect(page.getByRole('dialog')).toHaveCount(1);
+  assert.equal(await page.evaluate(()=>window.promptCount),1);
+  await page.evaluate(()=>window.dispatchEvent(new Event('appinstalled')));
+  await expect(help).toHaveCount(0);
+  await more.click();
+  await expect(install).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  const forbidden=await page.evaluate(async()=> (await fetch('/api/private')).status);
+  assert.equal(forbidden,401);
+  await checkCache();
+  await context.setOffline(true);
+  await expect(page.locator('.lm-offline')).toBeVisible();
+  const rejected=await page.evaluate(async()=>Promise.all(['/api/private','/rate/recommendations','/offline.html']
+    .map(path=>fetch(path).then(()=>false,()=>true))));
+  assert.deepEqual(rejected,[true,true,true]);
+  await page.reload();
+  await expect(page.getByRole('heading',{name:'Você está sem conexão'})).toBeVisible();
+  assert.equal(page.url(),target);
+  await page.screenshot({path:'test-results/pwa-offline.png'});
+  await checkCache();
+  await context.setOffline(false);
+  await page.getByRole('link',{name:'Tentar novamente'}).click();
+  await expect(page.getByRole('heading',{name:'Para você'})).toBeVisible();
+  assert.equal(page.url(),target);
+  await expect(page.locator('.lm-offline')).toHaveCount(0);
+  await checkCache();
+
+  await page.addInitScript(()=>Object.defineProperty(navigator,'userAgent',{value:'iPhone Safari'}));
+  await page.setViewportSize({width:320,height:640});
+  await page.reload();
+  await more.click();
+  await install.click();
+  await expect(help).toContainText('Adicionar à Tela de Início');
+  assert.ok(await help.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+  await page.screenshot({path:'test-results/pwa-iphone.png'});
+  await page.addInitScript(()=>Object.defineProperty(navigator,'standalone',{value:true}));
+  await page.reload();
+  await more.click();
+  await expect(install).toHaveCount(0);
+  assert.deepEqual(errors,[]);
+  console.log('OK PWA, manifesto, ícones, instalação, reconexão e cache público');
+} finally { await context?.close(); await server.close(); }

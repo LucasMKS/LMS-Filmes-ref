@@ -12,6 +12,8 @@ import com.lucasm.lmsfilmes.modules.catalog.service.SerieService;
 import com.lucasm.lmsfilmes.modules.rating.dto.RecommendationPageDTO;
 import com.lucasm.lmsfilmes.modules.rating.dto.RecommendationPageDTO.Pick;
 import com.lucasm.lmsfilmes.modules.rating.repository.RecommendationLibrary;
+import com.lucasm.lmsfilmes.modules.rating.dto.RecommendationPageDTO.Reference;
+import com.lucasm.lmsfilmes.modules.rating.dto.RecommendationSettings;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Service;
 
@@ -31,15 +33,18 @@ public class RecommendationService {
     private final MovieService movies;
     private final SerieService series;
     private final Executor executor;
+    private final RecommendationPreferences preferences;
     private final Semaphore slots = new Semaphore(12);
 
     public RecommendationService(AuthService auth, RecommendationLibrary library, MovieService movies,
-                                 SerieService series, @Qualifier("taskExecutor") Executor executor) {
+                                 SerieService series, RecommendationPreferences preferences,
+                                 @Qualifier("taskExecutor") Executor executor) {
         this.auth = auth;
         this.library = library;
         this.movies = movies;
         this.series = series;
         this.executor = executor;
+        this.preferences = preferences;
     }
 
     // A consulta à biblioteca termina antes de esperar pelo catálogo. Nenhuma transação fica aberta.
@@ -50,40 +55,111 @@ public class RecommendationService {
         Long uid = auth.getUserIdByIdentifier(email);
         if (uid == null) throw new ResourceNotFoundException("Conta não encontrada");
         boolean movie = type.equals("movie");
-        var ranked = library.references(uid, movie, PER_PAGE * MAX_PAGES);
-        int start = (page - 1) * PER_PAGE;
-        if (page > 1 && start >= ranked.size()) {
-            return new RecommendationPageDTO(List.of(), List.of(), null, false, false);
-        }
+        var settings = preferences.read(uid, type);
+        var ranked = mix(library.references(uid, movie, PER_PAGE * MAX_PAGES),settings);
+        var preferred = settings.genres().entrySet().stream().filter(e -> "more".equals(e.getValue()))
+                .map(Map.Entry::getKey).sorted().toList();
+        int start = Math.min((page - 1) * PER_PAGE, ranked.size());
         int end = Math.min(start + PER_PAGE, ranked.size());
         var refs = ranked.subList(start, end);
-        boolean popular = refs.isEmpty();
-        List<Long> ids = popular ? List.of(0L) : refs.stream().map(r -> r.id()).toList();
-        var batches = load(movie, ids);
+        if (page > 1 && refs.isEmpty() && page > preferred.size()) {
+            return new RecommendationPageDTO(List.of(), List.of(), null, false, false, null);
+        }
+        boolean hasNext = page < MAX_PAGES && (end < ranked.size() || page < preferred.size());
+        boolean popular = refs.isEmpty() && preferred.isEmpty();
+        List<Long> ids = new ArrayList<>(refs.stream().map(Reference::id).toList());
+        // As chaves negativas representam descoberta por gênero. Zero representa os populares.
+        if (!preferred.isEmpty()) ids.add(-preferred.get((page-1) % preferred.size()).longValue());
+        else if (popular || (page==1 && refs.size()<PER_PAGE)) ids.add(0L);
+        Long low = library.lowRating(uid,movie,page);
+        boolean compare = low != null && !ids.contains(low);
+        if (compare) ids.add(low);
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+        int catalogPage = preferred.isEmpty() ? page : 1 + (page - 1) / preferred.size();
+        var batches = load(movie, ids, catalogPage, deadline);
+        Set<Long> similarToLow = new HashSet<>();
+        if (compare) {
+            ids.remove(low);
+            var negative = batches.remove(low);
+            if (negative!=null) negative.forEach(t -> similarToLow.add(t.id));
+        }
+        if (batches.isEmpty()) throw new TmdbApiException("Sugestões indisponíveis.");
 
         LocalDate today = LocalDate.now(ZoneId.of("America/Sao_Paulo"));
+        // Só amplia a rodada quando faltam alternativas. A consulta opcional
+        // compartilha o prazo original e não bloqueia a seleção por mais de 800 ms.
+        if (preferred.isEmpty() && !ids.contains(0L) && concentrated(batches.values(), today, settings)) {
+            long limit = Math.min(deadline, System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(800));
+            if (limit > System.nanoTime()) batches.putAll(load(movie, List.of(0L), page, limit));
+        }
         Map<Long, Candidate> candidates = new HashMap<>();
         batches.forEach((source, titles) -> {
             for (int pos = 0; pos < titles.size(); pos++) {
                 var item = titles.get(pos);
-                if (!item.released(today)) continue;
+                if (!item.released(today) || blocked(item.genres, settings)) continue;
                 var candidate = candidates.computeIfAbsent(item.id, k -> new Candidate(item));
                 candidate.add(source, pos);
+                candidate.penalized = similarToLow.contains(item.id);
             }
         });
+        settings.feedback().stream().filter(f -> "less".equals(f.choice()))
+                .forEach(f -> candidates.remove(f.id()));
         library.known(uid, movie, candidates.keySet()).forEach(candidates::remove);
         var items = candidates.values().stream()
                 .sorted(Comparator.comparingDouble(Candidate::score).reversed().thenComparingLong(c -> c.item.id))
                 .map(Candidate::pick).toList();
         // O catálogo também pode devolver uma lista vazia durante uma falha temporária.
-        boolean partial = batches.size() < ids.size() ||
+        boolean partial = !batches.keySet().containsAll(ids) ||
                 (!items.isEmpty() && batches.values().stream().anyMatch(List::isEmpty));
-        return new RecommendationPageDTO(refs, items, end < ranked.size() ? page + 1 : null, popular, partial);
+        return new RecommendationPageDTO(refs, items, hasNext ? page + 1 : null, popular,
+                partial, page == 1 ? settings : null);
+    }
+
+    private static boolean blocked(List<Integer> genres, RecommendationSettings settings) {
+        return genres != null && genres.stream().anyMatch(g -> g != null && "never".equals(settings.genres().get(g)));
+    }
+
+    private static boolean concentrated(Collection<List<Title>> batches, LocalDate today,
+                                        RecommendationSettings settings) {
+        var unique = new HashSet<Long>();
+        var counts = new HashMap<Integer, Integer>();
+        int available = 0;
+        for (var batch : batches) {
+            for (var item : batch) {
+                if (!item.released(today) || !unique.add(item.id) || blocked(item.genres, settings)) continue;
+                available++;
+                if (item.genres != null) item.genres.forEach(g -> counts.merge(g, 1, Integer::sum));
+            }
+        }
+        if (available == 0) return !unique.isEmpty();
+        return available >= 12 && !counts.isEmpty() && Collections.max(counts.values()) * 3 >= available * 2;
+    }
+
+    // Intercala o topo, o meio e o restante da amostra. Reserva no máximo uma indicação
+    // explícita por rodada enquanto houver outras referências.
+    private static List<Reference> mix(List<Reference> ranked, RecommendationSettings settings) {
+        var requested = new LinkedHashMap<Long,Reference>();
+        var ignored = new HashSet<Long>();
+        for (var f : settings.feedback()) {
+            if (f.choice().equals("more") && !blocked(f.genreIds(), settings)) requested.put(f.id(), new Reference(f.id(),f.title(),null,false));
+            else ignored.add(f.id());
+        }
+        var regular = ranked.stream().filter(r -> !ignored.contains(r.id()) && !requested.containsKey(r.id())).toList();
+        var result = new ArrayList<Reference>();
+        var manual = requested.values().iterator();
+        int stride = regular.size() < 6 ? 1 : (regular.size()+2)/3;
+        for (int i=0; i<stride; i++) {
+            for (int j=i; j<regular.size(); j+=stride) {
+                if (result.size()%PER_PAGE==0 && manual.hasNext()) result.add(manual.next());
+                result.add(regular.get(j));
+            }
+        }
+        manual.forEachRemaining(result::add);
+        return result.subList(0, Math.min(result.size(), PER_PAGE*MAX_PAGES));
     }
 
     // Mesmo prazo para a rodada inteira. Se uma fonte atrasar, aproveita as demais.
-    private Map<Long, List<Title>> load(boolean movie, List<Long> sources) {
-        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+    private Map<Long, List<Title>> load(boolean movie, List<Long> sources, int page, long deadline) {
         var pending = new LinkedHashMap<Long, FutureTask<List<Title>>>();
         var results = new LinkedHashMap<Long, List<Title>>();
         try {
@@ -91,7 +167,7 @@ public class RecommendationService {
                 var task = new FutureTask<List<Title>>(() -> {
                     if (!slots.tryAcquire()) return null;
                     try {
-                        return fetch(movie, source);
+                        return fetch(movie, source, page);
                     } finally {
                         slots.release();
                     }
@@ -113,16 +189,20 @@ public class RecommendationService {
         } finally {
             pending.values().forEach(task -> task.cancel(true));
         }
-        if (results.isEmpty()) throw new TmdbApiException("Sugestões indisponíveis.");
         return results;
     }
 
-    private List<Title> fetch(boolean movie, long source) {
+    private List<Title> fetch(boolean movie, long source, int round) {
+        if (source<0) {
+            int genre = Math.toIntExact(-source);
+            return movie ? results(movies.discover(round,genre,0,false)).stream().map(Title::from).toList()
+                    : results(series.discover(round,genre,0,false)).stream().map(Title::from).toList();
+        }
         if (movie) {
-            var page = source == 0 ? movies.getPopularMovies(1) : movies.getMovieRecommendations(Long.toString(source));
+            var page = source == 0 ? movies.getPopularMovies(round) : movies.getMovieRecommendations(Long.toString(source));
             return results(page).stream().map(Title::from).toList();
         }
-        var page = source == 0 ? series.getPopularSeries(1) : series.getSeriesRecommendations(Long.toString(source));
+        var page = source == 0 ? series.getPopularSeries(round) : series.getSeriesRecommendations(Long.toString(source));
         return results(page).stream().map(Title::from).toList();
     }
 
@@ -157,22 +237,24 @@ public class RecommendationService {
         final Title item;
         final Set<Long> sources = new LinkedHashSet<>();
         int bestPosition = Integer.MAX_VALUE;
+        boolean penalized;
 
         Candidate(Title item) {
             this.item = item;
         }
 
         void add(long source, int position) {
-            if (source != 0) sources.add(source);
+            if (source > 0) sources.add(source);
             bestPosition = Math.min(bestPosition, position);
         }
 
         double score() {
-            // Sinais em comum pesam mais que uma pequena diferença de nota.
+            // Várias referências em comum dão um bônus único para evitar concentração.
             // A média de poucos votos fica mais próxima de 6 até haver mais avaliações.
             double votes = Math.max(0, item.votes);
             double quality = (item.average * votes + 600) / (votes + 100);
-            return quality + 1.5 * sources.size() - 0.08 * bestPosition;
+            return quality + (sources.isEmpty() ? 0 : 1.0) + (sources.size()>1 ? 0.4 : 0)
+                    - 0.08 * bestPosition - (penalized ? 2.5 : 0);
         }
 
         Pick pick() {

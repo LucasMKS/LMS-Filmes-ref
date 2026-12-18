@@ -6,7 +6,7 @@ import {
   AuthResponse,
   CustomList,
   ActorList,
-  Retrospective, ActivityPage, ActivityType, DashboardStats, RecommendationPage, RecommendationType,
+  Retrospective, ActivityPage, ActivityType, DashboardStats, RecommendationPage, RecommendationType, RecommendationSettings, Reaction,
   MediaBalance,
   RatedMovie,
   RatedSerie,
@@ -375,6 +375,10 @@ export const actorListsApi = actorListApi;
 
 // --- DASHBOARD & STATS API ---
 export const recommendationApi = {
+  saveGenres: (type:RecommendationType, levels:RecommendationSettings['genres']) =>
+    apiClient.put<RecommendationSettings>('/rate/recommendations/genres', levels, {params:{type}}),
+  react: (type:RecommendationType, reaction:Reaction) =>
+    apiClient.put<RecommendationSettings>('/rate/recommendations/feedback', reaction, {params:{type}}),
   get: (type: RecommendationType, page: number, signal: AbortSignal) =>
     apiClient.get<RecommendationPage>('/rate/recommendations', {params:{type,page},signal}),
 };

@@ -122,3 +122,13 @@
   .rc-meta { column-gap:6px; font-size:12px }
   .rc-meta span+span { padding-left:6px }
 }
+
+.rc-edit { margin-left:auto; display:flex; align-items:center; gap:4px }
+.rc-edit button { justify-content:center; margin:0; min-width:38px }
+.rc-edit button:first-child { padding:0 14px; border:1px solid #735027; color:#ffcb74; border-radius:12px; background:#32281f }
+.rc-edit button:first-child:hover { border-color:var(--lm-gold) }
+.rc-edit button:disabled { opacity:.65 }
+@media(max-width:540px) {
+  .rc-edit { gap:0 }
+  .rc-edit button:first-child { padding-inline:9px; gap:5px }
+}

@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom';
-import { ArrowUpRight, ChevronLeft, ChevronRight, EyeOff, Heart, Sparkles, Star, Users } from 'lucide-react';
+import { ArrowUpRight, ChevronLeft, ChevronRight, Ellipsis, Heart, Sparkles, Star, Users } from 'lucide-react';
 import type { Recommendation, RecommendationReference, RecommendationType } from '../types';
 import { genres } from '../utils/genres';
 import { MediaActions, MediaCard } from './MediaCard';
@@ -11,15 +11,15 @@ interface Props {
   item:Recommendation;
   type:RecommendationType;
   references:Map<number,RecommendationReference>;
-  hide:(item:Recommendation)=>void;
+  options:(item:Recommendation)=>void;
 }
 
-function Reason({item,type,references,expanded=false}:Omit<Props,'hide'> & {expanded?:boolean}) {
+function Reason({item,type,references,expanded=false}:Omit<Props,'options'> & {expanded?:boolean}) {
   const ref=references.get(item.referenceIds[0]);
-  if (!ref) return expanded?<span className="rc-popular"><Sparkles size={16}/>Popular no TMDB</span>:null;
+  if (!ref) return expanded?<span className="rc-popular"><Sparkles size={16}/>Descoberta do catálogo</span>:null;
   const title=ref.title || (type==='movie'?'Filme':'Série')+' #'+ref.id;
   const Icon=ref.rating!=null?Star:Heart;
-  const label=ref.rating!=null?'Você deu '+score.format(ref.rating)+' a ':'Você favoritou ';
+  const label=ref.rating!=null?'Você deu '+score.format(ref.rating)+' a ':ref.favorite?'Você favoritou ':'Você pediu mais como ';
   return <Link className="rc-reason" to={details(type,ref.id)} title={label+title} aria-label={label+title}>
     <Icon size={14} fill="currentColor" aria-hidden/>
     <span>{expanded?<>{label}<strong>{title}</strong></>:<>Similar a <strong>{title}</strong></>}</span>
@@ -27,9 +27,9 @@ function Reason({item,type,references,expanded=false}:Omit<Props,'hide'> & {expa
   </Link>;
 }
 
-function HideButton({item,hide}:Pick<Props,'item'|'hide'>) {
-  return <button className="rc-hide" onClick={()=>hide(item)} aria-label={'Ocultar sugestão — '+item.title}
-    title="Ocultar sugestão"><EyeOff size={17}/></button>;
+function Options({item,options}:Pick<Props,'item'|'options'>) {
+  return <button className="rc-hide" aria-haspopup="dialog" onClick={()=>options(item)} aria-label={'Opções de recomendação — '+item.title}
+    title="Ajustar recomendações"><Ellipsis size={17}/></button>;
 }
 
 export function SuggestedCard(props:Props) {
@@ -37,7 +37,7 @@ export function SuggestedCard(props:Props) {
   return <div className="rc-card">
     <MediaCard id={item.id} type={type} title={item.title} posterPath={item.posterPath}
       voteAverage={item.voteAverage} releaseDate={item.releaseDate}/>
-    <HideButton {...props}/>
+    <Options {...props}/>
     <Reason {...props}/>
   </div>;
 }
@@ -73,7 +73,7 @@ export function SuggestedFeature(props:FeatureProps) {
         <MediaActions key={item.id} id={item.id} type={type} title={item.title} expanded/>
       </div>
     </div>
-    <HideButton {...props}/>
+    <Options {...props}/>
     {total>1&&<div className="rc-cycle">
       <button aria-label="Sugestão anterior" onClick={()=>move(-1)}><ChevronLeft size={19}/></button>
       <span>{current+1} / {total}</span>

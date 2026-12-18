@@ -514,7 +514,18 @@ html:has(dialog[open]) { overflow:hidden }
 .lm-account-dropdown strong { display:block; overflow-wrap:anywhere; padding:10px 12px 14px; margin-bottom:5px; border-bottom:1px solid var(--lm-line) }
 .lm-account-dropdown :is(button,a) { width:100%; padding:10px 12px; min-height:42px; gap:11px; border-radius:9px; color:#e1e5ef }
 .lm-account-dropdown :is(button,a):hover,.lm-account-dropdown [aria-current] { color:var(--lm-gold); background:#fff1 }
-.lm-account-dropdown button { color:#ffa8a3; margin-top:5px }
+.lm-account-dropdown button:last-child { color:#ffa8a3; margin-top:5px }
+.lm-account-dropdown .lm-install,.lm-dialog nav .lm-install,footer .lm-install { color:var(--lm-gold) }
+footer .lm-install { display:flex; align-items:center; gap:8px; flex:none; min-height:44px; font-weight:650 }
+@media(max-width:700px) { footer .lm-install { display:none } }
+.lm-install-help { width: min(440px,94vw) }
+.lm-install-help > div { padding:20px }
+.lm-install-help p { margin-block:14px; color:var(--lm-muted); line-height:1.55; font-size:15px }
+.lm-install-help b { color:var(--lm-text); font-weight:650 }
+.lm-install-help small { display:block; color:var(--lm-gold); border-top:1px solid var(--lm-line); padding-top:14px }
+.lm-offline { background:#30261b; color:#ffce84; font-size:14px; padding:10px 16px; display:flex; align-items:center; justify-content:center; gap:10px }
+.lm-offline svg { flex:none }
+@media(display-mode: standalone) { .lm-top { padding-top:env(safe-area-inset-top) } }
 .lm-facts b.lm-tmdb,.lm-score.lm-community,.lm-community svg { color:#68e1c3 }
 .lm-facts b[title="Minha nota"] { color:var(--lm-gold) }
 .lm-options select { min-height:44px; background:var(--lm-card); color:var(--lm-text); border:1px solid #404652; padding:7px 14px; border-radius:11px }

@@ -1,18 +1,19 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query';
-import { ChevronDown, Eye, Film, Info, RotateCw, Tv, X } from 'lucide-react';
+import { ChevronDown, Eye, Film, Info, RotateCw, SlidersHorizontal, Tv, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { LoadMore } from '../components/LoadMore';
 import { SuggestedCard, SuggestedFeature } from '../components/RecommendationCards';
 import { recommendationApi } from '../services/api';
 import { useAuthStore } from '../store/useAuthStore';
-import type { Recommendation, RecommendationType } from '../types';
+import type { Recommendation, RecommendationType, RecommendationSettings } from '../types';
 import { genres, genreOptions } from '../utils/genres';
-import { hiddenIds, mergeRecommendations } from '../utils/recommendations';
+import { defaults, diversify, hiddenIds, mergeRecommendations } from '../utils/recommendations';
 import { preferences } from '../utils/storage';
 import './recommendations.css';
 
+const RecommendationDialog=lazy(()=>import('../components/RecommendationDialog'));
 const STEP = 12;
 
 function useHidden(key:string) {
@@ -44,6 +45,8 @@ function useHidden(key:string) {
 function Picks({owner,type}:{owner:number;type:RecommendationType}) {
   const [params,setParams]=useSearchParams();
   const [info,setInfo]=useState(false);
+  const [dialog,setDialog]=useState<Recommendation|'genres'>();
+  const [saved,setSaved]=useState<RecommendationSettings>();
   const [visible,setVisible]=useState(STEP);
   const [featured,setFeatured]=useState<number>();
   const {hidden,hide,reset,temporary}=useHidden('lms:ocultos:'+owner+':'+type);
@@ -67,9 +70,11 @@ function Picks({owner,type}:{owner:number;type:RecommendationType}) {
     gcTime:0, retry:false, networkMode:'always', refetchOnWindowFocus:false, refetchOnReconnect:false,
   });
 
-  const {items,references}=useMemo(()=>mergeRecommendations(query.data?.pages||[]),[query.data]);
-  const results=useMemo(()=>items.filter(item=>!hidden.has(item.id) && item.voteAverage>=minimum &&
-    (!genre||item.genreIds.includes(genre))),[items,hidden,minimum,genre]);
+  const settings=saved??query.data?.pages[0]?.settings??defaults;
+  const excludedGenre=settings.genres[genre]==='never';
+  const {items,references,batches}=useMemo(()=>mergeRecommendations(query.data?.pages||[]),[query.data]);
+  const results=useMemo(()=>diversify(items.filter(item=>!hidden.has(item.id) && item.voteAverage>=minimum &&
+    (!genre||item.genreIds.includes(genre))), settings, batches, genre),[items,hidden,minimum,genre,settings,batches]);
   const popular=query.data?.pages[0]?.popular;
   const partial=query.data?.pages.some(page=>page.partial);
   const selection=results.slice(0,visible+1);
@@ -89,6 +94,7 @@ function Picks({owner,type}:{owner:number;type:RecommendationType}) {
   const refresh=()=>{
     setVisible(STEP);
     setFeatured(undefined);
+    setSaved(undefined);
     client.resetQueries({queryKey,exact:true});
   };
   const move=(step:number)=>setFeatured(selection[(index+step+selection.length)%selection.length].id);
@@ -100,16 +106,32 @@ function Picks({owner,type}:{owner:number;type:RecommendationType}) {
         <Link to="/para-voce" aria-current={movie?'page':undefined}><Film size={16}/>Filmes</Link>
         <Link to="/para-voce?tipo=series" aria-current={!movie?'page':undefined}><Tv size={16}/>Séries</Link>
       </nav>
-      <button aria-expanded={info} aria-controls="rc-info" onClick={()=>setInfo(!info)}>
-        <Info size={17}/>Como funciona
-      </button>
+      <div className="rc-edit">
+        <button onClick={()=>setDialog('genres')} disabled={!query.data} aria-haspopup="dialog">
+          <SlidersHorizontal size={16}/>Personalizar
+        </button>
+        <button aria-label="Como funciona" title="Como funciona" aria-expanded={info} aria-controls="rc-info" onClick={()=>setInfo(!info)}>
+          <Info size={18}/>
+        </button>
+      </div>
     </header>
     <div className="rc-info" id="rc-info" hidden={!info}>
-      <p>Usamos suas notas a partir de 7 e seus favoritos sem nota para buscar títulos semelhantes no TMDB.
-        Quando várias obras apontam para a mesma sugestão, ela ganha prioridade.</p>
+      <p>Alternamos gêneros e usamos diferentes partes do seu histórico. Favoritos sem nota e avaliações a partir de 7 ajudam a encontrar títulos parecidos. Notas de 0 a 4 reduzem a prioridade de sugestões em comum.</p>
+      <p>Escolha “Personalizar” para ajustar os gêneros. No menu de cada título, você pode pedir mais ou menos sugestões parecidas. As últimas 200 escolhas por categoria ficam na conta e podem ser desfeitas em “Títulos”.</p>
       <p>Não sugerimos títulos que você já avaliou, favoritou ou salvou na watchlist, nem séries com progresso.
         O botão de ocultar guarda até 200 títulos por categoria neste navegador.</p>
     </div>
+    {dialog&&<Suspense fallback={<span role="status">Abrindo preferências…</span>}>
+      <RecommendationDialog settings={settings} type={type} target={dialog} onHide={hide} close={()=>setDialog(undefined)}
+        saved={(next,reload)=>{
+          setSaved(next);
+          setFeatured(undefined);
+          if (reload) {
+            if (next.genres[genre]==='never') update(0,minimum);
+            refresh();
+          }
+        }}/>
+    </Suspense>}
     {query.isPending&&<div className="rc-loading" role="status">
       <span className="sr-only">Preparando suas sugestões…</span>
       <div/><div/><div/>
@@ -125,14 +147,14 @@ function Picks({owner,type}:{owner:number;type:RecommendationType}) {
       </div>}
       {partial&&!!items.length&&<p className="rc-notice" role="status">Algumas referências não retornaram sugestões. As demais estão disponíveis.</p>}
       {feature&&<SuggestedFeature item={feature} references={references} type={type} current={index}
-        total={selection.length} move={move} hide={hide}/>}
+        total={selection.length} move={move} options={setDialog}/>}
       <div className="rc-tools">
         <h2>{filtered?'Resultados':popular?'Populares':'Sua seleção'}</h2>
         <div>
           <label>
             <select value={genre} aria-label="Gênero" onChange={e=>update(Number(e.target.value),minimum)}>
               <option value={0}>Todos os gêneros</option>
-              {genreOptions[type].map(id=><option key={id} value={id}>{genres[id]}</option>)}
+              {genreOptions[type].map(id=><option key={id} value={id} disabled={settings.genres[id]==='never'}>{genres[id]}</option>)}
             </select><ChevronDown size={16}/>
           </label>
           <label>
@@ -148,9 +170,14 @@ function Picks({owner,type}:{owner:number;type:RecommendationType}) {
       </div>
       {temporary&&<p role="status">O navegador bloqueou o armazenamento. As ocultações só valem enquanto esta página estiver aberta.</p>}
       {remaining.length>0&&<div className="lm-posters">
-        {remaining.map(item=><SuggestedCard key={item.id} item={item} type={type} references={references} hide={hide}/>)}
+        {remaining.map(item=><SuggestedCard key={item.id} item={item} type={type} references={references} options={setDialog}/>)}
       </div>}
-      {!feature&&<div className="lm-feedback" role="status">
+      {excludedGenre?<div className="lm-feedback" role="status">
+        <h2>Você escolheu não receber sugestões de {genres[genre]}</h2>
+        <button onClick={()=>setDialog('genres')} aria-haspopup="dialog">
+          <SlidersHorizontal size={16}/>Rever preferência
+        </button>
+      </div>:!feature&&<div className="lm-feedback" role="status">
         <h2>{filtered?'Nenhum título com esses filtros':'Nenhuma nova sugestão nesta seleção'}</h2>
         {!query.hasNextPage&&<>
           {!filtered&&<button onClick={refresh} disabled={query.isFetching}>
@@ -159,7 +186,7 @@ function Picks({owner,type}:{owner:number;type:RecommendationType}) {
           <Link className="lm-primary" to={catalog}>{movie?'Explorar filmes':'Explorar séries'}</Link>
         </>}
       </div>}
-      {(localMore||query.hasNextPage)&&<LoadMore label="Ver mais sugestões" visibleCount={remaining.length}
+      {!excludedGenre&&(localMore||query.hasNextPage)&&<LoadMore label="Ver mais sugestões" visibleCount={remaining.length}
         busy={query.isFetching} failed={query.isFetchNextPageError} automatic={remaining.length>0}
         load={()=>{
           if (localMore) setVisible(n=>n+STEP);

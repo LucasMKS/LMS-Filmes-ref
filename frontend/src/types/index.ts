@@ -396,7 +396,20 @@ export interface Recommendation {
   referenceIds: number[];
 }
 
+export type GenreLevel = 'more' | 'less' | 'never' | 'normal';
+export interface Reaction {
+  id: number;
+  choice: 'more' | 'less' | 'normal';
+  title: string;
+  genreIds: number[];
+}
+export interface RecommendationSettings {
+  genres: Record<number,GenreLevel>;
+  feedback: Reaction[];
+}
+
 export interface RecommendationPage {
+  settings?: RecommendationSettings | null;
   references: RecommendationReference[];
   items: Recommendation[];
   popular: boolean;

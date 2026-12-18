@@ -109,11 +109,20 @@ Proxy reverso para a API já pré-configurado no `vite.config.ts`.
 
 Abra **Para você** nos catálogos de filmes e séries, no menu da conta ou em **Mais** no celular. O acesso exige login. A página `/para-voce` começa em filmes e `/para-voce?tipo=series` abre séries. Os filtros de gênero e nota mínima do TMDB ficam na URL.
 
-- Cada rodada usa até três referências da conta. Entram obras avaliadas com nota a partir de 7 e favoritos sem nota. Favoritos recebem mais peso, com desempate pelas reprises e pela data de avaliação. Uma nota abaixo de 7 exclui a referência, mesmo que seja favorita.
-- As sugestões têm data de lançamento conhecida e já passaram pela estreia. A ordenação leva em conta coincidências entre referências, a posição no TMDB e a média ponderada pelo número de votos. Sem referências, a tela identifica os títulos populares como ponto de partida.
-- A seleção exclui avaliações, favoritos ativos, registros da watchlist e séries com progresso ou avaliações de temporadas e episódios. Ao ocultar um título, o navegador lembra os últimos 200 IDs por conta e tipo. **Desfazer** e **Restaurar ocultos** não alteram a watchlist nem o LifeOS.
-- `GET /rate/recommendations` aceita `type` (`movie` ou `serie`) e `page` (de 1 a 8). A resposta personalizada usa `Cache-Control: no-store`. Apenas consultas públicas por título ou por página de populares usam o cache de catálogo. A aplicação não envia comentários, notas ou identificação da conta ao TMDB.
-- O servidor limita a espera pelo catálogo a cinco segundos por rodada e aproveita respostas parciais. Uma página tem até 60 candidatos antes dos filtros. A interface mostra um destaque e até 12 cartões de cada vez, aproveitando os resultados locais antes de buscar outra página.
+- Cada rodada usa até três referências positivas. A seleção intercala posições de uma amostra de até 24 títulos de todo o histórico elegível. Entram notas a partir de 7 e favoritos sem nota. Favoritos, reprises e data de avaliação influenciam a ordem. A cada rodada, as sugestões em comum com uma obra avaliada de 0 a 4 perdem prioridade.
+- **Personalizar → Gêneros** salva preferências na conta, separadas por filmes e séries. **Mostrar mais** prioriza o gênero e permite buscar títulos dele. **Normal** mantém o equilíbrio automático. **Mostrar menos** deixa pelo menos nove outras sugestões entre duas do gênero, exceto quando você filtra por ele. **Não recomendar** exclui o gênero mesmo quando é secundário.
+- Abra **…** em um título para escolher **Mostrar mais como este** ou **Não tenho interesse**. A primeira ação adiciona uma referência e a segunda remove o título das sugestões. Ambas ajustam a ordem de obras com gêneros em comum. Em **Personalizar → Títulos**, você pode desfazer as últimas 200 escolhas de cada categoria. **Ocultar sugestão** guarda até 200 IDs por conta e categoria só neste navegador. Essas ações não alteram avaliações, watchlist ou LifeOS.
+- Só entram títulos já lançados. A seleção exclui avaliações, favoritos ativos, registros da watchlist e séries com progresso ou avaliações de temporadas e episódios. O navegador alterna gêneros e preserva a ordem das rodadas já abertas. A tela mostra um destaque e até 12 cartões por vez.
+- O servidor consulta até três fontes positivas, uma de descoberta e uma de comparação por nota baixa. Se pelo menos dois terços de 12 ou mais opções compartilham um gênero, ou se os bloqueios retiraram todas, ele pode complementar a seleção com populares. A consulta extra tem até 800 ms dentro do limite de cinco segundos por rodada. A seleção aproveita respostas parciais.
+- `GET /rate/recommendations` aceita `type` (`movie` ou `serie`) e `page` (1 a 8). A primeira página inclui as preferências. `PUT /rate/recommendations/genres` e `PUT /rate/recommendations/feedback` recebem o mesmo `type` e usam a conta autenticada. A tabela `recommendation_profiles` é criada pelo Hibernate com `ddl-auto: update`. As respostas usam `Cache-Control: no-store`. Apenas dados públicos de catálogo usam o cache compartilhado. A aplicação não envia comentários, notas ou identificação da conta ao TMDB.
+
+## Aplicativo instalável (PWA)
+
+Use **Instalar app** no menu da conta ou em **Mais** no celular. Visitantes pelo computador encontram a opção no rodapé. Se o navegador não oferecer a instalação direta, a tela mostra instruções. No [Safari do iPhone](https://support.apple.com/pt-br/guide/iphone/iph42ab2f3a7/ios), use **Compartilhar → Adicionar à Tela de Início**.
+
+- O [manifesto](frontend/public/app.webmanifest) abre o catálogo em janela própria e oferece atalhos para **Para você**, **Watchlist** e **Séries** em dispositivos compatíveis. Para testar, use o build de produção em HTTPS ou localhost. O servidor de desenvolvimento não registra o service worker. Consulte os [requisitos de instalação da MDN](https://developer.mozilla.org/en-US/docs/Web/Progressive_web_apps/Guides/Making_PWAs_installable).
+- O [service worker](frontend/public/sw.js) armazena apenas a [tela de reconexão](frontend/public/offline.html). Se a rede cair durante a abertura de uma página, **Tentar novamente** preserva o endereço e os filtros. Catálogo, listas e alterações exigem internet. O aplicativo não enfileira gravações offline.
+- Ao alterar a tela de reconexão, atualize a versão do cache em `sw.js`. O Nginx revalida manifesto, worker e tela de reconexão. A ativação remove somente versões antigas do cache deste aplicativo.
 
 ## Estatísticas
 
@@ -162,7 +171,7 @@ npm.cmd test
 npm.cmd run test:browser
 ```
 
-Os testes de navegador usam o build local e dados simulados. Os testes de recomendações verificam a separação por conta, cache, filtros, rolagem, falhas parciais e recuperação com armazenamento bloqueado. A suíte do catálogo aplica a política de conteúdo do Nginx ao servidor de testes e verifica o carregamento de imagens e do trailer simulado.
+Os testes de navegador usam o build local e dados simulados. Os testes de recomendações verificam a separação por conta e tipo, diversidade, preferências, filtros, rolagem, falhas parciais e armazenamento bloqueado. A suíte do PWA usa um perfil temporário do Chrome, verifica o manifesto e o cache e simula a queda da rede sem instalar o aplicativo. A suíte do catálogo aplica a política de conteúdo do Nginx ao servidor de testes e verifica o carregamento de imagens e do trailer simulado.
 
 ---
 

@@ -20,8 +20,12 @@ public class RecommendationLibrary {
         String table = movie ? "movies" : "series";
         String id = movie ? "movie_id" : "serie_id";
         String sql = """
-                select a.media_id, t.title, a.rating, a.fav
+                select media_id, title, rating, fav from (
+                select a.media_id, t.title, a.rating, a.fav, a.band,
+                       row_number() over (partition by a.band order by a.position_no) as band_position
                 from (
+                  select eligible.*, row_number() over w as position_no, ntile(:cap) over w as band
+                  from (
                     select media_id, max(score) as rating, max(fav) as fav,
                            max(repeats) as repeats, max(rated_at) as rated_at
                     from (
@@ -32,12 +36,13 @@ public class RecommendationLibrary {
                         select %1$s, null, 1, 0, null
                         from favorite_%2$s where user_id = :uid and is_favorite = true
                     ) signals group by media_id
+                ) eligible
+                where (eligible.rating between 7 and 10 or eligible.rating is null)
+                window w as (order by (coalesce(eligible.rating, 8) + eligible.fav * 1.5) desc,
+                             eligible.repeats desc, eligible.rated_at desc nulls last, eligible.media_id)
                 ) a
                 left join %2$s t on t.%1$s = a.media_id
-                where (a.rating between 7 and 10 or a.rating is null)
-                order by (coalesce(a.rating, 8) + a.fav * 1.5) desc,
-                         a.repeats desc, a.rated_at desc nulls last, a.media_id
-                limit :cap
+                ) ranked where band_position=1 order by band
                 """.formatted(id, table);
         var params = new MapSqlParameterSource("uid", userId).addValue("cap", limit);
         return db.query(sql, params, (rs, n) -> {
@@ -46,6 +51,15 @@ public class RecommendationLibrary {
             return new Reference(Long.parseLong(media), rs.getString("title"),
                     rs.getObject("rating", Double.class), rs.getInt("fav") == 1);
         }).stream().filter(java.util.Objects::nonNull).toList();
+    }
+
+    // Uma nota baixa por rodada serve apenas para reduzir o peso de sugestões em comum.
+    public Long lowRating(long uid, boolean movie, int page) {
+        String sql = (movie ? "select movie_id from ratings_movies" : "select serie_id from ratings_series")
+                + " where user_id=:uid and rating between 0 and 4"
+                + " order by rating, created_at desc nulls last, 1 limit 1 offset :skip";
+        var ids = db.queryForList(sql, new MapSqlParameterSource("uid",uid).addValue("skip",page-1),String.class);
+        return ids.isEmpty() || ids.getFirst() == null || !ids.getFirst().matches("[1-9][0-9]{0,9}") ? null : Long.valueOf(ids.getFirst());
     }
 
     // Consulta só os candidatos desta rodada, inclusive séries com progresso mas sem nota.

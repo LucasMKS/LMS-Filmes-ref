@@ -22,6 +22,8 @@ function pick(i) {
 }
 const items=Array.from({length:29},(_,i)=>pick(i));
 const errors=[],calls=[],writes=[],other=[];
+let saveFailure=false;
+const settings={movie:{genres:{},feedback:[]},serie:{genres:{},feedback:[]}};
 let browser,fail=false,failNext=true,popular=false,partial=false,empty=false;
 function art(path) {
   const i=Number(path.match(/(\d+)[.]jpg/)?.[1]||0);
@@ -61,7 +63,19 @@ try {
       if(fail || (number===2&&failNext))return route.fulfill({status:502,json:{}});
       const list=empty?[]:number===1?items.slice(0,18):items.slice(17);
       return route.fulfill({json:{items:popular?list.map(item=>({...item,referenceIds:[]})):list,
-        references:popular?[]:refs,popular,partial,nextPage:!empty&&number===1?2:null}});
+        settings:settings[type],references:popular?[]:refs,popular,partial,nextPage:!empty&&number===1?2:null}});
+    }
+    if(path.startsWith('/rate/recommendations/')){
+      assert.equal(req.method(),'PUT');
+      assert.equal(req.headers().authorization,'Bearer fake.test');
+      if(saveFailure)return route.fulfill({status:503,json:{}});
+      const prefs=settings[url.searchParams.get('type')],body=req.postDataJSON();
+      if(path.endsWith('/genres'))prefs.genres=body;
+      else{
+        prefs.feedback=prefs.feedback.filter(i=>i.id!==body.id);
+        if(body.choice!=='normal')prefs.feedback.unshift(body);
+      }
+      return route.fulfill({json:prefs});
     }
     if(req.method()!=='GET'){
       const body=req.postDataJSON();
@@ -109,12 +123,20 @@ try {
   await hero.getByRole('button',{name:/Adicionar à watchlist/}).click();
   await expect(hero.getByRole('button',{name:/Remover da watchlist/})).toHaveAttribute('aria-pressed','true');
   assert.deepEqual(writes,[['POST','/favorite/movie',{movieId:1,favorite:true}],['PATCH','/watchlist/movie/status',{movieId:1,status:'PLAN_TO_WATCH'}]]);
-  const hide=cards.first().getByRole('button',{name:/Ocultar sugestão/});
-  await hide.click();
+  const dialog=page.getByRole('dialog');
+  const actions=async scope=>{
+    await scope.getByRole('button',{name:/Opções de recomendação/}).click();
+    await expect(dialog).toBeVisible();
+  };
+  const hide=async scope=>{
+    await actions(scope);
+    await dialog.getByRole('button',{name:/Ocultar sugestão/}).click();
+  };
+  await hide(cards.first());
   await expect(cards.first()).toContainText(names[2]);
   await page.getByRole('button',{name:'Desfazer'}).click();
   await expect(cards.first()).toContainText(names[1]);
-  await hide.click();
+  await hide(cards.first());
   await expect(main.getByRole('button',{name:/Restaurar ocultos/})).toBeVisible();
   await genre.selectOption('878');
   await score.selectOption('8');
@@ -141,7 +163,7 @@ try {
   assert.equal(new Set(await cards.locator('.lm-title').evaluateAll(links=>links.map(a=>a.href))).size,28);
   assert.deepEqual(calls.slice(-2),[['movie',2],['movie',2]]);
   await page.evaluate(()=>window.scrollTo(0,0));
-  await hero.getByRole('button',{name:/Ocultar sugestão/}).click();
+  await hide(hero);
   await expect(hero).toContainText(names[1]);
   await main.getByRole('link',{name:'Séries',exact:true}).click();
   await expect(hero).toContainText(names[0]);
@@ -205,7 +227,7 @@ try {
   });
   await page.goto(origin+'/para-voce?tipo=series');
   await expect(hero).toContainText(names[0]);
-  await hero.getByRole('button',{name:/Ocultar sugestão/}).click();
+  await hide(hero);
   await expect(main).toContainText('bloqueou o armazenamento');
   await expect(hero).toContainText(names[1]);
   await page.reload();
@@ -221,6 +243,65 @@ try {
   await hero.getByRole('button',{name:'Próxima sugestão'}).click();
   await expect(hero).toContainText(names[1]);
   await page.screenshot({path:'test-results/para-voce-series.png'});
+  const edit=main.getByRole('button',{name:'Personalizar'});
+  const save=dialog.getByRole('button',{name:'Salvar alterações'});
+  await page.setViewportSize({width:1440,height:930});
+  await page.goto(origin+'/para-voce');
+  await edit.click();
+  const animation=dialog.getByRole('combobox',{name:'Animação',exact:true});
+  await animation.selectOption('less');
+  await dialog.getByRole('combobox',{name:'Ação',exact:true}).selectOption('more');
+  await dialog.getByRole('combobox',{name:'Terror',exact:true}).selectOption('never');
+  for(const width of [1440,768,390,320,640]) {
+    await page.setViewportSize({width,height:width===640?360:840});
+    const overflow=await dialog.evaluate(el=>[el,...el.querySelectorAll('label, footer,.rp-list')].filter(a=>a.scrollWidth>a.clientWidth+1).map(a=>a.nodeName));
+    assert.deepEqual(overflow,[],width+'px '+overflow);
+    if (width===390 || width===1440) await page.screenshot({path:'test-results/personalizar'+width+'.png'});
+  }
+  await page.setViewportSize({width:390,height:840});
+  saveFailure=true;
+  await save.click();
+  await expect(dialog.getByRole('alert')).toBeVisible();
+  await expect(animation).toHaveValue('less');
+  saveFailure=false;
+  await save.click();
+  await expect(dialog).toHaveCount(0);
+  await expect(hero).toContainText(names[1]);
+  await page.reload();
+  await edit.click();
+  await expect(animation).toHaveValue('less');
+  await dialog.getByRole('button',{name:'Fechar'}).click();
+  await main.getByRole('link',{name:'Séries',exact:true}).click();
+  await edit.click();
+  await expect(animation).toHaveValue('normal');
+  await dialog.getByRole('button',{name:'Fechar'}).click();
+  await actions(hero);
+  await page.screenshot({path:'test-results/escolhas390.png'});
+  await dialog.getByRole('button',{name:/Mostrar mais como este/}).click();
+  await expect(dialog).toHaveCount(0);
+  await actions(cards.first());
+  await dialog.getByRole('button',{name:/Não tenho interesse/}).click();
+  await expect(dialog).toHaveCount(0);
+  await page.reload();
+  await edit.click();
+  await dialog.getByRole('button',{name:'Títulos (2)'}).click();
+  await expect(dialog).toContainText('Não tenho interesse');
+  await dialog.getByRole('button',{name:/Desfazer/}).first().click();
+  await expect(dialog.getByRole('button',{name:'Títulos (1)'})).toBeVisible();
+  await dialog.getByRole('button',{name:'Fechar'}).click();
+  await main.getByRole('link',{name:'Filmes',exact:true}).click();
+  await edit.click();
+  await expect(animation).toHaveValue('less');
+  await dialog.getByRole('button',{name:'Fechar'}).click();
+  await page.goto(origin+'/para-voce?genero=27');
+  await expect(main).toContainText('Você escolheu não receber sugestões de Terror');
+  await expect(main.getByRole('button',{name:'Ver mais sugestões'})).toHaveCount(0);
+  await main.getByRole('button',{name:'Rever preferência'}).click();
+  await dialog.getByRole('button',{name:'Restaurar padrão'}).click();
+  await save.click();
+  await expect(main).toContainText('Nenhum título com esses filtros');
+  await main.getByRole('button',{name:'Limpar filtros'}).click();
+  await expect(hero).toContainText(names[0]);
   assert.deepEqual(errors,[]);
   console.log('OK recomendações, 11 larguras, 1 consulta direta, '+bytes+' bytes gzip exclusivos');
 } finally { await browser?.close(); await server.close(); }

@@ -3,18 +3,39 @@ package com.lucasm.lmsfilmes.modules.rating.controller;
 import com.lucasm.lmsfilmes.core.exception.InputValidationException;
 import com.lucasm.lmsfilmes.modules.rating.dto.RecommendationPageDTO;
 import com.lucasm.lmsfilmes.modules.rating.service.RecommendationService;
+import com.lucasm.lmsfilmes.modules.rating.dto.RecommendationSettings;
+import com.lucasm.lmsfilmes.modules.rating.service.RecommendationPreferences;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.CacheControl;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+
+import java.util.Map;
 
 @RestController
 @RequiredArgsConstructor
 public class RecommendationController {
     private final RecommendationService recommendations;
+    private final RecommendationPreferences preferences;
+
+    @PutMapping("/rate/recommendations/genres")
+    public ResponseEntity<RecommendationSettings> genres(Authentication account, @RequestParam String type,
+            @RequestBody Map<Integer,String> levels) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                .body(preferences.genres(account.getName(),type,levels));
+    }
+
+    @PutMapping("/rate/recommendations/feedback")
+    public ResponseEntity<RecommendationSettings> feedback(Authentication account, @RequestParam String type,
+            @RequestBody RecommendationSettings.Reaction item) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                .body(preferences.react(account.getName(),type,item));
+    }
 
     @GetMapping("/rate/recommendations")
     public ResponseEntity<RecommendationPageDTO> getRecommendations(Authentication account,

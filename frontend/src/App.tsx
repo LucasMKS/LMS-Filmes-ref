@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Toaster } from 'sonner';
 
 import { Navbar } from './components/Navbar';
+import { InstallButton } from './components/Pwa';
 const HomePage = React.lazy(() => import('./pages/HomePage').then(m => ({ default: m.HomePage })));
 const MovieDetailsPage = React.lazy(() => import('./pages/MovieDetailsPage').then(m => ({ default: m.MovieDetailsPage })));
 const SeriesPage = React.lazy(() => import('./pages/SeriesPage').then(m => ({ default: m.SeriesPage })));
@@ -65,6 +66,7 @@ const ProtectedRoute: React.FC<{ children: React.ReactNode }> = ({ children }) =
 
 // Footer Component
 const Footer: React.FC = () => {
+  const logged = useAuthStore(s => s.isAuthenticated);
   return (
     <footer className="border-t border-zinc-800 bg-zinc-950/80 py-8 mt-auto">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col md:flex-row items-center justify-between gap-4 text-xs text-zinc-400">
@@ -76,6 +78,7 @@ const Footer: React.FC = () => {
           <span className="hidden sm:inline text-zinc-600">•</span>
           <span className="hidden sm:inline">Catálogo e Recomendações de Cinema e Séries</span>
         </div>
+        {!logged && <InstallButton />}
         <p className="text-center md:text-right">
           Dados fornecidos via{' '}
           <a

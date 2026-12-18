@@ -22,6 +22,8 @@ import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.security.core.Authentication;
 
+import com.lucasm.lmsfilmes.modules.rating.service.RecommendationPreferences;
+import com.lucasm.lmsfilmes.modules.rating.dto.RecommendationSettings.Reaction;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
@@ -38,8 +40,10 @@ class RecommendationTest {
     private final SerieService series = mock(SerieService.class);
     private final ObjectMapper mapper = new ObjectMapper();
     private final AuthService auth = mock(AuthService.class);
+    private JdbcTemplate sql;
     private RecommendationLibrary library;
     private RecommendationService service;
+    private RecommendationPreferences preferences;
 
     @BeforeEach void setup() {
         String url = System.getProperty("recommendations.test.url","jdbc:h2:mem:" + UUID.randomUUID() + ";DB_CLOSE_DELAY=-1");
@@ -50,8 +54,13 @@ class RecommendationTest {
         when(auth.getUserIdByIdentifier("other")).thenReturn(8L);
         when(auth.getUserIdByIdentifier("unknown")).thenReturn(null);
         library = new RecommendationLibrary(new NamedParameterJdbcTemplate(source));
-        service = new RecommendationService(auth, library, movies, series, Runnable::run);
-        var sql = new JdbcTemplate(source);
+        sql = new JdbcTemplate(source);
+        preferences = new RecommendationPreferences(sql,auth,mapper);
+        service = new RecommendationService(auth, library, movies, series, preferences, Runnable::run);
+        sql.execute("create table if not exists users(id bigint primary key)");
+        sql.execute("create table if not exists recommendation_profiles(profile_key varchar(32) primary key,settings text not null)");
+        sql.update("delete from recommendation_profiles");
+        if (sql.queryForObject("select count(*) from users", Long.class)==0) sql.update("insert into users values(7),(8)");
         for (String name : List.of("movies","series")) {
             String id = name.equals("movies") ? "movie_id" : "serie_id";
             sql.execute("create table if not exists " + name + "(" + id + " varchar primary key, title varchar)");
@@ -82,11 +91,15 @@ class RecommendationTest {
     }
 
     private <T> TmdbPageDTO<T> page(Class<T> type, Integer... ids) {
+        return pageWithGenres(type, List.of(28), ids);
+    }
+
+    private <T> TmdbPageDTO<T> pageWithGenres(Class<T> type, List<Integer> genres, Integer... ids) {
         var rows = Arrays.stream(ids).map(id -> {
             String date = id==110 ? "2099-01-01" : id==111 ? "2024-02-31" : id==112 ? "" : "2023-05-01";
             return mapper.convertValue(Map.of("id",id,"title","Filme "+id,"name","Série "+id,
                     "release_date",date,"first_air_date",date,"vote_average",8,"vote_count",220,
-                    "genre_ids",List.of(28),"poster_path","/art.jpg"),type);
+                    "genre_ids",genres,"poster_path","/art.jpg"),type);
         }).toList();
         return new TmdbPageDTO<>(1,rows,1,rows.size());
     }
@@ -97,7 +110,7 @@ class RecommendationTest {
         when(movies.getMovieRecommendations("3")).thenReturn(page(TmdbDTO.class,102,102));
         var principal = mock(Authentication.class);
         when(principal.getName()).thenReturn("lucas");
-        var response = new RecommendationController(service).getRecommendations(principal,"movie","1");
+        var response = new RecommendationController(service,preferences).getRecommendations(principal,"movie","1");
         assertEquals("no-store",response.getHeaders().getCacheControl());
         var data = response.getBody();
         assertNotNull(data);
@@ -110,7 +123,7 @@ class RecommendationTest {
         assertEquals(List.of(100L,101L,102L,7L),data.items().stream().map(Pick::id).toList());
         assertEquals(List.of(1L,2L),data.items().getFirst().referenceIds());
         assertEquals(List.of(28),data.items().getFirst().genreIds());
-        verify(movies,times(3)).getMovieRecommendations(anyString());
+        verify(movies,times(4)).getMovieRecommendations(anyString());
         verifyNoInteractions(series);
 
         when(movies.getMovieRecommendations("4")).thenReturn(page(TmdbDTO.class,103));
@@ -155,20 +168,115 @@ class RecommendationTest {
     @Test void sourcesRunInParallelAndEmptyFallbackDoesNotEraseTheOthers() {
         var together = new CyclicBarrier(3);
         when(movies.getMovieRecommendations(anyString())).thenAnswer(request -> {
+            if (request.getArgument(0).equals("6")) return page(TmdbDTO.class);
             together.await(3,TimeUnit.SECONDS);
             String id = request.getArgument(0);
             return id.equals("2") ? page(TmdbDTO.class) : page(TmdbDTO.class,100+Integer.parseInt(id));
         });
         try (var pool = Executors.newVirtualThreadPerTaskExecutor()) {
-            var concurrent = new RecommendationService(auth,library,movies,series,pool);
+            var concurrent = new RecommendationService(auth,library,movies,series,preferences,pool);
             var result = concurrent.select("lucas","movie",1);
             assertTrue(result.partial());
             assertEquals(List.of(101L,103L),result.items().stream().map(Pick::id).toList());
         }
     }
 
+    @Test void preferencesArePrivateAndSeparateByType() {
+        var account=mock(Authentication.class);
+        when(account.getName()).thenReturn("lucas");
+        var controller=new RecommendationController(service,preferences);
+        var response=controller.genres(account,"movie",Map.of(16,"less",28,"more",18,"normal"));
+        assertEquals("no-store",response.getHeaders().getCacheControl());
+        assertEquals(Map.of(16,"less",28,"more"),response.getBody().genres());
+        controller.feedback(account,"movie",new Reaction(123,"more","Corrida",List.of(28,28)));
+        when(movies.discover(1,28,0,false)).thenReturn(page(TmdbDTO.class,212));
+        when(movies.getMovieRecommendations("123")).thenReturn(page(TmdbDTO.class,100));
+        var result=service.select("lucas","movie",1);
+        assertEquals("Corrida",result.references().getFirst().title());
+        assertEquals("less",result.settings().genres().get(16));
+        assertEquals(List.of(28),result.settings().feedback().getFirst().genreIds());
+        assertEquals(List.of(100L,212L),result.items().stream().map(Pick::id).toList());
+        var seriesPrefs=preferences.genres("lucas","serie",Map.of(16,"never"));
+        assertTrue(seriesPrefs.feedback().isEmpty());
+        var other=preferences.genres("other","movie",Map.of());
+        assertTrue(other.feedback().isEmpty());
+        assertEquals("less",service.select("lucas","movie",1).settings().genres().get(16));
+        assertEquals(1,preferences.react("lucas","movie",new Reaction(123,"less","Corrida",List.of(28))).feedback().size());
+        assertTrue(preferences.react("lucas","movie",new Reaction(123,"normal","",List.of())).feedback().isEmpty());
+        assertThrows(InputValidationException.class,()->preferences.genres("lucas","movie",Map.of(10765,"less")));
+        assertThrows(InputValidationException.class,()->preferences.genres("lucas","serie",Map.of(16,"bad")));
+        assertThrows(InputValidationException.class,()->preferences.react("lucas","movie",new Reaction(0,"more","x",List.of(28))));
+        assertThrows(ResourceNotFoundException.class,()->preferences.genres("unknown","movie",Map.of()));
+    }
+
+    @Test void supplementsConcentratedRecommendationsAndKeepsOriginalsOnFailure() {
+        when(movies.getMovieRecommendations("1")).thenReturn(pageWithGenres(TmdbDTO.class,List.of(10751,16),201,202,203,204));
+        when(movies.getMovieRecommendations("2")).thenReturn(pageWithGenres(TmdbDTO.class,List.of(12,16),205,206,207,208));
+        when(movies.getMovieRecommendations("3")).thenReturn(pageWithGenres(TmdbDTO.class,List.of(16),209,210,211,212));
+        when(movies.getPopularMovies(1)).thenReturn(page(TmdbDTO.class,301,302,10))
+                .thenThrow(new IllegalStateException("indisponível")).thenReturn(page(TmdbDTO.class,301,302,10));
+        var diverse = service.select("lucas","movie",1);
+        assertEquals(14,diverse.items().size());
+        assertFalse(diverse.partial());
+        assertFalse(diverse.popular());
+        assertEquals(2,diverse.items().stream().filter(i -> i.referenceIds().isEmpty()).count());
+        assertEquals(12,service.select("lucas","movie",1).items().size());
+        preferences.genres("lucas","movie",Map.of(16,"never"));
+        var blocked = service.select("lucas","movie",1);
+        assertEquals(List.of(301L,302L),blocked.items().stream().map(Pick::id).toList());
+    }
+
+    @Test void discoversEachRequestedGenreWithoutNeedingPositiveRatings() {
+        preferences.genres("other","serie",Map.of(16,"more",18,"more"));
+        when(series.discover(1,16,0,false)).thenReturn(pageWithGenres(SeriesDTO.class,List.of(16),210));
+        when(series.discover(1,18,0,false)).thenReturn(pageWithGenres(SeriesDTO.class,List.of(18),211));
+        var first = service.select("other","serie",1);
+        assertEquals(2,first.nextPage());
+        assertEquals(210,first.items().getFirst().id());
+        var second = service.select("other","serie",2);
+        assertNull(second.nextPage());
+        assertNull(second.settings());
+        assertEquals(211,second.items().getFirst().id());
+        verify(series,never()).getPopularSeries(anyInt());
+    }
+
+    @Test void negativeFeedbackExcludesTitleUntilReversed() {
+        when(series.getPopularSeries(1)).thenReturn(pageWithGenres(SeriesDTO.class,List.of(18),201,202));
+        preferences.react("other","serie",new Reaction(201,"less","Série 201",List.of(18)));
+        var rejected=service.select("other","serie",1);
+        assertEquals(List.of(202L),rejected.items().stream().map(Pick::id).toList());
+        preferences.react("other","serie",new Reaction(201,"normal","",List.of()));
+        assertEquals(2,service.select("other","serie",1).items().size());
+    }
+
+    @Test void lowScoresDemoteSimilarCandidatesWithoutAddingNegativeSources() {
+        when(movies.getMovieRecommendations("1")).thenReturn(page(TmdbDTO.class,100,101));
+        when(movies.getMovieRecommendations("6")).thenReturn(page(TmdbDTO.class,100,1111));
+        var result=service.select("lucas","movie",1);
+        assertEquals(List.of(101L,100L),result.items().stream().map(Pick::id).toList());
+        assertEquals(List.of(1L),result.items().getLast().referenceIds());
+    }
+
+    @Test void mixesReferencesFromTheEntireHistory() {
+        for (int i=1; i<=60; i++) {
+            sql.update("insert into ratings_series values (8,?, ?,0,'2024-01-01')",String.valueOf(200+i),10-i*0.04);
+        }
+        try {
+            when(series.getSeriesRecommendations(anyString())).thenReturn(page(SeriesDTO.class,321));
+            var refs=service.select("other","serie",1).references();
+            assertEquals(3,refs.size());
+            assertEquals(201L,refs.getFirst().id());
+            assertTrue(refs.getLast().id()>=240L);
+            var ids=java.util.stream.IntStream.rangeClosed(1,8).boxed()
+                    .flatMap(i->service.select("other","serie",i).references().stream()).map(Reference::id).distinct();
+            assertEquals(24,ids.count());
+        } finally {
+            sql.update("delete from ratings_series where user_id=8");
+        }
+    }
+
     @Test void rejectsInvalidRequestsBeforeCatalogAccess() {
-        var controller=new RecommendationController(service);
+        var controller=new RecommendationController(service,preferences);
         var auth=mock(Authentication.class);
         assertThrows(InputValidationException.class,()->controller.getRecommendations(auth,"movie","abc"));
         assertThrows(InputValidationException.class,()->service.select("lucas","video",1));

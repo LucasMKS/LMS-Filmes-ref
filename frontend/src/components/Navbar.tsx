@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { ChartColumn, Bookmark, ChevronDown, Ellipsis, Film, Clapperboard, Heart, History, Layers, LogOut, Search, Sparkles, Star, Tv, Users, X } from 'lucide-react';
 import { useAuthStore } from '../store/useAuthStore';
+import { InstallButton } from './Pwa';
 import { useSSE } from '../hooks/useSSE';
 
 const links = [
@@ -68,7 +69,7 @@ export function Navbar() {
   useEffect(()=>{
     const shortcuts=(event:KeyboardEvent)=>{
       if((event.ctrlKey||event.metaKey)&&event.key.toLowerCase()==='k'){
-        if (document.querySelector('dialog.lm-modal[open]')) return;
+        if (document.querySelector('dialog[open]:not(.lm-dialog)')) return;
         event.preventDefault();
         if(desktopField.current?.offsetWidth){
           desktopField.current.focus();
@@ -132,6 +133,7 @@ export function Navbar() {
           {expanded&&<div className="lm-account-dropdown" role="group" aria-label="Minha conta">
             <strong>{nick}</strong>
             {links.slice(2).map(link)}
+            <InstallButton close={()=>{setExpanded(false);account.current?.querySelector('button')?.focus();}}/>
             <button onClick={()=>{setExpanded(false);logout();navigate('/');}}><LogOut size={17}/>Sair da conta</button>
           </div>}
         </div>:<><Link className="lm-sign"  to="/login">Entrar</Link><Link className="lm-primary lm-join" to="/cadastro">Criar conta</Link></>}
@@ -166,6 +168,7 @@ export function Navbar() {
           </div>
         </form>:<nav aria-label="Mais opções">
           {links.slice(0,logged?links.length:2).map(link)}
+          <InstallButton close={()=>setPanel(undefined)}/>
           {logged?<button onClick={()=>{setPanel(undefined);logout();navigate('/');}}><LogOut size={18}/>Sair da conta</button>:<>
             <Link to="/login">Entrar</Link><Link to="/cadastro">Criar conta</Link></>}
         </nav>}
