@@ -110,7 +110,7 @@ class RecommendationTest {
         when(movies.getMovieRecommendations("3")).thenReturn(page(TmdbDTO.class,102,102));
         var principal = mock(Authentication.class);
         when(principal.getName()).thenReturn("lucas");
-        var response = new RecommendationController(service,preferences).getRecommendations(principal,"movie","1");
+        var response = new RecommendationController(service,preferences).getRecommendations(principal,"movie","1",0);
         assertEquals("no-store",response.getHeaders().getCacheControl());
         var data = response.getBody();
         assertNotNull(data);
@@ -264,12 +264,19 @@ class RecommendationTest {
         try {
             when(series.getSeriesRecommendations(anyString())).thenReturn(page(SeriesDTO.class,321));
             var refs=service.select("other","serie",1).references();
-            assertEquals(3,refs.size());
+            assertEquals(6,refs.size());
             assertEquals(201L,refs.getFirst().id());
             assertTrue(refs.getLast().id()>=240L);
             var ids=java.util.stream.IntStream.rangeClosed(1,8).boxed()
                     .flatMap(i->service.select("other","serie",i).references().stream()).map(Reference::id).distinct();
-            assertEquals(24,ids.count());
+            assertEquals(48,ids.count());
+            var rotated=service.select("other","serie",1,7).references();
+            assertNotEquals(refs,rotated);
+            assertEquals(rotated,service.select("other","serie",1,7).references());
+            var coverage=java.util.stream.IntStream.range(0,2).boxed()
+                    .flatMap(seed->library.references(8,false,48,seed).stream())
+                    .map(Reference::id).distinct().count();
+            assertEquals(60,coverage);
         } finally {
             sql.update("delete from ratings_series where user_id=8");
         }
@@ -278,7 +285,7 @@ class RecommendationTest {
     @Test void rejectsInvalidRequestsBeforeCatalogAccess() {
         var controller=new RecommendationController(service,preferences);
         var auth=mock(Authentication.class);
-        assertThrows(InputValidationException.class,()->controller.getRecommendations(auth,"movie","abc"));
+        assertThrows(InputValidationException.class,()->controller.getRecommendations(auth,"movie","abc",0));
         assertThrows(InputValidationException.class,()->service.select("lucas","video",1));
         assertThrows(InputValidationException.class,()->service.select("lucas","movie",9));
         assertThrows(InputValidationException.class,()->service.select("lucas","serie",0));

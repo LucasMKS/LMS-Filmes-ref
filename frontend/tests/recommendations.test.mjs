@@ -66,3 +66,14 @@ test('Reações ajustam gêneros parecidos, respeitam bloqueios e preservam o in
   const groups=new Map(simple.map((item,i)=>[item.id,i<12?0:1]));
   assert.deepEqual(diversify(simple,defaults,groups).slice(0,12),sort({},[],simple.slice(0,12)));
 });
+
+test('Distribui sugestões entre seis referências e preserva todas as origens',()=>{
+  const items=Array.from({length:60},(_,i)=>({id:i+1,genreIds:[i%5+1],
+    referenceIds:i===1?[101,102]:[101+Math.floor(i/10)]}));
+  const result=sort({},[],items);
+  const sources=result.map(t=>t.referenceIds[0]);
+  assert.equal(new Set(sources.slice(0,12)).size,6);
+  for(const id of new Set(sources)) assert.ok(sources.filter(s=>s===id).length<=4);
+  assert.deepEqual(result.find(t=>t.id===2).referenceIds,[102,101]);
+  assert.deepEqual(items[1].referenceIds,[101,102]);
+});

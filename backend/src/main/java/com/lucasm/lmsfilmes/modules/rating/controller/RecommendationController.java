@@ -39,9 +39,10 @@ public class RecommendationController {
 
     @GetMapping("/rate/recommendations")
     public ResponseEntity<RecommendationPageDTO> getRecommendations(Authentication account,
-            @RequestParam(defaultValue = "movie") String type, @RequestParam(defaultValue = "1") String page) {
+            @RequestParam(defaultValue = "movie") String type, @RequestParam(defaultValue = "1") String page,
+            @RequestParam(defaultValue = "0") int seed) {
         if (!page.matches("[1-9][0-9]?")) throw new InputValidationException("Página inválida.");
-        var selection = recommendations.select(account.getName(), type, Integer.parseInt(page));
+        var selection = recommendations.select(account.getName(), type, Integer.parseInt(page), seed);
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(selection);
     }
 }

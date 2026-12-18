@@ -379,8 +379,8 @@ export const recommendationApi = {
     apiClient.put<RecommendationSettings>('/rate/recommendations/genres', levels, {params:{type}}),
   react: (type:RecommendationType, reaction:Reaction) =>
     apiClient.put<RecommendationSettings>('/rate/recommendations/feedback', reaction, {params:{type}}),
-  get: (type: RecommendationType, page: number, signal: AbortSignal) =>
-    apiClient.get<RecommendationPage>('/rate/recommendations', {params:{type,page},signal}),
+  get: (type: RecommendationType, page: number, seed: number, signal: AbortSignal) =>
+    apiClient.get<RecommendationPage>('/rate/recommendations', {params:{type,page,seed},signal}),
 };
 
 export const dashboardApi = {

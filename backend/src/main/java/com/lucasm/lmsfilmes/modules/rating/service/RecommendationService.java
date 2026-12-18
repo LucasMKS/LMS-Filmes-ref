@@ -25,7 +25,7 @@ import java.util.concurrent.*;
 
 @Service
 public class RecommendationService {
-    private static final int PER_PAGE = 3;
+    private static final int PER_PAGE = 6;
     private static final int MAX_PAGES = 8;
 
     private final AuthService auth;
@@ -49,6 +49,11 @@ public class RecommendationService {
 
     // A consulta à biblioteca termina antes de esperar pelo catálogo. Nenhuma transação fica aberta.
     public RecommendationPageDTO select(String email, String type, int page) {
+        return select(email, type, page, 0);
+    }
+
+    public RecommendationPageDTO select(String email, String type, int page, int seed) {
+        seed = Math.floorMod(seed, Integer.MAX_VALUE);
         if (!("movie".equals(type) || "serie".equals(type)) || page < 1 || page > MAX_PAGES) {
             throw new InputValidationException("Confira o tipo e a página da seleção.");
         }
@@ -56,11 +61,12 @@ public class RecommendationService {
         if (uid == null) throw new ResourceNotFoundException("Conta não encontrada");
         boolean movie = type.equals("movie");
         var settings = preferences.read(uid, type);
-        var ranked = mix(library.references(uid, movie, PER_PAGE * MAX_PAGES),settings);
+        var ranked = mix(library.references(uid, movie, PER_PAGE * MAX_PAGES, seed),settings,seed);
+        int size = ranked.size() >= PER_PAGE ? PER_PAGE : 3;
         var preferred = settings.genres().entrySet().stream().filter(e -> "more".equals(e.getValue()))
                 .map(Map.Entry::getKey).sorted().toList();
-        int start = Math.min((page - 1) * PER_PAGE, ranked.size());
-        int end = Math.min(start + PER_PAGE, ranked.size());
+        int start = Math.min((page - 1) * size, ranked.size());
+        int end = Math.min(start + size, ranked.size());
         var refs = ranked.subList(start, end);
         if (page > 1 && refs.isEmpty() && page > preferred.size()) {
             return new RecommendationPageDTO(List.of(), List.of(), null, false, false, null);
@@ -70,7 +76,7 @@ public class RecommendationService {
         List<Long> ids = new ArrayList<>(refs.stream().map(Reference::id).toList());
         // As chaves negativas representam descoberta por gênero. Zero representa os populares.
         if (!preferred.isEmpty()) ids.add(-preferred.get((page-1) % preferred.size()).longValue());
-        else if (popular || (page==1 && refs.size()<PER_PAGE)) ids.add(0L);
+        else if (popular || (page==1 && refs.size()<3)) ids.add(0L);
         Long low = library.lowRating(uid,movie,page);
         boolean compare = low != null && !ids.contains(low);
         if (compare) ids.add(low);
@@ -137,16 +143,20 @@ public class RecommendationService {
 
     // Intercala o topo, o meio e o restante da amostra. Reserva no máximo uma indicação
     // explícita por rodada enquanto houver outras referências.
-    private static List<Reference> mix(List<Reference> ranked, RecommendationSettings settings) {
+    private static List<Reference> mix(List<Reference> ranked, RecommendationSettings settings, int seed) {
         var requested = new LinkedHashMap<Long,Reference>();
         var ignored = new HashSet<Long>();
         for (var f : settings.feedback()) {
             if (f.choice().equals("more") && !blocked(f.genreIds(), settings)) requested.put(f.id(), new Reference(f.id(),f.title(),null,false));
             else ignored.add(f.id());
         }
-        var regular = ranked.stream().filter(r -> !ignored.contains(r.id()) && !requested.containsKey(r.id())).toList();
+        var regular = new ArrayList<>(ranked.stream().filter(r -> !ignored.contains(r.id()) && !requested.containsKey(r.id())).toList());
+        // Mantém a mesma amostra durante a rolagem e alterna as posições de partida entre visitas.
+        Collections.rotate(regular, -seed);
+        var explicit = new ArrayList<>(requested.values());
+        Collections.rotate(explicit, -seed);
         var result = new ArrayList<Reference>();
-        var manual = requested.values().iterator();
+        var manual = explicit.iterator();
         int stride = regular.size() < 6 ? 1 : (regular.size()+2)/3;
         for (int i=0; i<stride; i++) {
             for (int j=i; j<regular.size(); j+=stride) {

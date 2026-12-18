@@ -16,12 +16,13 @@ public class RecommendationLibrary {
     private final NamedParameterJdbcTemplate db;
 
     // Os nomes das tabelas vêm das duas alternativas fixas. Valores da conta são parâmetros.
-    public List<Reference> references(long userId, boolean movie, int limit) {
+    public List<Reference> references(long userId, boolean movie, int limit, int seed) {
         String table = movie ? "movies" : "series";
         String id = movie ? "movie_id" : "serie_id";
         String sql = """
                 select media_id, title, rating, fav from (
                 select a.media_id, t.title, a.rating, a.fav, a.band,
+                       count(*) over (partition by a.band) as band_size,
                        row_number() over (partition by a.band order by a.position_no) as band_position
                 from (
                   select eligible.*, row_number() over w as position_no, ntile(:cap) over w as band
@@ -42,9 +43,9 @@ public class RecommendationLibrary {
                              eligible.repeats desc, eligible.rated_at desc nulls last, eligible.media_id)
                 ) a
                 left join %2$s t on t.%1$s = a.media_id
-                ) ranked where band_position=1 order by band
+                ) ranked where band_position=1 + mod(:seed, band_size) order by band
                 """.formatted(id, table);
-        var params = new MapSqlParameterSource("uid", userId).addValue("cap", limit);
+        var params = new MapSqlParameterSource("uid", userId).addValue("cap", limit).addValue("seed",seed);
         return db.query(sql, params, (rs, n) -> {
             String media = rs.getString("media_id");
             if (media == null || !media.matches("[1-9][0-9]{0,9}")) return null;

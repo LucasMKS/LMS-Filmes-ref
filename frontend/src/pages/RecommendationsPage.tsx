@@ -56,13 +56,14 @@ function Picks({owner,type}:{owner:number;type:RecommendationType}) {
   const movie=type==='movie';
   const catalog=movie?'/filmes':'/series';
 
+  const [seed,setSeed]=useState(()=>Math.floor(Math.random()*2147483647));
   const client=useQueryClient();
-  const queryKey=['personal',owner,type];
+  const queryKey=['personal',owner,type,seed];
   const query=useInfiniteQuery({
     queryKey,
     initialPageParam:1,
     queryFn:async ({pageParam,signal})=>{
-      const {data}=await recommendationApi.get(type,pageParam,signal);
+      const {data}=await recommendationApi.get(type,pageParam,seed,signal);
       if (!Array.isArray(data?.items) || !Array.isArray(data.references)) throw new Error('Seleção indisponível');
       return data;
     },
@@ -72,9 +73,9 @@ function Picks({owner,type}:{owner:number;type:RecommendationType}) {
 
   const settings=saved??query.data?.pages[0]?.settings??defaults;
   const excludedGenre=settings.genres[genre]==='never';
-  const {items,references,batches}=useMemo(()=>mergeRecommendations(query.data?.pages||[]),[query.data]);
+  const {items,references,batches,origins}=useMemo(()=>mergeRecommendations(query.data?.pages||[]),[query.data]);
   const results=useMemo(()=>diversify(items.filter(item=>!hidden.has(item.id) && item.voteAverage>=minimum &&
-    (!genre||item.genreIds.includes(genre))), settings, batches, genre),[items,hidden,minimum,genre,settings,batches]);
+    (!genre||item.genreIds.includes(genre))), settings, batches, genre,origins),[items,hidden,minimum,genre,settings,batches,origins]);
   const popular=query.data?.pages[0]?.popular;
   const partial=query.data?.pages.some(page=>page.partial);
   const selection=results.slice(0,visible+1);
@@ -116,7 +117,7 @@ function Picks({owner,type}:{owner:number;type:RecommendationType}) {
       </div>
     </header>
     <div className="rc-info" id="rc-info" hidden={!info}>
-      <p>Alternamos gêneros e usamos diferentes partes do seu histórico. Favoritos sem nota e avaliações a partir de 7 ajudam a encontrar títulos parecidos. Notas de 0 a 4 reduzem a prioridade de sugestões em comum.</p>
+      <p>Usamos até seis referências por rodada. “Variar sugestões” troca o ponto de partida no seu histórico e mantém seus filtros. Favoritos sem nota e avaliações a partir de 7 ajudam a encontrar títulos parecidos. Notas de 0 a 4 reduzem a prioridade de sugestões em comum.</p>
       <p>Escolha “Personalizar” para ajustar os gêneros. No menu de cada título, você pode pedir mais ou menos sugestões parecidas. As últimas 200 escolhas por categoria ficam na conta e podem ser desfeitas em “Títulos”.</p>
       <p>Não sugerimos títulos que você já avaliou, favoritou ou salvou na watchlist, nem séries com progresso.
         O botão de ocultar guarda até 200 títulos por categoria neste navegador.</p>
@@ -150,6 +151,12 @@ function Picks({owner,type}:{owner:number;type:RecommendationType}) {
         total={selection.length} move={move} options={setDialog}/>}
       <div className="rc-tools">
         <h2>{filtered?'Resultados':popular?'Populares':'Sua seleção'}</h2>
+        {!popular && (!!query.data.pages[0]?.nextPage || references.size>=6) && references.size>0 && <button disabled={query.isFetching} onClick={()=>{
+          setVisible(STEP);
+          setFeatured(undefined);
+          setSaved(undefined);
+          setSeed(value=>(value+1)%2147483647);
+        }}><RotateCw size={16}/>Variar sugestões</button>}
         <div>
           <label>
             <select value={genre} aria-label="Gênero" onChange={e=>update(Number(e.target.value),minimum)}>

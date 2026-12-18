@@ -4,11 +4,12 @@ export function mergeRecommendations(pages:RecommendationPage[]) {
   const recommendations = new Map<number,Recommendation>();
   const references = new Map<number,RecommendationReference>();
   const batches=new Map<number,number>();
+  const origins=new Map<number,number[]>();
   for (const [batch,page] of pages.entries()) {
     for (const ref of page.references) references.set(ref.id,ref);
     for (const item of page.items) {
       const previous = recommendations.get(item.id);
-      if (!previous) { recommendations.set(item.id,item); batches.set(item.id,batch); }
+      if (!previous) { recommendations.set(item.id,item); batches.set(item.id,batch); origins.set(item.id,item.referenceIds); }
       else {
         // Mantém a posição do primeiro resultado. Outra referência pode trazer o mesmo título.
         const referenceIds = [...new Set([...previous.referenceIds,...item.referenceIds])];
@@ -17,7 +18,7 @@ export function mergeRecommendations(pages:RecommendationPage[]) {
     }
   }
   for (const id of references.keys()) recommendations.delete(id);
-  return {items:[...recommendations.values()],references,batches};
+  return {items:[...recommendations.values()],references,batches,origins};
 }
 
 export function hiddenIds(raw:string|null):number[] {
@@ -38,7 +39,7 @@ type Option={ item:Recommendation; group:number; score:number; reduced:number[] 
 const category=(ids:number[])=>ids.includes(16)?16:(ids[0]||0);
 
 export function diversify(items:Recommendation[],settings:RecommendationSettings,
-                          batches:Map<number,number>,filter=0) {
+                          batches:Map<number,number>,filter=0,origins?:Map<number,number[]>) {
   const ignored=new Set<number>();
   const bias=new Map<number,number>();
   for (const reaction of settings.feedback) {
@@ -66,19 +67,32 @@ export function diversify(items:Recommendation[],settings:RecommendationSettings
   const selected:Recommendation[]=[];
   const recent:number[]=[];
   const lastReduced=new Map<number,number>();
+  const sources=(item:Recommendation)=>origins?.get(item.id)??item.referenceIds??[];
+  const uses=new Map<number,number>();
+  const count=(id:number)=>uses.get(id)??0;
+  let previousSource=0;
   for (const list of pages.values()) {
+    uses.clear();
+    const sourceCount=new Set(list.flatMap(o=>sources(o.item))).size;
+    const limit=!filter && sourceCount>=4?Math.ceil(24/sourceCount):Infinity;
     const mixed=new Set(list.map(item=>item.group)).size>1;
     while (list.length) {
       let best=-1;
       let highest=-Infinity;
+      let source=0;
       for (const [i,option] of list.entries()) {
         if (option.reduced.some(id=>selected.length-(lastReduced.get(id)??-10)<10)) continue;
         const {group}=option;
         const consecutive=group!==0&&recent[0]===group;
         const repeats=group?recent.filter(id=>id===group).length:0;
         const saturation=group&&settings.genres[group]!=='more'?Math.max(0,repeats-1)*1.8:0;
-        const score=option.score-(consecutive?12:0)-repeats*0.65-saturation;
-        if (score>highest) { best=i; highest=score; }
+        // Quando há várias origens reais, prioriza a menos usada.
+        const ref=sources(option.item).reduce((a,b)=>a && count(a)<=count(b)?a:b,0);
+        const used=ref?count(ref):0;
+        if (used>=limit) continue;
+        const penalty=ref ? used*1.5+(ref===previousSource?4:0) : 0;
+        const score=option.score-(consecutive?12:0)-repeats*0.65-saturation-penalty;
+        if (score>highest) { best=i; highest=score; source=ref||0; }
       }
       if (best<0) break;
       const group=list[best].group;
@@ -86,7 +100,11 @@ export function diversify(items:Recommendation[],settings:RecommendationSettings
       if (!filter && mixed && group && recent[0]===group && settings.genres[group]!=='more') break;
       const [pick]=list.splice(best,1);
       for (const id of pick.reduced) lastReduced.set(id,selected.length);
-      selected.push(pick.item);
+      if (source) uses.set(source,count(source)+1);
+      previousSource=source;
+      selected.push(source && source!==pick.item.referenceIds[0]
+        ? {...pick.item,referenceIds:[source,...pick.item.referenceIds.filter(id=>id!==source)]}
+        : pick.item);
       recent.unshift(pick.group);
       if (recent.length>6) recent.pop();
     }

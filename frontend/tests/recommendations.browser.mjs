@@ -21,7 +21,7 @@ function pick(i) {
     referenceIds:i===0?[201,203]:[refs[i%3].id]};
 }
 const items=Array.from({length:29},(_,i)=>pick(i));
-const errors=[],calls=[],writes=[],other=[];
+const seeds=[],errors=[],calls=[],writes=[],other=[];
 let saveFailure=false;
 const settings={movie:{genres:{},feedback:[]},serie:{genres:{},feedback:[]}};
 let browser,fail=false,failNext=true,popular=false,partial=false,empty=false;
@@ -58,8 +58,9 @@ try {
     if(path==='/rate/recommendations'){
       const type=url.searchParams.get('type'),number=Number(url.searchParams.get('page'));
       calls.push([type,number]);
+      seeds.push(url.searchParams.get('seed'));
       assert.equal(req.headers().authorization,'Bearer fake.test');
-      assert.deepEqual([...url.searchParams.keys()].sort(),['page','type']);
+      assert.deepEqual([...url.searchParams.keys()].sort(),['page','seed','type']);
       if(fail || (number===2&&failNext))return route.fulfill({status:502,json:{}});
       const list=empty?[]:number===1?items.slice(0,18):items.slice(17);
       return route.fulfill({json:{items:popular?list.map(item=>({...item,referenceIds:[]})):list,
@@ -161,6 +162,7 @@ try {
   await retry.click();
   await expect(cards).toHaveCount(28);
   assert.equal(new Set(await cards.locator('.lm-title').evaluateAll(links=>links.map(a=>a.href))).size,28);
+  assert.equal(seeds.at(-1),seeds.at(-3));
   assert.deepEqual(calls.slice(-2),[['movie',2],['movie',2]]);
   await page.evaluate(()=>window.scrollTo(0,0));
   await hide(hero);
@@ -302,6 +304,10 @@ try {
   await expect(main).toContainText('Nenhum título com esses filtros');
   await main.getByRole('button',{name:'Limpar filtros'}).click();
   await expect(hero).toContainText(names[0]);
+  const beforeChange=seeds.at(-1);
+  await main.getByRole('button',{name:'Variar sugestões'}).click();
+  await expect(hero).toContainText(names[0]);
+  assert.notEqual(seeds.at(-1),beforeChange);
   assert.deepEqual(errors,[]);
   console.log('OK recomendações, 11 larguras, 1 consulta direta, '+bytes+' bytes gzip exclusivos');
 } finally { await browser?.close(); await server.close(); }
