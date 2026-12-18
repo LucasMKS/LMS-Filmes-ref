@@ -18,5 +18,7 @@ class Boundary extends Component<{ children:ReactNode }, {failed:boolean}> {
 // Redefine o estado da ficha anterior, inclusive ao trocar entre dois títulos do mesmo tipo.
 export function PageBoundary({children}:{children:ReactNode}) {
   const {pathname} = useLocation();
-  return <Boundary key={pathname}>{children}</Boundary>;
+  // Trocar a lista mantém a mesma tela. Recriá-la interromperia os créditos em andamento.
+  const key=/^\/listas\/atores(?:\/\d+)?\/?$/.test(pathname)?'/listas/atores':pathname;
+  return <Boundary key={key}>{children}</Boundary>;
 }

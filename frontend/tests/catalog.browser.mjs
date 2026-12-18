@@ -120,6 +120,28 @@ try {
       await expect(cards).toHaveCount(58);
       await expect(page.locator('.lm-more')).toHaveCount(0);
     }
+    for(const path of ['/filmes','/series']){
+      await page.goto(origin+path);
+      await expect(page.locator('.lm-feature h1')).toBeVisible();
+      await page.evaluate(()=>{
+        window.folds=[];
+        document.addEventListener('animationstart',ev=>{
+          if(ev.animationName==='lm-fold')window.folds.push(ev.target.className);
+        });
+      });
+      await page.getByRole('button',{name:'Filtros'}).click();
+      await page.getByLabel('Gênero',{exact:true}).selectOption('18');
+      await expect(page.locator('.lm-highlights')).toHaveCount(0);
+      await page.getByRole('button',{name:'Limpar filtros'}).click();
+      await expect(page.locator('.lm-feature h1')).toBeVisible();
+      await page.waitForFunction(()=>window.folds.length===2);
+      assert.deepEqual(await page.evaluate(()=>window.folds),['lm-highlights closing','lm-highlights opening']);
+      await page.emulateMedia({reducedMotion:'reduce'});
+      await page.getByLabel('Gênero',{exact:true}).selectOption('18');
+      await expect(page.locator('.lm-highlights')).toHaveCount(0);
+      assert.equal(await page.evaluate(()=>window.folds.length),2);
+      await page.emulateMedia({reducedMotion:'no-preference'});
+    }
     await page.goto(origin+'/filmes');
     await page.getByRole('button',{name:'Filtros'}).click();
     await page.getByLabel('Gênero',{exact:true}).selectOption('878');

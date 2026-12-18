@@ -1,4 +1,4 @@
-import { lazy, Suspense, useMemo, useState } from 'react';
+import { lazy, Suspense, useLayoutEffect, useMemo, useState, type ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useInfiniteQuery } from '@tanstack/react-query';
 import { ArrowUpRight, ChevronLeft, ChevronRight, EyeOff, Search, Star, X, Users, SlidersHorizontal, Sparkles } from 'lucide-react';
@@ -54,6 +54,31 @@ function Feature({items,base}:{items:(TmdbMovie|TmdbSerie)[],base:string}) {
       <button aria-label="Próximo destaque" onClick={()=>advance(1)}><ChevronRight/></button>
     </div>}
   </section>;
+}
+
+// Só mantém o conteúdo anterior durante a saída. Mudanças de filtro com o
+// destaque já fechado não disparam animações nem novas buscas de imagens.
+function Highlights({open,children}:{open:boolean;children:ReactNode}) {
+  const [frame,setFrame]=useState<ReactNode>(null);
+  const [enter,setEnter]=useState(false);
+  useLayoutEffect(()=>{
+    if (open) {
+      setFrame(children);
+      return;
+    }
+    setEnter(true);
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      setFrame(null);
+      return;
+    }
+    const timer=window.setTimeout(()=>setFrame(null),220);
+    return ()=>clearTimeout(timer);
+  },[open,children]);
+  if (!open && !frame) return null;
+  return <div className={'lm-highlights'+(!open?' closing':enter?' opening':'')} inert={!open}
+    onAnimationEnd={e=>{if(e.target===e.currentTarget && !open)setFrame(null);}}>
+    <div>{open?children:frame}</div>
+  </div>;
 }
 
 export function Catalog({type}:{type:'movie'|'serie'}) {
@@ -119,9 +144,13 @@ export function Catalog({type}:{type:'movie'|'serie'}) {
   const feature=!active&&!q&&page===1;
   const heading=<> {q?'Resultados para “'+q+'”':name} </>;
   return <div className="lm-wrap lm-catalog">
-    {feature&&logged&&<Suspense fallback={null}><Resume/></Suspense>}
-    {feature&&items.length>0&&<Feature key={label} items={items} base={base}/>}
-    {query.isPending&&feature&&<div className="lm-feature lm-empty-art" aria-hidden/>}
+    <Highlights open={feature}>
+      {feature && <>
+        {logged&&<Suspense fallback={null}><Resume/></Suspense>}
+        {items.length>0&&<Feature key={label} items={items} base={base}/>}
+        {query.isPending&&<div className="lm-feature lm-empty-art" aria-hidden/>}
+      </>}
+    </Highlights>
     <div className="lm-tools">
       {!feature||!items.length?<h1>{heading}</h1>:<h2>{heading}</h2>}
       {q?<Link className="lm-filter" to={{pathname:film?'/filmes':'/series',search:new URLSearchParams([...params].filter(([key])=>key!=='q'&&key!=='p')).toString()}}><X size={16}/> Limpar</Link>:
@@ -151,7 +180,7 @@ export function Catalog({type}:{type:'movie'|'serie'}) {
     {q&&logged&&<Link className="lm-cast" to={'/listas/atores?q='+encodeURIComponent(q)}><Users size={16}/>Buscar nos atores</Link>}
     {query.isError&&!query.data&&<div className="lm-feedback" role="alert">Não foi possível carregar o catálogo.<button onClick={()=>query.refetch()}>Tentar novamente</button></div>}
     {query.isPending?<div className="lm-posters" role="status" aria-label="Carregando títulos">{Array.from({length:6},(_,i)=><div className="lm-loading" key={i}/>)}</div>:
-      !!query.data&&!filtered.length?<div className="lm-feedback"><Search/><p>{query.hasNextPage?'Nenhuma correspondência neste grupo.':'Nenhum título encontrado.'}</p>{active&&<button onClick={reset}>Limpar filtros</button>}</div>:
+      !!query.data&&!filtered.length?<div className="lm-feedback"><Search/><p>{query.hasNextPage?'Nenhuma correspondência neste grupo.':'Nenhum título encontrado.'}</p>{active&&!filters&&<button onClick={reset}>Limpar filtros</button>}</div>:
       <div className="lm-posters">{filtered.map(item=><MediaCard key={item.id} id={item.id} type={type}
         title={describe(item).title} posterPath={item.poster_path} voteAverage={item.vote_average}
         releaseDate={describe(item).date} userRating={ratings[item.id]||null}/>)}</div>}

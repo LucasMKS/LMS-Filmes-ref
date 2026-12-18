@@ -3,7 +3,10 @@ import { LoadMore } from '../components/LoadMore';
 import { CatalogImage } from '../components/CatalogImage';
 import { calendarDate } from '../utils/calendar';
 import React, { useState, useEffect } from 'react';
-import { useParams, Link, useNavigate } from 'react-router-dom';
+import { CategoryTags, SelectedCategories } from '../components/ActorFilters';
+import { changeFilters, matchesCategories, readActorFilters, type Patch } from '../utils/actorLibrary';
+import './actors.css';
+import { useParams, Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { actorApi } from '../services/api';
 import { TmdbPersonDetail, TmdbPersonCredits } from '../types';
 import { MediaCard } from '../components/MediaCard';
@@ -24,11 +27,13 @@ export const ActorDetailsPage: React.FC = () => {
   const [credits, setCredits] = useState<TmdbPersonCredits | null>(null);
   const [loading, setLoading] = useState(true);
   const [isListModalOpen, setIsListModalOpen] = useState(false);
-  const [creditType, setCreditType] = useState<'all' | 'movie' | 'tv'>('all');
+  const [params,setParams]=useSearchParams();
+  const filters=readActorFilters(params);
+  const creditType=filters.mediaTypeFilter;
   const [visibleCount, setVisibleCount] = useState<number>(24);
 
-  const handleCreditTypeChange = (type: 'all' | 'movie' | 'tv') => {
-    setCreditType(type);
+  const update=(patch:Patch)=>{
+    setParams(changeFilters(params,patch),{replace:true});
     setVisibleCount(24);
   };
 
@@ -76,6 +81,7 @@ export const ActorDetailsPage: React.FC = () => {
 
   // Filter credits
   const filteredCredits = credits?.cast?.filter((item) => {
+    if(!matchesCategories(item.genre_ids,filters))return false;
     if (creditType === 'movie') return item.media_type === 'movie';
     if (creditType === 'tv') return item.media_type === 'tv';
     return true;
@@ -164,12 +170,17 @@ export const ActorDetailsPage: React.FC = () => {
             <h2>Filmografia</h2>
             <div className="lm-switch">
               {(['all','movie','tv'] as const).map((kind,i)=>
-                <button key={kind} aria-pressed={creditType===kind} onClick={()=>handleCreditTypeChange(kind)}>
+                <button key={kind} aria-pressed={creditType===kind} onClick={()=>update({tipo:kind==='all'?'':kind})}>
                   {['Tudo','Filmes','Séries'][i]}
                 </button>)}
             </div>
           </div>
 
+          <div className="ac-tags ac-profile">
+            <CategoryTags items={credits?.cast||[]} filters={filters} change={update}/>
+            <SelectedCategories filters={filters} change={update}/>
+          </div>
+          {!filteredCredits.length&&<p className="lm-feedback">Nenhum título encontrado para esta seleção.</p>}
           <div className="lm-posters">
             {filteredCredits.slice(0, visibleCount).map((item) => (
               <MediaCard

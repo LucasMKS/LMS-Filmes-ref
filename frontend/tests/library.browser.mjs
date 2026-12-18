@@ -238,6 +238,9 @@ try {
   await expect(page.locator('main')).toContainText('Título salvo');
   await page.getByRole('link',{name:'Watchlist',exact:true}).first().click();
   await expect(page.locator('main article.lm-card')).toHaveCount(2);
+  // A tela de origem também tem dois cartões. Aguarde a série recuperada na watchlist.
+  await expect(page).toHaveURL(/\/watchlist$/);
+  await expect(page.locator('main article.lm-card').filter({hasText:serie.name})).toBeVisible();
   const filmReads=compactRequests.filter(([kind])=>kind==='/movies/batch');
   assert.deepEqual(filmReads,[['/movies/batch','7']]);
   assert.equal(compactRequests.filter(([kind,...ids])=>kind==='/series/batch' && ids.includes('42')).length,2);

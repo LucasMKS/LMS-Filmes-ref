@@ -208,7 +208,7 @@ export const actorApi = {
   search: async (query: string, page = 1, signal?:AbortSignal) =>
     apiClient.get<TmdbPage<TmdbPerson>>(`/movies/person/search?query=${encodeURIComponent(query)}&page=${page}`, { signal }),
   getDetails: async (id: number, signal?:AbortSignal) => apiClient.get<TmdbPerson>(`/movies/person/${id}`,{signal}),
-  getCredits: async (id: number) => apiClient.get<TmdbPersonCredits>(`/movies/person/${id}/credits`),
+  getCredits: async (id: number, signal?:AbortSignal) => apiClient.get<TmdbPersonCredits>(`/movies/person/${id}/credits`,{signal}),
 };
 export const actorsApi = actorApi;
 
@@ -350,7 +350,7 @@ export const customListsApi = customListApi;
 
 // --- ACTOR LISTS API ---
 export const actorListApi = {
-  getUserLists: async () => apiClient.get<ActorList[]>('/favorite/actor-lists'),
+  getUserLists: async (signal?:AbortSignal) => apiClient.get<ActorList[]>('/favorite/actor-lists',{signal}),
   getList: async (id: number) => apiClient.get<ActorList>(`/favorite/actor-lists/${id}`),
   createList: async (payload: { name: string; description?: string }) =>
     apiClient.post<ActorList>('/favorite/actor-lists', payload),

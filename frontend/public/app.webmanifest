@@ -18,6 +18,7 @@
   "shortcuts": [
     { "name": "Para você", "url": "/para-voce" },
     { "name": "Watchlist", "url": "/watchlist" },
-    { "name": "Séries", "url": "/series" }
+    { "name": "Séries", "url": "/series" },
+    { "name": "Atores", "url": "/listas/atores" }
   ]
 }

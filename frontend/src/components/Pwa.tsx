@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 import { Download, WifiOff, X } from 'lucide-react';
+import { useAppUpdate } from '../hooks/useAppUpdate';
 import { Modal } from './Modal';
 
 type InstallPrompt = Event & { prompt: () => Promise<unknown> };
@@ -14,12 +15,6 @@ if (enabled) {
     event.preventDefault();
     pending = event as InstallPrompt;
   });
-  if ('serviceWorker' in navigator) {
-    const register = () => navigator.serviceWorker.register('/sw.js', { updateViaCache: 'none' })
-      .catch(() => { /* Sem armazenamento, o site continua disponível pela rede. */ });
-    if (document.readyState === 'complete') register();
-    else window.addEventListener('load', register, { once:true });
-  }
 }
 
 export function InstallButton({ close }: { close?: () => void }) {
@@ -50,6 +45,7 @@ function InstallHelp({ close }: { close: () => void }) {
 }
 
 export function PwaProvider({ children }: { children: ReactNode }) {
+  const version=useAppUpdate(enabled);
   const [help, setHelp] = useState(false);
   const [installed, setInstalled] = useState(() => display.matches ||
     !!(navigator as Navigator & { standalone?:boolean }).standalone);
@@ -87,6 +83,13 @@ export function PwaProvider({ children }: { children: ReactNode }) {
       <WifiOff size={17} aria-hidden="true"/>Sem conexão. Reconecte-se para salvar alterações.
     </p>}
     {children}
+    {version.available&&!offline&&<aside className="lm-version" aria-label="Atualização do aplicativo">
+      <p role="status">Nova versão disponível</p>
+      <button disabled={version.applying} onClick={version.defer}>Depois</button>
+      <button disabled={version.applying} className="lm-primary" onClick={version.apply}>
+        {version.applying?'Atualizando…':'Atualizar'}
+      </button>
+    </aside>}
     {help && <InstallHelp close={() => setHelp(false)}/>}
   </Install.Provider>;
 }

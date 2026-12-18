@@ -7,10 +7,19 @@ const { chromium, expect } = createRequire(import.meta.url)('@playwright/test');
 const origin = 'http://127.0.0.1:4193';
 const csp = readFileSync('nginx.conf','utf8').match(/add_header Content-Security-Policy "([^"]+)"/)?.[1];
 assert.ok(csp?.includes("default-src 'self'"));
+const sw=readFileSync('dist/sw.js','utf8');
+const release=sw.match(/prefix \+ '([0-9a-f]{16})'/)?.[1];
+assert.ok(release);
+let revision=release;
 const server = await preview({
   configFile:false,
   preview:{host:'127.0.0.1',port:4193,strictPort:true,headers:{'Content-Security-Policy':csp}},
   plugins:[{name:'api-local', configurePreviewServer({middlewares}){
+    middlewares.use('/sw.js',(_req,res)=>{
+      res.setHeader('Content-Type','application/javascript');
+      res.setHeader('Cache-Control','no-cache');
+      res.end(sw.replace(release,revision));
+    });
     middlewares.use('/api', (req,res)=>{
       res.setHeader('Content-Type','application/json');
       if(req.url.startsWith('/private')) res.statusCode=401;
@@ -51,9 +60,9 @@ try {
     const files=await page.evaluate(async()=>{
       const keys=await caches.keys();
       const files=await Promise.all(keys.map(async k=>(await (await caches.open(k)).keys()).map(r=>r.url)));
-      return [keys.sort(),files.flat()];
+      return [keys.sort(),files.flat().sort()];
     });
-    assert.deepEqual(files,[['lms-filmes-offline-v1','outra-aplicacao'],[origin+'/offline.html']]);
+    assert.deepEqual(files,[['lms-filmes-offline-'+revision,'outra-aplicacao'],[origin+'/offline.html',origin+'/offline.js']]);
   };
   await checkCache();
   const devtools=await context.newCDPSession(page);
@@ -65,7 +74,7 @@ try {
   assert.equal(app.start_url,'/');
   assert.equal(app.scope,'/');
   assert.equal(app.id,'/');
-  assert.deepEqual(app.shortcuts.map(s=>s.url),['/para-voce','/watchlist','/series']);
+  assert.deepEqual(app.shortcuts.map(s=>s.url),['/para-voce','/watchlist','/series','/listas/atores']);
   for (const {src,sizes} of [...app.icons,{src:'/apple-icon.png',sizes:'180x180'}]) {
     const png=readFileSync('dist'+src);
     assert.equal(png.readUInt32BE(16)+'x'+png.readUInt32BE(20),sizes);
@@ -120,12 +129,34 @@ try {
   assert.equal(page.url(),target);
   await page.screenshot({path:'test-results/pwa-offline.png'});
   await checkCache();
+  await Promise.all([page.waitForEvent('load'),page.getByRole('link',{name:'Tentar novamente'}).click()]);
+  await expect(page.getByRole('heading',{name:'Você está sem conexão'})).toBeVisible();
   await context.setOffline(false);
-  await page.getByRole('link',{name:'Tentar novamente'}).click();
   await expect(page.getByRole('heading',{name:'Para você'})).toBeVisible();
   assert.equal(page.url(),target);
   await expect(page.locator('.lm-offline')).toHaveCount(0);
   await checkCache();
+
+  // Uma atualização pode ser adiada. Só a aba que aceitou deve recarregar.
+  const other=await context.newPage();
+  await other.goto(target);
+  await other.evaluate(()=>window.beforeUpdate='preservado');
+  await page.waitForFunction(()=>navigator.serviceWorker.controller);
+  revision=release+'-test';
+  await page.evaluate(async()=>{const registration=await navigator.serviceWorker.ready;await registration.update();});
+  const notice=page.getByRole('complementary',{name:'Atualização do aplicativo'});
+  await expect(notice).toBeVisible();
+  await expect(other.locator('.lm-version')).toBeVisible();
+  await other.getByRole('button',{name:'Depois',exact:true}).click();
+  await expect(other.locator('.lm-version')).toHaveCount(0);
+  await page.screenshot({path:'test-results/pwa-atualizar.png'});
+  await Promise.all([page.waitForEvent('load'),notice.getByRole('button',{name:'Atualizar',exact:true}).click()]);
+  await expect(page.getByRole('heading',{name:'Para você'})).toBeVisible();
+  assert.equal(page.url(),target);
+  await expect(notice).toHaveCount(0);
+  assert.equal(await other.evaluate(()=>window.beforeUpdate),'preservado');
+  await checkCache();
+  await other.close();
 
   await page.addInitScript(()=>Object.defineProperty(navigator,'userAgent',{value:'iPhone Safari'}));
   await page.setViewportSize({width:320,height:640});
@@ -140,5 +171,5 @@ try {
   await more.click();
   await expect(install).toHaveCount(0);
   assert.deepEqual(errors,[]);
-  console.log('OK PWA, manifesto, ícones, instalação, reconexão e cache público');
+  console.log('OK PWA, manifesto, ícones, instalação, atualização entre abas, reconexão e cache público');
 } finally { await context?.close(); await server.close(); }

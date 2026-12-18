@@ -56,7 +56,17 @@ html:has(dialog[open]) { overflow:hidden }
 .lm-entry input { width:100%; min-width:0; background:var(--lm-bg); height:46px; font:inherit; color:white }
 .lm-options { gap:8px; flex-wrap:wrap; font-size:14px; color:var(--lm-muted); margin-bottom:18px }
 .lm-catalog { padding-block:26px 52px }
-.lm-catalog > section[aria-label="Última temporada aberta"] { padding:0; margin-bottom:20px }
+.lm-highlights { display:grid; grid-template-rows:1fr }
+.lm-highlights > div { min-height:0; overflow:clip }
+@media(prefers-reduced-motion:no-preference) {
+  .lm-highlights.closing { animation:lm-fold 170ms ease-in both }
+  .lm-highlights.opening { animation:lm-fold 190ms ease-out reverse both }
+  @keyframes lm-fold { from { grid-template-rows:1fr; opacity:1 } to { grid-template-rows:0fr; opacity:0 } }
+  .lm-catalog .lm-options { animation:lm-reveal 135ms ease-out }
+  @keyframes lm-reveal { from { opacity:0; transform:translateY(-3px) } }
+}
+@media(prefers-reduced-motion:reduce) { .lm-highlights.closing { display:none } }
+.lm-highlights > div > section[aria-label="Última temporada aberta"] { padding:0; margin-bottom:20px }
 .lm-feature {
   position:relative; isolation:isolate; overflow:hidden; border-radius:24px;
   min-height:clamp(355px,32vw,445px); padding:clamp(26px,4vw,60px); display:flex; align-items:center;
@@ -525,6 +535,18 @@ footer .lm-install { display:flex; align-items:center; gap:8px; flex:none; min-h
 .lm-install-help small { display:block; color:var(--lm-gold); border-top:1px solid var(--lm-line); padding-top:14px }
 .lm-offline { background:#30261b; color:#ffce84; font-size:14px; padding:10px 16px; display:flex; align-items:center; justify-content:center; gap:10px }
 .lm-offline svg { flex:none }
+.lm-version { position:fixed; bottom:max(22px,env(safe-area-inset-bottom)); right:18px; z-index:55;
+  display:flex; align-items:center; gap:13px; flex-wrap:wrap; padding:12px 15px;
+  background:#1c202b; border:1px solid #434858; border-radius:16px; box-shadow:0 8px 24px #0005;
+  max-width:calc(100% - 36px); font-size:14px; color:var(--lm-text) }
+.lm-version p { font-weight:620 }
+.lm-version button { min-height:42px }
+.lm-version button:first-of-type { color:var(--lm-muted); margin-left:auto; padding-inline:6px }
+@media(max-width:700px) {
+  .lm-version { bottom:calc(82px + env(safe-area-inset-bottom)); gap:6px; justify-content:center }
+  .lm-version p { flex:1 0 100%; text-align:center }
+  .lm-version button:first-of-type { margin-left:0 }
+}
 @media(display-mode: standalone) { .lm-top { padding-top:env(safe-area-inset-top) } }
 .lm-facts b.lm-tmdb,.lm-score.lm-community,.lm-community svg { color:#68e1c3 }
 .lm-facts b[title="Minha nota"] { color:var(--lm-gold) }

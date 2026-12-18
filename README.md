@@ -120,9 +120,18 @@ Abra **Para você** nos catálogos de filmes e séries, no menu da conta ou em *
 
 Use **Instalar app** no menu da conta ou em **Mais** no celular. Visitantes pelo computador encontram a opção no rodapé. Se o navegador não oferecer a instalação direta, a tela mostra instruções. No [Safari do iPhone](https://support.apple.com/pt-br/guide/iphone/iph42ab2f3a7/ios), use **Compartilhar → Adicionar à Tela de Início**.
 
-- O [manifesto](frontend/public/app.webmanifest) abre o catálogo em janela própria e oferece atalhos para **Para você**, **Watchlist** e **Séries** em dispositivos compatíveis. Para testar, use o build de produção em HTTPS ou localhost. O servidor de desenvolvimento não registra o service worker. Consulte os [requisitos de instalação da MDN](https://developer.mozilla.org/en-US/docs/Web/Progressive_web_apps/Guides/Making_PWAs_installable).
-- O [service worker](frontend/public/sw.js) armazena apenas a [tela de reconexão](frontend/public/offline.html). Se a rede cair durante a abertura de uma página, **Tentar novamente** preserva o endereço e os filtros. Catálogo, listas e alterações exigem internet. O aplicativo não enfileira gravações offline.
-- Ao alterar a tela de reconexão, atualize a versão do cache em `sw.js`. O Nginx revalida manifesto, worker e tela de reconexão. A ativação remove somente versões antigas do cache deste aplicativo.
+- O [manifesto](frontend/public/app.webmanifest) abre o catálogo em janela própria e oferece atalhos para **Para você**, **Watchlist**, **Séries** e **Atores** em dispositivos compatíveis. Para testar, use o build de produção em HTTPS ou localhost. O servidor de desenvolvimento não registra o service worker. Consulte os [requisitos de instalação da MDN](https://developer.mozilla.org/en-US/docs/Web/Progressive_web_apps/Guides/Making_PWAs_installable).
+- O [service worker](frontend/sw.js) guarda apenas a [tela de reconexão](frontend/public/offline.html) e o [script de tentativa](frontend/public/offline.js). Ao detectar a volta da conexão, a tela verifica o acesso ao site e tenta reabrir a URL original. Há também um botão **Tentar novamente**. O catálogo e a biblioteca exigem internet. Alterações offline não entram em fila.
+- O Vite calcula a versão automaticamente a partir do build. Se surgir uma atualização com o aplicativo aberto, **Atualizar** recarrega apenas a aba que aceitou. **Depois** fecha o aviso. A ativação preserva caches de outros aplicativos.
+
+## Atores e filmografias
+
+Em **Atores → Minhas listas**, use o nome da lista para trocar ou criar uma lista. **Adicionar atores** permite incluir várias pessoas sem reabrir a busca. O menu **…** reúne as ações de edição, limpeza e exclusão. A aba **Atores** permite buscar, ordenar, copiar nomes e desfazer uma remoção individual.
+
+- **Produções** busca por título, pessoa ou personagem. Em **Categorias**, inclua um ou mais gêneros e exclua os que quiser evitar. Basta corresponder a um dos incluídos. As exclusões têm prioridade. Remova uma tag no **×** ou use **Limpar filtros**. As categorias também estão disponíveis na filmografia do perfil individual.
+- A URL conserva a lista, a aba, as buscas e os filtros após recarregar. A rota de listas exige autenticação e a conta só tem acesso às próprias listas. **Explorar catálogo** pesquisa pessoas no TMDB sem baixar as filmografias da lista.
+- As filmografias são consultadas em grupos de até três pessoas, com reaproveitamento temporário de créditos públicos. Uma falha parcial permite tentar novamente sem perder os resultados carregados.
+- Nos catálogos de filmes e séries, o destaque se recolhe ao filtrar e reaparece ao limpar. A transição respeita a preferência de movimento reduzido do dispositivo.
 
 ## Estatísticas
 
@@ -171,7 +180,7 @@ npm.cmd test
 npm.cmd run test:browser
 ```
 
-Os testes de navegador usam o build local e dados simulados. Os testes de recomendações verificam a separação por conta e tipo, diversidade, preferências, filtros, rolagem, falhas parciais e armazenamento bloqueado. A suíte do PWA usa um perfil temporário do Chrome, verifica o manifesto e o cache e simula a queda da rede sem instalar o aplicativo. A suíte do catálogo aplica a política de conteúdo do Nginx ao servidor de testes e verifica o carregamento de imagens e do trailer simulado.
+Os testes de navegador usam o build local e dados simulados. Os testes de recomendações verificam a separação por conta e tipo, diversidade, preferências, filtros, rolagem, falhas parciais e armazenamento bloqueado. A suíte do PWA usa um perfil temporário do Chrome, verifica o manifesto, o cache, a reconexão e a atualização entre abas sem instalar o aplicativo. A suíte de atores cobre filtros, perfis, edição de listas e recuperação de falhas parciais. A suíte do catálogo aplica a política de conteúdo do Nginx ao servidor de testes e verifica o carregamento de imagens e do trailer simulado.
 
 ---
 
