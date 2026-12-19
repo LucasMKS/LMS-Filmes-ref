@@ -1,3 +1,4 @@
+import { useGenreIndex } from '../hooks/useGenreIndex';
 import { CatalogImage } from '../components/CatalogImage';
 import { Modal } from '../components/Modal';
 import React, { useState, useEffect, useMemo } from 'react';
@@ -23,6 +24,9 @@ export const ListsPage: React.FC = () => {
   const navigate = useNavigate();
   const [activeTab, setActiveTab] = useState<'media' | 'actors'>('media');
   const [mediaLists, setMediaLists] = useState<CustomList[]>([]);
+  const {visible:showCover}=useGenreIndex(mediaLists.flatMap(list=>
+    (list.items||[]).slice(0,4).map(item=>({type:item.mediaType||item.type||'serie',id:item.mediaId||item.id}))
+  ));
   const [actorLists, setActorLists] = useState<ActorList[]>([]);
   const [partial, setPartial] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -201,14 +205,14 @@ export const ListsPage: React.FC = () => {
 
   // Renderizador de capas dinâmicas (idêntico ao LMS-Filmes antigo)
   const renderMediaCover = (list: CustomList) => {
-    const items = list.items || [];
+    const items = (list.items||[]).slice(0,4).filter(item=>showCover(item.mediaType||item.type||'serie',item.mediaId||item.id));
     const count = items.length;
 
     if (count === 0) {
       return (
         <div className="w-full h-full flex flex-col items-center justify-center bg-gradient-to-br from-purple-950/20 to-black/40 text-white/20">
           <FolderHeart className="w-8 h-8 mb-1 text-purple-400/40" />
-          <span className="text-[11px] font-semibold text-white/40">Lista Vazia</span>
+          <span className="text-[11px] font-semibold text-white/40">{list.items?.length?'Sem prévia':'Lista vazia'}</span>
         </div>
       );
     }

@@ -1,3 +1,5 @@
+import { useProfile } from '../hooks/useProfile';
+import { getGenreIndex } from '../hooks/useGenreIndex';
 import { memo, useMemo } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useInfiniteQuery } from '@tanstack/react-query';
@@ -110,17 +112,25 @@ export default function HistoryPage() {
     else next.delete(name);
     setParams(next,{replace:true});
   };
+  const {settings,allows,loading}=useProfile();
   const query = useInfiniteQuery({
-    queryKey:['history',owner,year,type],
+    queryKey:['history',owner,year,type,settings.hiddenGenres], enabled:!loading,
     initialPageParam:undefined as string | undefined,
     queryFn: async ({pageParam,signal})=>{
       const {data} = await dashboardApi.getHistory(year,type,pageParam,signal);
       if (!Array.isArray(data?.items) || !Array.isArray(data.years)) throw new Error('Histórico indisponível');
-      return data;
+      // Só busca os gêneros desta página. O restante do histórico permanece
+      // visível enquanto chega o próximo lote.
+      const hadItems=data.items.length>0;
+      if(!hadItems||!settings.hiddenGenres.length) return {...data,hadItems};
+      const cards=await getGenreIndex(data.items.map(item=>({type:item.type,id:item.mediaId})),signal);
+      const items=data.items.filter(item=>allows((item.type==='movie'?cards.movies:cards.series)[item.mediaId]));
+      return {...data,items,hadItems};
     },
     getNextPageParam:page=>page.nextCursor ?? undefined,
     gcTime:0, retry:false, refetchOnWindowFocus:false, refetchOnReconnect:false, networkMode:'always',
   });
+  const hasActivity=query.data?.pages.some(page=>page.hadItems);
   const days=useMemo(()=>groupByDay(query.data?.pages || []),[query.data]);
   const years=[...new Set([...(year?[year]:[]),...(query.data?.pages[0]?.years||[])])].sort((a,b)=>b-a);
   return <div className="lm-wrap lm-library lm-timeline">
@@ -153,7 +163,7 @@ export default function HistoryPage() {
       <h2>Não foi possível carregar o histórico</h2>
       <button className="lm-primary" onClick={()=>query.refetch()}>Tentar novamente</button>
     </div>}
-    {query.data && !days.length && <div className="ht-message" role="status">
+    {query.data && !hasActivity && <div className="ht-message" role="status">
       <History size={32}/>
       <h2>{filtered?'Nenhuma atividade com esses filtros':'Seu histórico começa aqui'}</h2>
       {filtered?<Link className="lm-primary" to="/historico" replace>Ver todo o histórico</Link>:<>
@@ -161,11 +171,12 @@ export default function HistoryPage() {
         <Link className="lm-primary" to="/filmes">Explorar filmes</Link>
       </>}
     </div>}
-    {!!days.length && <>
+    {hasActivity && !days.length && <p className="ht-note">Os títulos deste período estão ocultos no <Link to="/perfil">perfil</Link>.</p>}
+    {hasActivity && <>
       <p className="ht-note">As datas indicam a primeira avaliação ou a marcação como visto. As notas e as reprises mostram os valores atuais.</p>
       <div className="ht-feed">{days.map(day=><ActivityDay key={day.date} day={day}/>)}</div>
       {query.hasNextPage ?
-        <LoadMore load={()=>query.fetchNextPage()} busy={query.isFetching} failed={query.isFetchNextPageError}
+        <LoadMore automatic={!!days.length} load={()=>query.fetchNextPage()} busy={query.isFetching} failed={query.isFetchNextPageError}
           label="Ver mais atividades"/> :
         <p className="ht-end" role="status">Fim do histórico{filtered?' filtrado':''}</p>}
     </>}

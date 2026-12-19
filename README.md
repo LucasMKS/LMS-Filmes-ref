@@ -105,6 +105,15 @@ Proxy reverso para a API já pré-configurado no `vite.config.ts`.
 
 ---
 
+## Perfil e preferências
+
+Abra **Perfil** no menu da conta ou em **Mais** no celular. A página `/perfil` reúne o histórico, as estatísticas, a retrospectiva e os atalhos da biblioteca.
+
+- Em **Categorias ocultas**, marque os gêneros e selecione **Salvar alterações**. Se um título tiver qualquer gênero oculto, ele sai das grades, da busca, das sugestões e das filmografias. Os registros continuam salvos, os totais estatísticos são preservados e links diretos ainda funcionam. Títulos sem gêneros identificados podem continuar visíveis.
+- **Ocultar avaliados ao explorar** define o padrão nos catálogos, nas filmografias e nas sugestões de títulos semelhantes. Nos catálogos e nas listas de atores, uma escolha explícita no filtro vale para aquela URL. **Ocultar o destaque** e **Reduzir animações** são independentes.
+- Para voltar a exibir um gênero, remova a marca e salve. **Restaurar padrão** prepara a redefinição destas preferências e só entra em vigor ao salvar. As opções específicas de **Para você** são mantidas.
+- `GET /rate/preferences` e `PUT /rate/preferences` leem e gravam as preferências da conta conectada em uma entrada própria na tabela `recommendation_profiles`. Os relatórios, o histórico e as capas de listas só precisam buscar cartões em lote para identificar gêneros quando há exclusões.
+
 ## Recomendações personalizadas
 
 Abra **Para você** nos catálogos de filmes e séries, no menu da conta ou em **Mais** no celular. O acesso exige login. A página `/para-voce` começa em filmes e `/para-voce?tipo=series` abre séries. Os filtros de gênero e nota mínima do TMDB ficam na URL.
@@ -128,14 +137,14 @@ Use **Instalar app** no menu da conta ou em **Mais** no celular. Visitantes pelo
 
 Em **Atores → Minhas listas**, use o nome da lista para trocar ou criar uma lista. **Adicionar atores** permite incluir várias pessoas sem reabrir a busca. O menu **…** reúne as ações de edição, limpeza e exclusão. A aba **Atores** permite buscar, ordenar, copiar nomes e desfazer uma remoção individual.
 
-- **Produções** busca por título, pessoa ou personagem. Em **Categorias**, inclua um ou mais gêneros e exclua os que quiser evitar. Basta corresponder a um dos incluídos. As exclusões têm prioridade. Remova uma tag no **×** ou use **Limpar filtros**. As categorias também estão disponíveis na filmografia do perfil individual.
+- **Produções** busca por título, pessoa ou personagem. Em **Categorias**, inclua um ou mais gêneros e exclua os que quiser evitar. Basta corresponder a um dos incluídos. As exclusões têm prioridade. Remova uma tag no **×** ou use **Limpar filtros**. A filmografia individual mostra apenas gêneros presentes no tipo de mídia selecionado.
 - A URL conserva a lista, a aba, as buscas e os filtros após recarregar. A rota de listas exige autenticação e a conta só tem acesso às próprias listas. **Explorar catálogo** pesquisa pessoas no TMDB sem baixar as filmografias da lista.
 - As filmografias são consultadas em grupos de até três pessoas, com reaproveitamento temporário de créditos públicos. Uma falha parcial permite tentar novamente sem perder os resultados carregados.
 - Nos catálogos de filmes e séries, o destaque se recolhe ao filtrar e reaparece ao limpar. A transição respeita a preferência de movimento reduzido do dispositivo.
 
 ## Estatísticas
 
-Acesse `/estatisticas` pelo menu da conta, por **Mais** no celular ou por **Minhas avaliações**. O painel exige login. Para ver os títulos de uma faixa de notas, selecione a barra correspondente. O ano da avaliação e o tipo de título ficam na URL e podem ser combinados com o filtro de ano de lançamento em **Minhas avaliações**.
+Acesse `/estatisticas` por **Perfil → Estatísticas** ou por **Minhas avaliações**. O painel exige login. Para ver os títulos de uma faixa de notas, selecione a barra correspondente. O ano da avaliação e o tipo de título ficam na URL e podem ser combinados com o filtro de ano de lançamento em **Minhas avaliações**.
 
 - A média geral usa uma nota por título. As reprises não alteram o peso da nota.
 - O tempo estimado considera 120 minutos por filme ou reprise e 45 minutos por episódio marcado como visto. Como as reprises de filmes não têm data própria, entram no ano da avaliação original. Uma série avaliada sem episódios marcados não acrescenta minutos.
@@ -144,7 +153,7 @@ Acesse `/estatisticas` pelo menu da conta, por **Mais** no celular ou por **Minh
 
 ## Retrospectiva anual
 
-Abra **Retrospectiva** no menu da conta, em **Mais** no celular ou no painel de estatísticas. A página `/retrospectiva` abre o ano mais recente com atividade. Para escolher outro, use o seletor ou um link como `/retrospectiva?ano=2025`.
+Abra **Retrospectiva** em **Perfil** ou no painel de estatísticas. A página `/retrospectiva` abre o ano mais recente com atividade. Para escolher outro, use o seletor ou um link como `/retrospectiva?ano=2025`.
 
 - Percorra os capítulos pelos botões, pelas setas do teclado ou deslizando para os lados. As maiores notas e as séries mais vistas aparecem quando há dados para cada ranking. Selecione um mês no gráfico para ver o total de atividades e dias ativos.
 - O tempo estimado segue a fórmula das estatísticas. As notas são as atuais, atribuídas ao ano da primeira avaliação. As três maiores notas de filmes e séries usam a avaliação mais recente como desempate. O ranking de séries conta episódios marcados como vistos.
@@ -154,7 +163,7 @@ Abra **Retrospectiva** no menu da conta, em **Mais** no celular ou no painel de 
 
 ## Histórico de atividades
 
-Acesse `/historico` pelo menu da conta, por **Mais** no celular ou por **Ver histórico** no painel. O total de episódios vistos também abre o histórico com o ano do painel. Os filtros de ano e atividade ficam na URL, como em `/historico?ano=2025&tipo=vistos`. Selecione um episódio para abrir a temporada diretamente nele.
+Acesse `/historico` por **Perfil → Histórico** ou por **Ver histórico** no painel. O total de episódios vistos também abre o histórico com o ano do painel. Os filtros de ano e atividade ficam na URL, como em `/historico?ano=2025&tipo=vistos`. Selecione um episódio para abrir a temporada diretamente nele.
 
 - A lista reúne as avaliações de filmes, séries, temporadas e episódios e as marcações de episódios vistos. Mostra os registros atuais da conta. Ao apagar uma avaliação ou desmarcar um episódio, a atividade correspondente deixa de aparecer.
 - A data é a da primeira avaliação ou da marcação como visto. Alterar a nota mantém a data original e mostra a nota atual. As reprises de filmes e séries aparecem como contagem junto à avaliação, pois não têm datas individuais.
@@ -164,7 +173,7 @@ Acesse `/historico` pelo menu da conta, por **Mais** no celular ou por **Ver his
 
 - Para montar cartões, a interface consulta `GET /movies/batch?view=card&ids=7,42` e `GET /series/batch?view=card&ids=7,42`. Cada lote aceita até 40 IDs. A resposta traz `items` por ID e uma lista `failed` de falhas temporárias. Sem `view=card`, a API continua retornando o mapa original com até 250 IDs.
 - O navegador reaproveita até 400 cartões públicos de cada tipo por cinco minutos em memória. Notas pessoais e vínculos com o LifeOS ficam fora desse cache. Na watchlist, a aba **Acompanhando** carrega as fichas ao abrir ou quando um filtro precisa delas.
-- Às 18h30 no horário do servidor, a Sessão Pipoca transmite apenas um número para o sorteio. Cada navegador com sessão ativa escolhe entre os filmes pendentes e sem avaliação da própria conta. O envio manual por `POST /notifications/broadcast` e seus aliases exige `ROLE_ADMIN`.
+- Às 18h30 no horário do servidor, a Sessão Pipoca transmite apenas um número para o sorteio. Cada navegador com sessão ativa escolhe entre os filmes pendentes e sem avaliação da própria conta. Com categorias ocultas, o navegador confere até 40 candidatos em um único lote e dispensa o aviso se nenhum for elegível. O envio manual por `POST /notifications/broadcast` e seus aliases exige `ROLE_ADMIN`.
 - O Nginx serve a aplicação, a API em `/api/` e os eventos em `/notifications/stream` na mesma origem. Para uma instalação com `VITE_API_URL` em outro domínio, inclua a origem da API em `connect-src` no arquivo `frontend/nginx.conf` e confira a configuração de CORS.
 
 ## Testes locais

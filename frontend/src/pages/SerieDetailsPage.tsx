@@ -1,3 +1,4 @@
+import { useProfile } from '../hooks/useProfile';
 import { CatalogImage } from '../components/CatalogImage';
 import { useQuery } from '@tanstack/react-query';
 import { RatingModal, AddToListModal } from '../components/DeferredDialogs';
@@ -54,12 +55,14 @@ export const SerieDetailsPage: React.FC = () => {
 
   const [serie, setSerie] = useState<TmdbSerieDetail | null>(null);
   const [fallbackMovie, setFallbackMovie] = useState<TmdbMovie | null>(null);
-  const { data:recommendations = [] } = useQuery({
+  const {settings,allows}=useProfile();
+  const { data:suggestions = [] } = useQuery({
     queryKey:['recommendations','serie',serieId],
     enabled:!!serie,
     queryFn: async ({signal}) => (await serieApi.getRecommendations(serieId,signal)).data.results ?? [],
     retry:false,
   });
+  const recommendations=suggestions.filter(item=>allows(item)&&(!settings.hideRated||!serieRatings[item.id]));
   const [loading, setLoading] = useState(true);
 
   // User state

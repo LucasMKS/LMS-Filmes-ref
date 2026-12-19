@@ -1,7 +1,9 @@
 import { useAuthStore } from '../store/useAuthStore';
 import { useWatchlistStore } from '../store/useWatchlistStore';
 import { useUserRatingsStore } from '../store/useUserRatingsStore';
-import { useEffect } from 'react';
+import { useEffect, useLayoutEffect, useRef, type RefObject } from 'react';
+import { movieApi } from '../services/api';
+import { useProfile } from './useProfile';
 import { toast } from 'sonner';
 
 const SSE_CHANNEL_NAME = 'lms_filmes_sse_channel';
@@ -19,7 +21,7 @@ interface SseBroadcastMessage {
   data: SseNotificationPayload;
 }
 
-async function displayToast(type: string, data: SseNotificationPayload) {
+async function displayToast(type: string, data: SseNotificationPayload, profile:RefObject<ReturnType<typeof useProfile>>) {
   if (!data || typeof data !== 'object') return;
   if (type === 'POPCORN_SESSION') {
     const { token } = useAuthStore.getState();
@@ -34,7 +36,19 @@ async function displayToast(type: string, data: SseNotificationPayload) {
     const ids = [...pendingMovieIds].filter(id => Number.isSafeInteger(id) && id > 0 && !movieRatings[id]);
     if (!ids.length) return;
     const draw = typeof data.draw === 'number' && data.draw >= 0 && data.draw < 1 ? data.draw : Math.random();
-    const id = ids[Math.floor(draw * ids.length)];
+    if(profile.current.loading || profile.current.failed) return;
+    const start = Math.floor(draw * ids.length);
+    let id=ids[start];
+    if(profile.current.settings.hiddenGenres.length) {
+      // Um único lote, mesmo em contas com milhares de filmes.
+      const candidates=Array.from({length:Math.min(40,ids.length)},(_,i)=>ids[(start+i)%ids.length]);
+      const {data:cards}=await movieApi.getBatch(candidates);
+      if(useAuthStore.getState().token!==token) return;
+      const choice=candidates.find(item=>cards[item] && profile.current.allows(cards[item])
+        && useWatchlistStore.getState().pendingMovieIds.has(item) && !useUserRatingsStore.getState().movieRatings[item]);
+      if(!choice) return;
+      id=choice;
+    }
     toast.info('🍿 Sessão Pipoca!', {
       description: 'Sorteamos um filme da sua watchlist para hoje.',
       action: {
@@ -55,6 +69,9 @@ async function displayToast(type: string, data: SseNotificationPayload) {
 }
 
 export function useSSE() {
+  const current=useProfile();
+  const profile=useRef(current);
+  useLayoutEffect(()=>{profile.current=current;},[current]);
   useEffect(() => {
     let isMounted = true;
     let eventSource: EventSource | null = null;
@@ -68,7 +85,7 @@ export function useSSE() {
         channel = new BroadcastChannel(SSE_CHANNEL_NAME);
         channel.onmessage = (event: MessageEvent<SseBroadcastMessage>) => {
           if (!isMounted || !event.data) return;
-          displayToast(event.data.type, event.data.data);
+          void displayToast(event.data.type, event.data.data, profile);
         };
       } catch (err) {
         console.warn('BroadcastChannel não suportado neste ambiente:', err);
@@ -91,7 +108,7 @@ export function useSSE() {
           }
 
           // Exibe o toast na aba Líder
-          displayToast(type, parsed);
+          void displayToast(type, parsed, profile);
 
           // Transmite para as outras abas abertas
           if (channel) {

@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { ChartColumn, Bookmark, ChevronDown, Ellipsis, Film, Clapperboard, Heart, History, Layers, LogOut, Search, Sparkles, Star, Tv, Users, X } from 'lucide-react';
+import { CircleUserRound, Bookmark, ChevronDown, Ellipsis, Film, Heart, Layers, LogOut, Search, Sparkles, Star, Tv, Users, X } from 'lucide-react';
 import { useAuthStore } from '../store/useAuthStore';
 import { InstallButton } from './Pwa';
 import { useSSE } from '../hooks/useSSE';
@@ -8,7 +8,11 @@ import { useSSE } from '../hooks/useSSE';
 const links = [
   ['Filmes', '/', Film], ['Séries', '/series', Tv], ['Watchlist', '/watchlist', Bookmark],
   ['Favoritos', '/favoritos', Heart], ['Avaliados', '/avaliados', Star],
-  ['Para você', '/para-voce', Sparkles], ['Estatísticas', '/estatisticas', ChartColumn], ['Retrospectiva', '/retrospectiva', Clapperboard], ['Histórico', '/historico', History], ['Minhas listas', '/listas', Layers], ['Atores', '/listas/atores', Users]
+] as const;
+
+const accountLinks = [
+  ['Perfil','/perfil',CircleUserRound], ['Para você','/para-voce',Sparkles],
+  ['Minhas listas','/listas',Layers], ['Lista de atores','/listas/atores',Users],
 ] as const;
 
 export function Navbar() {
@@ -95,8 +99,8 @@ export function Navbar() {
 
   const active=(path:string)=>path==='/'?route.pathname==='/'||route.pathname.startsWith('/filmes'):
     path==='/listas'?route.pathname==='/listas'||/^\/listas\/\d/.test(route.pathname):route.pathname.startsWith(path);
-  const link=([name,path,Icon]:typeof links[number])=>
-    <Link key={path} aria-current={active(path)?'page':undefined} to={path} onClick={()=>setPanel(undefined)}>
+  const link=([name,path,Icon]:typeof links[number]|typeof accountLinks[number])=>
+    <Link key={path} aria-current={active(path)?'page':undefined} to={path} onClick={()=>{setPanel(undefined);setExpanded(false);}}>
       <Icon size={19}/>{name}
     </Link>;
   const openSearch=()=>setPanel('search');
@@ -132,7 +136,7 @@ export function Navbar() {
           </button>
           {expanded&&<div className="lm-account-dropdown" role="group" aria-label="Minha conta">
             <strong>{nick}</strong>
-            {links.slice(2).map(link)}
+            {accountLinks.map(link)}
             <InstallButton close={()=>{setExpanded(false);account.current?.querySelector('button')?.focus();}}/>
             <button onClick={()=>{setExpanded(false);logout();navigate('/');}}><LogOut size={17}/>Sair da conta</button>
           </div>}
@@ -167,7 +171,7 @@ export function Navbar() {
             <button className="lm-primary" aria-label="Pesquisar"><Search size={19}/></button>
           </div>
         </form>:<nav aria-label="Mais opções">
-          {links.slice(0,logged?links.length:2).map(link)}
+          {logged?<>{accountLinks.map(link)}{links.slice(3).map(link)}</>:links.slice(0,2).map(link)}
           <InstallButton close={()=>setPanel(undefined)}/>
           {logged?<button onClick={()=>{setPanel(undefined);logout();navigate('/');}}><LogOut size={18}/>Sair da conta</button>:<>
             <Link to="/login">Entrar</Link><Link to="/cadastro">Criar conta</Link></>}

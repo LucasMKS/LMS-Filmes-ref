@@ -1,3 +1,4 @@
+import { useProfile } from '../hooks/useProfile';
 import { X, Bookmark, Film, Tv, Dices, AlertTriangle, Trash2, Radio } from 'lucide-react';
 import { Modal } from '../components/Modal';
 import { CatalogImage } from '../components/CatalogImage';
@@ -50,8 +51,11 @@ export const WatchlistPage: React.FC = () => {
 
   const { matchedMediaKeys, matchedActorNames, searchingActors } = useActorMediaSearch(searchQuery);
 
-  const [movieItems, setMovieItems] = useState<EnrichedWatchlistMovie[]>([]);
-  const [serieItems, setSerieItems] = useState<EnrichedWatchlistSerie[]>([]);
+  const [allMovies, setMovieItems] = useState<EnrichedWatchlistMovie[]>([]);
+  const [allSeries, setSerieItems] = useState<EnrichedWatchlistSerie[]>([]);
+  const {allows,reduceMotion}=useProfile();
+  const movieItems=useMemo(()=>allMovies.filter(item=>allows(item.details || item.fallbackSerie)),[allMovies,allows]);
+  const serieItems=useMemo(()=>allSeries.filter(item=>allows(item.details || item.fallbackMovie)),[allSeries,allows]);
   const [loading, setLoading] = useState(true);
   const [pendingTracked,setPendingTracked] = useState<number[]>([]);
   const filterTracked = !!searchQuery.trim() || releaseFilter!=='all' || minRating!=='all';
@@ -476,7 +480,7 @@ export const WatchlistPage: React.FC = () => {
       setRandomItem(selected);
       setIsSpinning(false);
     };
-    if(window.matchMedia('(prefers-reduced-motion: reduce)').matches) finish();
+    if(reduceMotion()) finish();
     else spinTimer.current=setTimeout(finish,550);
   };
 

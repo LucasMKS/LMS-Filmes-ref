@@ -31,6 +31,9 @@ try {
   await page.context().addCookies([{name:'auth_token',value:'fake.test',url:origin}]);
   await page.addInitScript(()=>localStorage.setItem('user_data',JSON.stringify({id:7,name:'Teste',nickname:'Teste'})));
   await page.route('**/*',async route=>{
+    if(new URL(route.request().url()).pathname==='/api/rate/preferences') return route.fulfill({
+      json:{hiddenGenres:[],hideRated:false,hideHighlights:false,reduceMotion:false}
+    });
     const req=route.request(),url=new URL(req.url()),path=url.pathname.slice(4);
     if(url.hostname==='image.tmdb.org'){
       const c=['#505a76','#964849','#657b70','#594784','#135d76','#92442d'][Number(url.pathname.match(/(\d+)\.jpg/)?.[1]||0)%6];
@@ -97,6 +100,7 @@ try {
   assert.ok(peak<=3);
   await widths('atores');
   await click('Categorias');
+  await expect(btn(dialog,'Incluir Aventura')).toHaveCount(0);
   await btn(dialog,'Incluir Ação').click();
   await btn(dialog,'Incluir Crime').click();
   await btn(dialog,'Excluir Animação').click();

@@ -1,3 +1,4 @@
+import { useProfile } from '../hooks/useProfile';
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -101,9 +102,15 @@ export function ActorsPage(){
   const owner=useAuthStore(s=>s.user?.id);
   const {movieRatings,serieRatings}=useUserRatingsStore();
   const client=useQueryClient();
-  const filters=useMemo(()=>readActorFilters(params),[params]);
+  const {settings,allows}=useProfile();
+  const filters=useMemo(()=>{
+    const parsed=readActorFilters(params);
+    if(!params.has('ocultar'))parsed.hideRated=settings.hideRated;
+    return parsed;
+  },[params,settings.hideRated]);
   const {explore,actors,actorSortBy,simpleActorSearch}=filters;
-  const update=(patch:Patch,replace=true)=>setParams(changeFilters(params,patch),{replace});
+  const update=(patch:Patch,replace=true)=>setParams(changeFilters(params,
+    settings.hideRated&&(patch.ocultar===false||patch.ocultar==='')?{...patch,ocultar:'0'}:patch),{replace});
   const [dialog,open]=useState<ListAction>();
   const [draw,setDraw]=useState(false);
   const [removing,setRemoving]=useState(false);
@@ -134,7 +141,7 @@ export function ActorsPage(){
       known_for_department:a.department
     })),[list?.items]);
   const credits=useActorCredits(members,!explore&&String(list?.id)===id&&(!actors||actorSortBy==='credits-desc'));
-  const titles=useMemo(()=>explore||actors?[]:aggregate(members,credits.credits),[members,credits.credits,explore,actors]);
+  const titles=useMemo(()=>explore||actors?[]:aggregate(members,credits.credits).filter(allows),[members,credits.credits,explore,actors,allows]);
   const results=useMemo(()=>filterTitles(titles,filters,movieRatings,serieRatings),[titles,filters,movieRatings,serieRatings]);
   const people=useMemo(()=>{
     const text=normalize(simpleActorSearch);

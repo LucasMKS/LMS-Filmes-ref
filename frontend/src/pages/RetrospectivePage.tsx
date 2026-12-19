@@ -1,3 +1,4 @@
+import { useGenreIndex } from '../hooks/useGenreIndex';
 import { useRef, useState, type TouchEvent } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
@@ -169,7 +170,7 @@ export default function RetrospectivePage() {
   const owner=useAuthStore(s=>s.user?.id);
   const [params,setParams]=useSearchParams();
   const year=statsYear(params.get('ano'));
-  const {data,isPending,isError,refetch}=useQuery({
+  const {data:report,isPending,isError,refetch}=useQuery({
     queryKey:['retrospective',owner,year],
     queryFn:async({signal})=>{
       const {data}=await dashboardApi.getRetrospective(year,signal);
@@ -179,6 +180,14 @@ export default function RetrospectivePage() {
     },
     gcTime:0,retry:false,refetchOnWindowFocus:false,refetchOnReconnect:false,networkMode:'always',
   });
+  const {checking,visible}=useGenreIndex(report?[
+    ...report.bestRated.map(({type,id})=>({type,id})),...report.mostWatched.map(item=>({type:'serie',id:item.id})),
+  ]:[]);
+  const data=report && {
+    ...report,
+    bestRated:report.bestRated.filter(item=>visible(item.type,item.id)),
+    mostWatched:report.mostWatched.filter(item=>visible('serie',item.id)),
+  };
   const chosen=year??data?.year;
   const years=[...new Set([...(chosen?[chosen]:[]),...(data?.years||[])])].sort((a,b)=>b-a);
   return <div className="lm-wrap lm-library yr-page">
@@ -195,10 +204,10 @@ export default function RetrospectivePage() {
       </label>
       <Link to={'/estatisticas'+(chosen?'?ano='+chosen:'')} aria-label="Estatísticas"><ChartColumn size={18}/><span>Estatísticas</span></Link>
     </header>
-    {isPending&&<div className="yr-loading" role="status">Preparando sua retrospectiva…</div>}
+    {(isPending||checking)&&<div className="yr-loading" role="status">Preparando sua retrospectiva…</div>}
     {isError&&<div className="lm-feedback" role="alert"><h2>Não foi possível carregar a retrospectiva</h2>
       <button onClick={()=>refetch()}>Tentar novamente</button></div>}
-    {data&&(data.activeDays?<Story key={data.year} data={data}/>:<div className="lm-feedback yr-empty">
+    {data&&!checking&&(data.activeDays?<Story key={data.year} data={data}/>:<div className="lm-feedback yr-empty">
       <Clapperboard size={37}/><h2>Nenhuma atividade em {data.year}</h2>
       {data.years.length?<Link className="lm-primary" to={'/retrospectiva?ano='+data.years[0]}>Ver {data.years[0]}</Link>:<>
         <p>Avalie um título ou marque um episódio como visto para começar.</p>

@@ -1,3 +1,4 @@
+import { useProfile } from '../hooks/useProfile';
 import { LoadMore } from '../components/LoadMore';
 import { LibraryHeader, MediaFilters, type ReleaseFilter, type MinRatingFilter, type SortOption } from '../components/LibraryHeader';
 import { preferences } from '../utils/storage';
@@ -26,8 +27,11 @@ export const FavoritesPage: React.FC = () => {
 
   const { matchedMediaKeys, matchedActorNames, searchingActors } = useActorMediaSearch(searchQuery);
 
-  const [favoriteMovies, setFavoriteMovies] = useState<FavoritedMovie[]>([]);
-  const [favoriteSeries, setFavoriteSeries] = useState<FavoritedSerie[]>([]);
+  const [allMovies, setFavoriteMovies] = useState<FavoritedMovie[]>([]);
+  const [allSeries, setFavoriteSeries] = useState<FavoritedSerie[]>([]);
+  const {allows}=useProfile();
+  const favoriteMovies=useMemo(()=>allMovies.filter(allows),[allMovies,allows]);
+  const favoriteSeries=useMemo(()=>allSeries.filter(allows),[allSeries,allows]);
   const [loading, setLoading] = useState(true);
 
   const [viewMode, setViewMode] = useState<'split' | 'unified'>('split');

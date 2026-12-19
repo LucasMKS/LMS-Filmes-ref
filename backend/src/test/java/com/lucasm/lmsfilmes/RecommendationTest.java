@@ -24,6 +24,7 @@ import org.springframework.security.core.Authentication;
 
 import com.lucasm.lmsfilmes.modules.rating.service.RecommendationPreferences;
 import com.lucasm.lmsfilmes.modules.rating.dto.RecommendationSettings.Reaction;
+import com.lucasm.lmsfilmes.modules.rating.dto.ProfileSettings;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
@@ -238,6 +239,31 @@ class RecommendationTest {
         assertNull(second.settings());
         assertEquals(211,second.items().getFirst().id());
         verify(series,never()).getPopularSeries(anyInt());
+    }
+
+    @Test void profileAppliesAcrossMediaAndKeepsPersonalChoices() {
+        var account = mock(Authentication.class);
+        when(account.getName()).thenReturn("other");
+        var controller = new RecommendationController(service,preferences);
+        assertEquals(ProfileSettings.DEFAULT, controller.profile(account).getBody());
+        var settings = new ProfileSettings(List.of(16,16,10759),true,false,true);
+        var updated = controller.updateProfile(account,settings);
+        assertEquals("no-store",updated.getHeaders().getCacheControl());
+        assertEquals(List.of(16,10759),updated.getBody().hiddenGenres());
+        assertEquals(updated.getBody(),controller.profile(account).getBody());
+        assertEquals(ProfileSettings.DEFAULT,preferences.profile("lucas"));
+        preferences.genres("other","serie",Map.of(16,"more"));
+        when(series.getPopularSeries(1)).thenReturn(pageWithGenres(SeriesDTO.class,List.of(18,16),211));
+        var picks=service.select("other","serie",1);
+        assertTrue(picks.items().isEmpty());
+        assertEquals("more",picks.settings().genres().get(16));
+        when(movies.getMovieRecommendations("101")).thenReturn(pageWithGenres(TmdbDTO.class,List.of(12,16),234));
+        assertTrue(service.select("other","movie",1).items().isEmpty());
+        assertThrows(InputValidationException.class,()->preferences.profile("other",
+                new ProfileSettings(List.of(-1),false,false,false)));
+        assertThrows(ResourceNotFoundException.class,()->preferences.profile("unknown",settings));
+        controller.updateProfile(account,ProfileSettings.DEFAULT);
+        assertEquals(234,service.select("other","movie",1).items().getFirst().id());
     }
 
     @Test void negativeFeedbackExcludesTitleUntilReversed() {

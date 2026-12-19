@@ -1,3 +1,4 @@
+import { useProfile } from '../hooks/useProfile';
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query';
@@ -72,10 +73,11 @@ function Picks({owner,type}:{owner:number;type:RecommendationType}) {
   });
 
   const settings=saved??query.data?.pages[0]?.settings??defaults;
-  const excludedGenre=settings.genres[genre]==='never';
+  const {allows,blocked}=useProfile();
+  const excludedGenre=blocked(genre)||settings.genres[genre]==='never';
   const {items,references,batches,origins}=useMemo(()=>mergeRecommendations(query.data?.pages||[]),[query.data]);
-  const results=useMemo(()=>diversify(items.filter(item=>!hidden.has(item.id) && item.voteAverage>=minimum &&
-    (!genre||item.genreIds.includes(genre))), settings, batches, genre,origins),[items,hidden,minimum,genre,settings,batches,origins]);
+  const results=useMemo(()=>diversify(items.filter(item=>allows(item)&&!hidden.has(item.id) && item.voteAverage>=minimum &&
+    (!genre||item.genreIds.includes(genre))), settings, batches, genre,origins),[items,hidden,minimum,genre,settings,batches,origins,allows]);
   const popular=query.data?.pages[0]?.popular;
   const partial=query.data?.pages.some(page=>page.partial);
   const selection=results.slice(0,visible+1);
@@ -161,7 +163,7 @@ function Picks({owner,type}:{owner:number;type:RecommendationType}) {
           <label>
             <select value={genre} aria-label="Gênero" onChange={e=>update(Number(e.target.value),minimum)}>
               <option value={0}>Todos os gêneros</option>
-              {genreOptions[type].map(id=><option key={id} value={id} disabled={settings.genres[id]==='never'}>{genres[id]}</option>)}
+              {genreOptions[type].map(id=><option key={id} value={id} disabled={blocked(id)||settings.genres[id]==='never'}>{genres[id]}</option>)}
             </select><ChevronDown size={16}/>
           </label>
           <label>
@@ -181,9 +183,9 @@ function Picks({owner,type}:{owner:number;type:RecommendationType}) {
       </div>}
       {excludedGenre?<div className="lm-feedback" role="status">
         <h2>Você escolheu não receber sugestões de {genres[genre]}</h2>
-        <button onClick={()=>setDialog('genres')} aria-haspopup="dialog">
+        {blocked(genre)?<Link to="/perfil">Rever preferências do perfil</Link>:<button onClick={()=>setDialog('genres')} aria-haspopup="dialog">
           <SlidersHorizontal size={16}/>Rever preferência
-        </button>
+        </button>}
       </div>:!feature&&<div className="lm-feedback" role="status">
         <h2>{filtered?'Nenhum título com esses filtros':'Nenhuma nova sugestão nesta seleção'}</h2>
         {!query.hasNextPage&&<>

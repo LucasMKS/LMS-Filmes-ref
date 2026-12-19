@@ -1,3 +1,4 @@
+import { useGenreIndex } from '../hooks/useGenreIndex';
 import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
@@ -168,14 +169,16 @@ function Mix({stats:s,year}:Report) {
 }
 
 function Recent({stats,year}:Report) {
-  if (!stats.recent.length) return null;
+  const {visible}=useGenreIndex(stats.recent.map(({type,id})=>({type,id})));
+  const recent=stats.recent.filter(item=>visible(item.type,item.id));
+  if (!recent.length) return null;
   return <section className="ds-recent">
     <header>
       <h2>Avaliações recentes</h2>
       <Link to={'/historico'+(year?'?ano='+year:'')}>Ver histórico <ArrowRight size={16}/></Link>
     </header>
     <div>
-      {stats.recent.map(item=>{
+      {recent.map(item=>{
         const movie=item.type==='movie';
         const type=movie?'Filme':'Série';
         const title=item.title || type+' #'+item.id;

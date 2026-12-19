@@ -60,7 +60,11 @@ public class RecommendationService {
         Long uid = auth.getUserIdByIdentifier(email);
         if (uid == null) throw new ResourceNotFoundException("Conta não encontrada");
         boolean movie = type.equals("movie");
-        var settings = preferences.read(uid, type);
+        var personal = preferences.read(uid, type);
+        // As exclusões do perfil têm prioridade sem apagar preferências do Para você.
+        var levels = new HashMap<>(personal.genres());
+        preferences.profile(uid).hiddenGenres().forEach(id -> levels.put(id, "never"));
+        var settings = new RecommendationSettings(levels, personal.feedback());
         var ranked = mix(library.references(uid, movie, PER_PAGE * MAX_PAGES, seed),settings,seed);
         int size = ranked.size() >= PER_PAGE ? PER_PAGE : 3;
         var preferred = settings.genres().entrySet().stream().filter(e -> "more".equals(e.getValue()))
@@ -118,7 +122,7 @@ public class RecommendationService {
         boolean partial = !batches.keySet().containsAll(ids) ||
                 (!items.isEmpty() && batches.values().stream().anyMatch(List::isEmpty));
         return new RecommendationPageDTO(refs, items, hasNext ? page + 1 : null, popular,
-                partial, page == 1 ? settings : null);
+                partial, page == 1 ? personal : null);
     }
 
     private static boolean blocked(List<Integer> genres, RecommendationSettings settings) {

@@ -3,8 +3,10 @@ import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-route
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Toaster } from 'sonner';
 
+import { ProfileProvider } from './hooks/useProfile';
 import { Navbar } from './components/Navbar';
 import { InstallButton } from './components/Pwa';
+const ProfilePage = React.lazy(() => import('./pages/ProfilePage'));
 const HomePage = React.lazy(() => import('./pages/HomePage').then(m => ({ default: m.HomePage })));
 const MovieDetailsPage = React.lazy(() => import('./pages/MovieDetailsPage').then(m => ({ default: m.MovieDetailsPage })));
 const SeriesPage = React.lazy(() => import('./pages/SeriesPage').then(m => ({ default: m.SeriesPage })));
@@ -99,7 +101,7 @@ const Footer: React.FC = () => {
 // Estas páginas têm consultas próprias e não precisam baixar a biblioteca completa.
 function LibraryBootstrap() {
   const {pathname} = useLocation();
-  const summaryOnly = /^\/(estatisticas|dashboard|historico|para-voce|retrospectiva)\/?$/i.test(pathname);
+  const summaryOnly = /^\/(estatisticas|dashboard|historico|para-voce|perfil|retrospectiva)\/?$/i.test(pathname);
   const isAuthenticated = useAuthStore(s => s.isAuthenticated);
   const fetchRatings = useUserRatingsStore(state => state.fetchRatings);
   const fetchFavorites = useFavoritesStore(state => state.fetchFavorites);
@@ -141,6 +143,7 @@ export const App: React.FC = () => {
   },[token]);
   return (
     <QueryClientProvider client={queryClient}>
+      <ProfileProvider>
       <BrowserRouter>
         <ScrollToTop />
         <LibraryBootstrap />
@@ -177,6 +180,7 @@ export const App: React.FC = () => {
                   </ProtectedRoute>
                 }
               />
+              <Route path="/perfil" element={<ProtectedRoute><ProfilePage /></ProtectedRoute>} />
               <Route path="/para-voce" element={<ProtectedRoute><RecommendationsPage /></ProtectedRoute>} />
               <Route path="/retrospectiva" element={<ProtectedRoute><RetrospectivePage /></ProtectedRoute>} />
               <Route path="/historico" element={<ProtectedRoute><HistoryPage /></ProtectedRoute>} />
@@ -239,6 +243,7 @@ export const App: React.FC = () => {
         </div>
         <Toaster position="bottom-right" richColors theme="dark" />
       </BrowserRouter>
+      </ProfileProvider>
     </QueryClientProvider>
   );
 };

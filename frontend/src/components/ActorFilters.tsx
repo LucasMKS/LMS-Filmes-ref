@@ -17,7 +17,8 @@ function CategoryPicker({filters,change,items,close}:Props & {close:()=>void}){
     for(const item of items)for(const id of item.genre_ids||[])result.set(id,(result.get(id)||0)+1);
     return result;
   },[items]);
-  const visible=categories.filter(id=>normalize(genres[id]).includes(normalize(search)));
+  const query=normalize(search);
+  const visible=categories.filter(id=>counts.has(id)&&normalize(genres[id]).includes(query));
   function toggle(id:number,positive:boolean){
     setInclude(prev=>positive && !prev.includes(id)?[...prev,id]:prev.filter(n=>n!==id));
     setExclude(prev=>!positive && !prev.includes(id)?[...prev,id]:prev.filter(n=>n!==id));
@@ -37,7 +38,7 @@ function CategoryPicker({filters,change,items,close}:Props & {close:()=>void}){
           <button className="ac-negative" aria-label={'Excluir '+genres[id]} aria-pressed={exclude.includes(id)}
             onClick={()=>toggle(id,false)}><Ban size={15}/>Excluir</button>
         </div>)}
-        {!visible.length&&<p>Nenhuma categoria encontrada.</p>}
+        {!visible.length&&<p>{query?'Nenhuma categoria encontrada.':'Não há categorias disponíveis nesta filmografia.'}</p>}
       </div>
       <div className="ac-end">
         <button onClick={()=>{setInclude([]);setExclude([]);}}>Limpar</button>

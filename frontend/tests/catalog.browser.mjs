@@ -29,6 +29,9 @@ try {
   let offline=false;
   let waitingForRecommendations;
   await page.route('**/*',route=>{
+    if(new URL(route.request().url()).pathname==='/api/rate/preferences') return route.fulfill({
+      json:{hiddenGenres:[],hideRated:false,hideHighlights:false,reduceMotion:false}
+    });
     const req=route.request(), u=new URL(req.url());
     if (u.origin==='https://www.youtube-nocookie.com' && u.pathname==='/embed/T01'){
       return route.fulfill({contentType:'text/html; charset=utf-8',body:'<p>Vídeo de teste</p>'});
@@ -126,20 +129,23 @@ try {
       await page.evaluate(()=>{
         window.folds=[];
         document.addEventListener('animationstart',ev=>{
-          if(ev.animationName==='lm-fold')window.folds.push(ev.target.className);
+          if(['lm-fold','lm-unfold'].includes(ev.animationName))window.folds.push(ev.target.className);
         });
       });
       await page.getByRole('button',{name:'Filtros'}).click();
-      await page.getByLabel('Gênero',{exact:true}).selectOption('18');
-      await expect(page.locator('.lm-highlights')).toHaveCount(0);
-      await page.getByRole('button',{name:'Limpar filtros'}).click();
-      await expect(page.locator('.lm-feature h1')).toBeVisible();
-      await page.waitForFunction(()=>window.folds.length===2);
-      assert.deepEqual(await page.evaluate(()=>window.folds),['lm-highlights closing','lm-highlights opening']);
+      for(const value of ['18','16','35']){
+        await page.getByLabel('Gênero',{exact:true}).selectOption(value);
+        await expect(page.locator('.lm-highlights')).toHaveCount(0);
+        await page.getByRole('button',{name:'Limpar filtros'}).click();
+        await expect(page.locator('.lm-feature h1')).toBeVisible();
+        await page.locator('.lm-highlights').evaluate(el=>Promise.all(el.getAnimations().map(a=>a.finished)));
+      }
+      assert.deepEqual(await page.evaluate(()=>window.folds),
+        Array(3).fill(['lm-highlights closing','lm-highlights opening']).flat());
       await page.emulateMedia({reducedMotion:'reduce'});
       await page.getByLabel('Gênero',{exact:true}).selectOption('18');
       await expect(page.locator('.lm-highlights')).toHaveCount(0);
-      assert.equal(await page.evaluate(()=>window.folds.length),2);
+      assert.equal(await page.evaluate(()=>window.folds.length),6);
       await page.emulateMedia({reducedMotion:'no-preference'});
     }
     await page.goto(origin+'/filmes');

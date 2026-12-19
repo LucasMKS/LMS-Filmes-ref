@@ -71,8 +71,8 @@ export interface TmdbProviderRegion {
   buy?: TmdbProvider[];
 }
 
-export type MovieCard = Pick<TmdbMovie, 'id'|'title'|'poster_path'|'release_date'|'vote_average'>;
-export type SerieCard = Pick<TmdbSerie, 'id'|'name'|'poster_path'|'backdrop_path'|'first_air_date'|'vote_average'>;
+export type MovieCard = Pick<TmdbMovie, 'id'|'title'|'poster_path'|'release_date'|'vote_average'|'genre_ids'>;
+export type SerieCard = Pick<TmdbSerie, 'id'|'name'|'poster_path'|'backdrop_path'|'first_air_date'|'vote_average'|'genre_ids'>;
 
 export interface TmdbMovie {
   id: number;

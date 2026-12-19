@@ -60,12 +60,17 @@ html:has(dialog[open]) { overflow:hidden }
 .lm-highlights > div { min-height:0; overflow:clip }
 @media(prefers-reduced-motion:no-preference) {
   .lm-highlights.closing { animation:lm-fold 170ms ease-in both }
-  .lm-highlights.opening { animation:lm-fold 190ms ease-out reverse both }
+  .lm-highlights.opening { animation:lm-unfold 190ms ease-out both }
+  @keyframes lm-unfold { from { grid-template-rows:0fr; opacity:0 } to { grid-template-rows:1fr; opacity:1 } }
   @keyframes lm-fold { from { grid-template-rows:1fr; opacity:1 } to { grid-template-rows:0fr; opacity:0 } }
   .lm-catalog .lm-options { animation:lm-reveal 135ms ease-out }
   @keyframes lm-reveal { from { opacity:0; transform:translateY(-3px) } }
 }
 @media(prefers-reduced-motion:reduce) { .lm-highlights.closing { display:none } }
+html.lm-reduce-motion *,html.lm-reduce-motion *::before,html.lm-reduce-motion *::after {
+  animation:none !important; transition:none !important; scroll-behavior:auto !important;
+}
+.lm-reduce-motion .lm-highlights.closing { display:none }
 .lm-highlights > div > section[aria-label="Última temporada aberta"] { padding:0; margin-bottom:20px }
 .lm-feature {
   position:relative; isolation:isolate; overflow:hidden; border-radius:24px;

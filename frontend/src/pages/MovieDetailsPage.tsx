@@ -1,3 +1,4 @@
+import { useProfile } from '../hooks/useProfile';
 import { useQuery } from '@tanstack/react-query';
 import { RatingModal, AddToListModal } from '../components/DeferredDialogs';
 import { Backdrop, CastRail, SummaryText, Poster, TitleIntro, Trailer } from '../components/DetailIntro';
@@ -46,12 +47,14 @@ export const MovieDetailsPage: React.FC = () => {
   const setMovieWatchlist = useWatchlistStore((state) => state.setMovieWatchlist);
 
   const [movie, setMovie] = useState<TmdbMovieDetail | null>(null);
-  const { data:recommendations = [] } = useQuery({
+  const {settings,allows}=useProfile();
+  const { data:suggestions = [] } = useQuery({
     queryKey:['recommendations','movie',movieId],
     enabled:!!movie,
     queryFn: async ({signal}) => (await movieApi.getRecommendations(movieId,signal)).data.results ?? [],
     retry:false,
   });
+  const recommendations=suggestions.filter(item=>allows(item)&&(!settings.hideRated||!movieRatings[item.id]));
   const [loading, setLoading] = useState(true);
 
   // User relations state

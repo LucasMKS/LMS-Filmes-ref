@@ -14,6 +14,9 @@ try {
   page.on('pageerror',e=>errors.push(e.message));
   let rejectLogin=true;
   await page.route('**/*',route=>{
+    if(new URL(route.request().url()).pathname==='/api/rate/preferences') return route.fulfill({
+      json:{hiddenGenres:[],hideRated:false,hideHighlights:false,reduceMotion:false}
+    });
     const req=route.request(),url=new URL(req.url()),path=url.pathname.replace(/^\/api/,'');
     if(req.resourceType()!=='document' && (req.headers().referer||'').includes('token=')) errors.push('Referência contém token');
     if(!['fetch','xhr'].includes(req.resourceType())){

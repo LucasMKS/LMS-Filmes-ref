@@ -1,3 +1,4 @@
+import { useProfile } from '../hooks/useProfile';
 import { ArrowLeft, Calendar, MapPin, ListPlus, ChevronUp } from 'lucide-react';
 import { LoadMore } from '../components/LoadMore';
 import { CatalogImage } from '../components/CatalogImage';
@@ -19,6 +20,7 @@ export const ActorDetailsPage: React.FC = () => {
   const { id } = useParams<{ id: string }>();
   const [expanded,setExpanded]=useState(false);
   const navigate = useNavigate();
+  const {settings,allows}=useProfile();
   const actorId = Number(id);
   const { isAuthenticated } = useAuthStore();
   const { movieRatings, serieRatings } = useUserRatingsStore();
@@ -80,12 +82,10 @@ export const ActorDetailsPage: React.FC = () => {
   }
 
   // Filter credits
-  const filteredCredits = credits?.cast?.filter((item) => {
-    if(!matchesCategories(item.genre_ids,filters))return false;
-    if (creditType === 'movie') return item.media_type === 'movie';
-    if (creditType === 'tv') return item.media_type === 'tv';
-    return true;
-  }) || [];
+  const visibleCredits = (credits?.cast||[]).filter(item=>
+    (creditType==='all'||item.media_type===creditType) && allows(item) &&
+    (!settings.hideRated||!(item.media_type==='tv'?serieRatings:movieRatings)[item.id]));
+  const filteredCredits = visibleCredits.filter(item=>matchesCategories(item.genre_ids,filters));
 
   return (
     <div className="lm-record">
@@ -177,7 +177,7 @@ export const ActorDetailsPage: React.FC = () => {
           </div>
 
           <div className="ac-tags ac-profile">
-            <CategoryTags items={credits?.cast||[]} filters={filters} change={update}/>
+            <CategoryTags items={visibleCredits} filters={filters} change={update}/>
             <SelectedCategories filters={filters} change={update}/>
           </div>
           {!filteredCredits.length&&<p className="lm-feedback">Nenhum título encontrado para esta seleção.</p>}

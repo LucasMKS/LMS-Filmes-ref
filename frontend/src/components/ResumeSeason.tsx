@@ -1,3 +1,4 @@
+import { useProfile } from '../hooks/useProfile';
 import { preferences } from '../utils/storage';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
@@ -26,6 +27,7 @@ export function ResumeSeason() {
 }
 
 function SeasonCard({ owner, id, season }: { owner: string | number; id: number; season: number }) {
+  const {allows}=useProfile();
   const [undo, setUndo] = useState<number>();
   const [pending, setPending] = useState(false);
   const query = useQuery({
@@ -40,6 +42,7 @@ function SeasonCard({ owner, id, season }: { owner: string | number; id: number;
       const episodes = details.data.episodes ?? [];
       const seen = new Set(history.data.filter(e => e.seasonNumber === season).map(e => e.episodeNumber));
       return {
+        genres:series.data.genres,
         title: series.data.name,
         count: episodes.filter(e => seen.has(e.episode_number)).length,
         total: episodes.length,
@@ -47,7 +50,7 @@ function SeasonCard({ owner, id, season }: { owner: string | number; id: number;
       };
     },
   });
-  if (!query.data || query.isError) return null;
+  if (!query.data || query.isError || !allows(query.data)) return null;
   const { title, count, total, next } = query.data;
   if (!total) return null;
   async function change(episode: number, remove: boolean) {

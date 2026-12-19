@@ -23,7 +23,8 @@ const server = await preview({
     middlewares.use('/api', (req,res)=>{
       res.setHeader('Content-Type','application/json');
       if(req.url.startsWith('/private')) res.statusCode=401;
-      const data=req.url.includes('/popular')?{total_pages:1,results:[]}:req.url.includes('recommendations')?
+      const data=req.url==='/rate/preferences'?{hiddenGenres:[],hideRated:false,hideHighlights:false,reduceMotion:false}:
+        req.url.includes('/popular')?{total_pages:1,results:[]}:req.url.includes('recommendations')?
         {items:[],references:[],popular:true,partial:false,nextPage:null,settings:{genres:{},feedback:[]}}:[];
       res.end(JSON.stringify(data));
     });

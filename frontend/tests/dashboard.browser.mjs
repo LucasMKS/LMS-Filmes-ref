@@ -35,6 +35,9 @@ try {
   page.setDefaultTimeout(7000);
   page.on('pageerror',error=>errors.push(error.message));
   await page.route('**/*',route=>{
+    if(new URL(route.request().url()).pathname==='/api/rate/preferences') return route.fulfill({
+      json:{hiddenGenres:[],hideRated:false,hideHighlights:false,reduceMotion:false}
+    });
     const req=route.request(),url=new URL(req.url());
     if(url.hostname==='image.tmdb.org'){
       const i=Number(url.pathname.split('/').at(-1)[0])||0;
@@ -128,7 +131,8 @@ try {
   await page.reload();
   await expect(main.getByRole('button',{name:/Acompanhando/})).toHaveAttribute('aria-pressed','true');
   await page.getByRole('button',{name:'Menu da conta'}).click();
-  await page.locator('.lm-account-dropdown').getByRole('link',{name:'Estatísticas'}).click();
+  await page.locator('.lm-account-dropdown').getByRole('link',{name:'Perfil',exact:true}).click();
+  await main.getByRole('link',{name:'Estatísticas',exact:true}).click();
   await expect(page.locator('.ds-ring strong')).toHaveText('280');
   failure=true;
   await main.getByRole('button',{name:'Atualizar estatísticas'}).click();
@@ -145,7 +149,8 @@ try {
   await page.setViewportSize({width:320,height:620});
   await main.getByRole('link',{name:'Explorar filmes'}).click();
   await page.getByRole('button',{name:'Mais',exact:true}).click();
-  await page.getByRole('dialog').getByRole('link',{name:'Estatísticas'}).click();
+  await page.getByRole('dialog').getByRole('link',{name:'Perfil',exact:true}).click();
+  await main.getByRole('link',{name:'Estatísticas',exact:true}).click();
   await expect(main.getByRole('heading',{level:1})).toHaveText('Estatísticas');
   noHistory=false;
   await checkHistory({page,origin,expect,requests,titles});

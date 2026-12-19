@@ -1,3 +1,4 @@
+import { useProfile } from '../hooks/useProfile';
 import { useEffect, useRef, useState } from 'react';
 import { EyeOff, RotateCcw, SlidersHorizontal, ThumbsDown, ThumbsUp, X } from 'lucide-react';
 import { toast } from 'sonner';
@@ -16,6 +17,7 @@ interface Props {
 }
 
 export default function RecommendationDialog({type,target,settings,onHide,saved,close}:Props) {
+  const {blocked}=useProfile();
   const ref=useRef<HTMLDialogElement>(null);
   const [levels,setLevels]=useState(settings.genres);
   const [tab,setTab]=useState<'genres'|'feedback'>('genres');
@@ -68,8 +70,9 @@ export default function RecommendationDialog({type,target,settings,onHide,saved,
         </div>
         {tab==='genres'?<>
           <p>As escolhas valem para {category.toLowerCase()} em todos os seus dispositivos. “Mostrar menos” limita a 1 em 10 na seleção geral. “Não recomendar” também exclui títulos que combinam gêneros.</p>
+          {genreOptions[type].some(blocked)&&<p>As categorias ocultas no perfil também ficam fora das sugestões.</p>}
           <div className="rp-list" key="genres">
-            {genreOptions[type].map(id=><label key={id}>
+            {genreOptions[type].filter(id=>!blocked(id)).map(id=><label key={id}>
               <span>{genres[id]}</span>
               <select aria-label={genres[id]} value={levels[id]||'normal'} disabled={busy}
                 onChange={e=>setLevels(prev=>({...prev,[id]:e.target.value as GenreLevel}))}>

@@ -121,7 +121,8 @@ export async function checkHistory({page,origin,expect,requests,titles}) {
   await expect(main).toContainText('Seu histórico começa aqui');
   await main.getByRole('link',{name:'Estatísticas'}).click();
   await page.getByRole('button',{name:'Mais',exact:true}).click();
-  await page.getByRole('dialog').getByRole('link',{name:'Histórico',exact:true}).click();
+  await page.getByRole('dialog').getByRole('link',{name:'Perfil',exact:true}).click();
+  await main.getByRole('link',{name:'Histórico',exact:true}).click();
   await expect(main).toContainText('Seu histórico começa aqui');
   console.log('OK histórico, 10 larguras, filtros, episódios, paginação, recuperação, 1 consulta na entrada, '+bytes+' bytes gzip exclusivos');
 }

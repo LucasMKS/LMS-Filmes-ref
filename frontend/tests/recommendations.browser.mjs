@@ -50,6 +50,9 @@ try {
   page.setDefaultTimeout(7000);
   page.on('pageerror',e=>errors.push(e.message));
   await page.route('**/*',route=>{
+    if(new URL(route.request().url()).pathname==='/api/rate/preferences') return route.fulfill({
+      json:{hiddenGenres:[],hideRated:false,hideHighlights:false,reduceMotion:false}
+    });
     const req=route.request(),url=new URL(req.url());
     if(url.hostname==='image.tmdb.org')return route.fulfill({contentType:'image/svg+xml',body:art(url.pathname)});
     if(url.origin!==origin||req.resourceType()==='eventsource')return route.abort();

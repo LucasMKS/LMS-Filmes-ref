@@ -28,6 +28,9 @@ try {
   let rating = 8;
   let failOnce = true;
   await page.route('**/*', async route => {
+    if(new URL(route.request().url()).pathname==='/api/rate/preferences') return route.fulfill({
+      json:{hiddenGenres:[],hideRated:false,hideHighlights:false,reduceMotion:false}
+    });
     const req = route.request();
     const url = new URL(req.url());
     if (!['fetch', 'xhr'].includes(req.resourceType())) {

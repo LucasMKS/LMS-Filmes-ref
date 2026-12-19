@@ -1,3 +1,4 @@
+import { useProfile } from '../hooks/useProfile';
 import { ArrowLeft, Trash2, Users, Search, Plus, BookmarkX } from 'lucide-react';
 import { LoadMore } from '../components/LoadMore';
 import { mapLimited } from '../utils/parallel';
@@ -29,9 +30,12 @@ export const ListDetailsPage: React.FC = () => {
   const [loading, setLoading] = useState(true);
 
   // Loaded items
-  const [loadedMedia, setLoadedMedia] = useState<
-    { id: number; type: 'movie' | 'serie'; title: string; poster: string | null; voteAverage: number; date?: string }[]
+  const {settings,allows,loading:reading}=useProfile();
+  const needsGenres=settings.hiddenGenres.length>0;
+  const [allMedia, setLoadedMedia] = useState<
+    { id: number; type: 'movie' | 'serie'; title: string; poster: string | null; voteAverage: number; date?: string; genre_ids?:number[] }[]
   >([]);
+  const loadedMedia=useMemo(()=>allMedia.filter(allows),[allMedia,allows]);
   const [loadedActors, setLoadedActors] = useState<TmdbPerson[]>([]);
 
   // Search & Filter inside list
@@ -49,9 +53,9 @@ export const ListDetailsPage: React.FC = () => {
   useEffect(()=>{setVisible(24);},[typeFilter,minRating,sortBy,searchQuery]);
   useEffect(() => {
     const controller=new AbortController();
-    if (listId) void loadList(controller);
+    if (listId && !reading) void loadList(controller);
     return ()=>controller.abort();
-  }, [listId, isActorList]);
+  }, [listId, isActorList, reading, needsGenres]);
 
   // Debounced search for Quick Add
   useEffect(() => {
@@ -76,8 +80,8 @@ export const ListDetailsPage: React.FC = () => {
             serieApi.search(addItemSearchQuery.trim(),1,signal).catch(() => ({ data: { results: [] } })),
           ]);
 
-          const moviesList = (moviesRes.data?.results || []).slice(0, 5).map((m: any) => ({
-            id: m.id,
+          const moviesList = (moviesRes.data?.results || []).filter(allows).slice(0, 5).map((m: any) => ({
+            id: m.id, genre_ids:m.genre_ids,
             type: 'movie' as const,
             title: m.title,
             posterPath: m.poster_path || null,
@@ -86,8 +90,8 @@ export const ListDetailsPage: React.FC = () => {
             releaseYear: m.release_date ? calendarYear(m.release_date) : undefined,
           }));
 
-          const seriesList = (seriesRes.data?.results || []).slice(0, 5).map((s: any) => ({
-            id: s.id,
+          const seriesList = (seriesRes.data?.results || []).filter(allows).slice(0, 5).map((s: any) => ({
+            id: s.id, genre_ids:s.genre_ids,
             type: 'serie' as const,
             title: s.name,
             posterPath: s.poster_path || null,
@@ -106,7 +110,7 @@ export const ListDetailsPage: React.FC = () => {
     }, 400);
 
     return () => { clearTimeout(timer); controller.abort(); };
-  }, [addItemSearchQuery, isActorList]);
+  }, [addItemSearchQuery, isActorList, allows]);
 
   const loadList = async (controller:AbortController) => {
     const {signal}=controller;
@@ -136,7 +140,7 @@ export const ListDetailsPage: React.FC = () => {
           const type = (item.mediaType || item.type || '').toLowerCase();
           const id = Number(item.mediaId || item.id);
           const poster = item.posterPath ?? item.poster_path ?? null;
-          return {item, id, isMovie:type==='movie', poster, complete:!!(item.title && poster)};
+          return {item, id, isMovie:type==='movie', poster, complete:!needsGenres && !!(item.title && poster)};
         });
         const missing = entries.filter(entry=>!entry.complete);
         const cards = await libraryCards(
@@ -151,7 +155,7 @@ export const ListDetailsPage: React.FC = () => {
           const serie = complete ? undefined : (isMovie ? cards.fallbackSeries[id] : cards.seriesBatch[id]);
           const type = movie || (!serie && isMovie) ? 'movie' : 'serie';
           return {
-            id, type,
+            id, type, genre_ids:movie?.genre_ids || serie?.genre_ids,
             title: movie?.title || serie?.name || item.title || (isMovie?'Filme #':'Série #')+id,
             poster: movie?.poster_path ?? serie?.poster_path ?? poster,
             voteAverage: movie?.vote_average ?? serie?.vote_average ?? item.voteAverage ?? item.vote_average ?? 0,
@@ -167,7 +171,7 @@ export const ListDetailsPage: React.FC = () => {
   };
 
   const handleToggleAddMedia = async (item: any) => {
-    const isAlreadyIn = loadedMedia.some((m) => m.id === item.id && m.type === item.type);
+    const isAlreadyIn = allMedia.some((m) => m.id === item.id && m.type === item.type);
     if (isAlreadyIn) {
       await handleRemoveMediaItem(item.id, item.type);
     } else {
@@ -186,7 +190,7 @@ export const ListDetailsPage: React.FC = () => {
             id: item.id,
             type: item.type,
             title: item.title,
-            poster: item.posterPath,
+            poster: item.posterPath, genre_ids:item.genre_ids,
             voteAverage: item.voteAverage || 0,
             date: item.releaseYear,
           },

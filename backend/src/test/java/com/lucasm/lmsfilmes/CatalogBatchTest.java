@@ -25,6 +25,13 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class CatalogBatchTest {
     private final ObjectMapper json = new ObjectMapper();
 
+    @Test void cardsIncludeGenresFromDetailsOrCatalog() throws Exception {
+        var movie = json.readValue("{\"id\":1,\"genres\":[{\"id\":16}]}",TmdbDTO.class);
+        var serie = json.readValue("{\"id\":2,\"genre_ids\":[18,10765]}",SeriesDTO.class);
+        assertEquals(List.of(16),CatalogCard.movie(movie).genre_ids());
+        assertEquals(List.of(18,10765),CatalogCard.serie(serie).genre_ids());
+    }
+
     @Test void lookupOnceAndReportOnlyTransientFailures() {
         AtomicInteger calls = new AtomicInteger();
         var result = CatalogBatch.load(List.of("1","2","3","1"), id -> {

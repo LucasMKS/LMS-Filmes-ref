@@ -1,3 +1,4 @@
+import { useProfile } from '../hooks/useProfile';
 import { LoadMore } from '../components/LoadMore';
 import { RatingModal, EpisodeRatingModal } from '../components/DeferredDialogs';
 import { LibraryHeader } from '../components/LibraryHeader';
@@ -53,9 +54,13 @@ export const RatingsPage: React.FC = () => {
 
   const { matchedMediaKeys, matchedActorNames, searchingActors } = useActorMediaSearch(searchQuery);
 
-  const [movieRatings, setMovieRatings] = useState<(RatingMovieResponse & { details?: MovieCard })[]>([]);
-  const [serieRatings, setSerieRatings] = useState<(RatingSerieResponse & { details?: SerieCard })[]>([]);
-  const [rawEpisodes, setRawEpisodes] = useState<EnrichedEpisodeRating[]>([]);
+  const [allMovies, setMovieRatings] = useState<(RatingMovieResponse & { details?: MovieCard })[]>([]);
+  const [allSeries, setSerieRatings] = useState<(RatingSerieResponse & { details?: SerieCard })[]>([]);
+  const [allEpisodes, setRawEpisodes] = useState<EnrichedEpisodeRating[]>([]);
+  const {allows}=useProfile();
+  const movieRatings=useMemo(()=>allMovies.filter(item=>allows(item.details)),[allMovies,allows]);
+  const serieRatings=useMemo(()=>allSeries.filter(item=>allows(item.details)),[allSeries,allows]);
+  const rawEpisodes=useMemo(()=>allEpisodes.filter(item=>allows(item.serieDetails)),[allEpisodes,allows]);
   const [seasons, setSeasons] = useState<Record<string,SeasonDetail>>({});
   const [requestingEpisodes, setRequestingEpisodes] = useState(false);
   const episodeRatings = useMemo(() => rawEpisodes.map(item => ({

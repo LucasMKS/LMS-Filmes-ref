@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.lucasm.lmsfilmes.core.exception.InputValidationException;
 import com.lucasm.lmsfilmes.core.exception.ResourceNotFoundException;
 import com.lucasm.lmsfilmes.modules.auth.service.AuthService;
+import com.lucasm.lmsfilmes.modules.rating.dto.ProfileSettings;
 import com.lucasm.lmsfilmes.modules.rating.dto.RecommendationSettings;
 import com.lucasm.lmsfilmes.modules.rating.dto.RecommendationSettings.Reaction;
 import lombok.RequiredArgsConstructor;
@@ -36,12 +37,42 @@ public class RecommendationPreferences {
         };
     }
 
+    private long account(String email) {
+        Long uid = auth.getUserIdByIdentifier(email);
+        if (uid == null) throw new ResourceNotFoundException("Conta não encontrada");
+        return uid;
+    }
+
+    public ProfileSettings profile(String email) {
+        return profile(account(email));
+    }
+
+    ProfileSettings profile(long uid) {
+        return read(uid, "global", ProfileSettings.class, ProfileSettings.DEFAULT);
+    }
+
+    @Transactional
+    public ProfileSettings profile(String email, ProfileSettings input) {
+        var ids = input.hiddenGenres();
+        if (ids == null || ids.size() > MOVIE.size()+SERIES.size()
+                || ids.stream().anyMatch(id -> id == null || (!MOVIE.contains(id) && !SERIES.contains(id)))) {
+            throw new InputValidationException("Categoria inválida.");
+        }
+        var normalized = new ProfileSettings(ids.stream().distinct().sorted().toList(),
+                input.hideRated(), input.hideHighlights(), input.reduceMotion());
+        return store(email, "global", uid -> normalized);
+    }
+
     RecommendationSettings read(long uid, String type) {
+        return read(uid, type, RecommendationSettings.class, RecommendationSettings.EMPTY);
+    }
+
+    private <T> T read(long uid, String type, Class<T> format, T fallback) {
         var values = db.queryForList("select settings from recommendation_profiles where profile_key=?",
                 String.class, uid + ":" + type);
-        if (values.isEmpty()) return RecommendationSettings.EMPTY;
+        if (values.isEmpty()) return fallback;
         try {
-            return mapper.readValue(values.getFirst(), RecommendationSettings.class);
+            return mapper.readValue(values.getFirst(), format);
         } catch (JsonProcessingException ex) {
             throw new IllegalStateException("Não foi possível carregar as preferências.", ex);
         }
@@ -86,11 +117,14 @@ public class RecommendationPreferences {
     }
 
     private RecommendationSettings save(String email, String type, UnaryOperator<RecommendationSettings> update) {
-        Long uid = auth.getUserIdByIdentifier(email);
-        if (uid == null) throw new ResourceNotFoundException("Conta não encontrada");
+        return store(email, type, uid -> update.apply(read(uid,type)));
+    }
+
+    private <T> T store(String email, String type, java.util.function.LongFunction<T> build) {
+        long uid = account(email);
         // Serializa inclusive a primeira gravação. Uma reação não deve apagar uma edição dos gêneros.
         db.queryForObject("select id from users where id=? for update", Long.class, uid);
-        var settings = update.apply(read(uid,type));
+        var settings = build.apply(uid);
         String key = uid + ":" + type;
         try {
             String json = mapper.writeValueAsString(settings);

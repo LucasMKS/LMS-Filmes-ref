@@ -1,3 +1,4 @@
+import { useProfile } from '../hooks/useProfile';
 import { CatalogImage } from './CatalogImage';
 import { useRef, useState } from 'react';
 import { ArrowLeft, ChevronLeft, ChevronRight, Film, Star, Tv, X } from 'lucide-react';
@@ -87,10 +88,11 @@ export function SummaryText({ text, compact=false }: {text:string; compact?:bool
 }
 
 export function CastRail({ cast }: {cast:TmdbCast[]}) {
+  const {reduceMotion}=useProfile();
   const rail=useRef<HTMLDivElement>(null);
   function move(direction:number) {
     const el=rail.current;
-    if(el) el.scrollBy({left:direction*el.clientWidth*.85,behavior:window.matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'});
+    if(el) el.scrollBy({left:direction*el.clientWidth*.85,behavior:reduceMotion()?'instant':'smooth'});
   }
   return <section className="lm-people" aria-label="Elenco principal">
     <header>

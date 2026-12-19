@@ -2,6 +2,7 @@ package com.lucasm.lmsfilmes.modules.rating.controller;
 
 import com.lucasm.lmsfilmes.core.exception.InputValidationException;
 import com.lucasm.lmsfilmes.modules.rating.dto.RecommendationPageDTO;
+import com.lucasm.lmsfilmes.modules.rating.dto.ProfileSettings;
 import com.lucasm.lmsfilmes.modules.rating.service.RecommendationService;
 import com.lucasm.lmsfilmes.modules.rating.dto.RecommendationSettings;
 import com.lucasm.lmsfilmes.modules.rating.service.RecommendationPreferences;
@@ -22,6 +23,18 @@ import java.util.Map;
 public class RecommendationController {
     private final RecommendationService recommendations;
     private final RecommendationPreferences preferences;
+
+    @GetMapping("/rate/preferences")
+    public ResponseEntity<ProfileSettings> profile(Authentication account) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                .body(preferences.profile(account.getName()));
+    }
+
+    @PutMapping("/rate/preferences")
+    public ResponseEntity<ProfileSettings> updateProfile(Authentication account, @RequestBody ProfileSettings input) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                .body(preferences.profile(account.getName(),input));
+    }
 
     @PutMapping("/rate/recommendations/genres")
     public ResponseEntity<RecommendationSettings> genres(Authentication account, @RequestParam String type,

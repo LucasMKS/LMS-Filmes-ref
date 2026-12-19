@@ -33,7 +33,7 @@ self.addEventListener('activate', event => {
 
 // Somente navegações do app. API, streaming, formulários e recuperação de senha
 // continuam sob controle do navegador. Nenhuma resposta de usuário é armazenada.
-const pages = /^\/(?:(?:filmes|series|atores|listas)(?:\/.*)?|watchlist|favoritos|para-voce|retrospectiva|historico|estatisticas|dashboard|avaliados|login|cadastro)?\/?$/;
+const pages = /^\/(?:(?:filmes|series|atores|listas)(?:\/.*)?|watchlist|perfil|favoritos|para-voce|retrospectiva|historico|estatisticas|dashboard|avaliados|login|cadastro)?\/?$/;
 self.addEventListener('fetch', event => {
   const request = event.request;
   if (request.method !== 'GET') return;

@@ -32,6 +32,9 @@ try {
   await page.context().addCookies([{name:'auth_token',value:'fake.test',url:origin}]);
   await page.addInitScript(()=>localStorage.setItem('user_data', JSON.stringify({id:7,name:'Lucas',nickname:'Lucas'})));
   await page.route('**/*',async route=>{
+    if(new URL(route.request().url()).pathname==='/api/rate/preferences') return route.fulfill({
+      json:{hiddenGenres:[],hideRated:false,hideHighlights:false,reduceMotion:false}
+    });
     const req=route.request(),url=new URL(req.url()),path=url.pathname.replace(/^\/api/,'');
     if(!['xhr','fetch'].includes(req.resourceType())){
       if(url.origin===origin && !url.pathname.startsWith('/api') && req.resourceType()!=='eventsource')return route.continue();
