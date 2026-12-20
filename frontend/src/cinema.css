@@ -704,3 +704,29 @@ footer .lm-install { display:flex; align-items:center; gap:8px; flex:none; min-h
 .lm-stats-link:hover,.lm-ratings-tags button:hover { background:#ffbe5426 }
 .lm-ratings-tags { display:flex; flex-wrap:wrap; gap:8px; margin:-8px 0 20px }
 @media (max-width:480px) { .lm-stats-link { flex:1 } }
+
+/* Biblioteca */
+.lb-wait { display:grid; gap:16px; color:var(--lm-muted); font-size:14px }
+.lb-wait .lm-loading { border:1px solid var(--lm-line); background:linear-gradient(130deg,var(--lm-card),#22252f) }
+.lb-notice,.lb-empty { border:1px solid var(--lm-line); border-radius:18px; color:var(--lm-muted); background:var(--lm-card) }
+.lb-notice { display:flex; flex-wrap:wrap; align-items:center; gap:8px 14px; padding:12px 18px; margin:16px 0 24px; font-size:14px }
+.lb-notice>span { flex:1 1 220px }
+.lb-notice>svg,.lb-empty>svg { color:var(--lm-gold) }
+.lb-empty { display:grid; justify-items:center; text-align:center; padding:clamp(28px,5vw,56px) 18px; gap:10px }
+.lb-empty h2 { color:var(--lm-text); margin-top:6px; font-size:clamp(19px,2.5vw,24px); line-height:1.25; font-weight:700; letter-spacing:-.025em }
+.lb-empty p { max-width:400px; font-size:15px; line-height:1.55 }
+.lb-empty a,.lb-empty button,.lb-notice button { display:inline-flex; gap:8px; align-items:center; justify-content:center; min-height:44px; font-weight:650; font-size:14px; color:var(--lm-gold); padding:9px 16px; border-radius:12px; background:#ffc05813 }
+.lb-empty :is(button,a) { margin-top:8px }
+.lb-empty :is(button,a):hover,.lb-notice button:hover { background:#ffc05821 }
+.lm-library-tools button[data-filtered=true] { color:var(--lm-gold); border-color:#775c34 }
+#conteudo :is(a,button,input,select,textarea):focus-visible { outline:2px solid var(--lm-gold); outline-offset:3px }
+#conteudo :is(a,button,input,select,textarea) { scroll-margin-block:86px }
+@media (max-width:560px) {
+  .lb-notice { padding:16px }
+  .lb-notice>span { flex-basis:70% }
+  .lb-notice button { width:100% }
+}
+@media (prefers-reduced-motion:no-preference) {
+  .lm-lib-options:not([hidden]),.lb-empty,.lb-notice,.lm-options { animation:lb-in 150ms ease-out }
+  @keyframes lb-in { from { opacity:0; transform:translateY(-4px) } to { opacity:1; transform:translateY(0) } }
+}

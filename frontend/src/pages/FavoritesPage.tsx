@@ -1,7 +1,9 @@
+import { EmptyLibrary, LoadingGrid, LoadNotice, type LoadIssue } from '../components/LibraryState';
+import { usePageLimit } from '../hooks/usePagePosition';
+import { useLibraryFilters } from '../hooks/useLibraryFilters';
 import { useProfile } from '../hooks/useProfile';
 import { LoadMore } from '../components/LoadMore';
-import { LibraryHeader, MediaFilters, type ReleaseFilter, type MinRatingFilter, type SortOption } from '../components/LibraryHeader';
-import { preferences } from '../utils/storage';
+import { LibraryHeader, MediaFilters } from '../components/LibraryHeader';
 import React, { useState, useEffect, useMemo } from 'react';
 import { favoriteApi, movieApi, serieApi } from '../services/api';
 import { MovieCard, SerieCard } from '../types';
@@ -10,7 +12,6 @@ import { useUserRatingsStore } from '../store/useUserRatingsStore';
 import { useActorMediaSearch } from '../hooks/useActorMediaSearch';
 import { getReleaseTimestamp, isMediaReleased } from '../utils/mediaFilters';
 import { Film, Tv, X } from 'lucide-react';
-import { toast } from 'sonner';
 
 
 type FavoritedMovie = MovieCard & { _favoritedAt?: string; _favRowId?: number };
@@ -18,12 +19,10 @@ type FavoritedSerie = SerieCard & { _favoritedAt?: string; _favRowId?: number };
 
 export const FavoritesPage: React.FC = () => {
   const { movieRatings, serieRatings } = useUserRatingsStore();
-  const [activeTab, setActiveTab] = useState<'movies' | 'series'>('movies');
-  const [searchQuery, setSearchQuery] = useState('');
-  const [releaseFilter, setReleaseFilter] = useState<ReleaseFilter>('all');
-  const [minRating, setMinRating] = useState<MinRatingFilter>('all');
-  const [sortBy, setSortBy] = useState<SortOption>('added-desc');
-  const [visibleLimit, setVisibleLimit] = useState(24);
+  const {tab,searchQuery,setSearchQuery,releaseFilter,setReleaseFilter,minRating,setMinRating,
+    sortBy,setSortBy,viewMode,handleViewModeChange,resetFilters}=useLibraryFilters('favoritos');
+  const activeTab=tab==='series'?'series':'movies';
+  const [visibleLimit, setVisibleLimit] = usePageLimit(24);
 
   const { matchedMediaKeys, matchedActorNames, searchingActors } = useActorMediaSearch(searchQuery);
 
@@ -33,27 +32,16 @@ export const FavoritesPage: React.FC = () => {
   const favoriteMovies=useMemo(()=>allMovies.filter(allows),[allMovies,allows]);
   const favoriteSeries=useMemo(()=>allSeries.filter(allows),[allSeries,allows]);
   const [loading, setLoading] = useState(true);
-
-  const [viewMode, setViewMode] = useState<'split' | 'unified'>('split');
-
+  const [issue,setIssue]=useState<LoadIssue>();
+  const [attempt,retry]=useState(0);
   useEffect(() => {
-    const saved = preferences.getItem('lms_favoritos_view_mode');
-    if (saved === 'split' || saved === 'unified') {
-      setViewMode(saved);
-    }
+    setLoading(true);
+    setIssue(undefined);
     const controller = new AbortController();
     void loadFavorites(controller.signal);
     return () => controller.abort();
-  }, []);
+  }, [attempt]);
 
-  const handleViewModeChange = (mode: 'split' | 'unified') => {
-    setViewMode(mode);
-    preferences.setItem('lms_favoritos_view_mode', mode);
-  };
-
-  useEffect(() => {
-    setVisibleLimit(24);
-  }, [searchQuery, activeTab, viewMode, releaseFilter, minRating, sortBy]);
 
   const loadFavorites = async (signal:AbortSignal) => {
     try {
@@ -72,7 +60,7 @@ export const FavoritesPage: React.FC = () => {
       ]);
       if (signal.aborted) return;
       if (moviesBatchRes.failed.size || seriesBatchRes.failed.size) {
-        toast.warning('Alguns títulos não carregaram. Tente novamente.');
+        setIssue('partial');
       }
       const moviesBatch = moviesBatchRes.data || {};
       const seriesBatch = seriesBatchRes.data || {};
@@ -130,7 +118,7 @@ export const FavoritesPage: React.FC = () => {
       setFavoriteSeries(loadedSeries);
 
     } catch {
-      if (!signal.aborted) toast.error('Erro ao carregar favoritos');
+      if (!signal.aborted) setIssue('failed');
     } finally {
       if (!signal.aborted) setLoading(false);
     }
@@ -142,12 +130,6 @@ export const FavoritesPage: React.FC = () => {
     sortBy !== 'added-desc' ||
     searchQuery.trim().length > 0;
 
-  const resetFilters = () => {
-    setReleaseFilter('all');
-    setMinRating('all');
-    setSortBy('added-desc');
-    setSearchQuery('');
-  };
 
   const q = searchQuery.toLowerCase().trim();
   const minRatingNum = minRating === 'all' ? 0 : Number(minRating);
@@ -233,18 +215,21 @@ export const FavoritesPage: React.FC = () => {
           active={hasActiveFilters} reset={resetFilters}
           tabs={<>
             <button aria-pressed={viewMode==='split'} onClick={()=>handleViewModeChange('split')}>Todos</button>
-            <button aria-pressed={viewMode==='unified' && activeTab==='movies'} onClick={()=>{setActiveTab('movies');handleViewModeChange('unified');}}>Filmes ({filteredMovies.length})</button>
-            <button aria-pressed={viewMode==='unified' && activeTab==='series'} onClick={()=>{setActiveTab('series');handleViewModeChange('unified');}}>Séries ({filteredSeries.length})</button>
+            <button aria-pressed={viewMode==='unified' && activeTab==='movies'} onClick={()=>{handleViewModeChange('unified','filmes');}}>Filmes ({filteredMovies.length})</button>
+            <button aria-pressed={viewMode==='unified' && activeTab==='series'} onClick={()=>{handleViewModeChange('unified','series');}}>Séries ({filteredSeries.length})</button>
           </>}>
           <MediaFilters release={releaseFilter} onRelease={setReleaseFilter} rating={minRating} onRating={setMinRating}
             sort={sortBy} onSort={setSortBy}/>
         </LibraryHeader>
 
-        {loading ? (
-          <div className="flex items-center justify-center py-20">
-            <div className="w-10 h-10 border-4 border-pink-500 border-t-transparent rounded-full animate-spin" />
-          </div>
-        ) : viewMode === 'split' ? (
+        {!loading && issue==='partial' && <LoadNotice partial retry={()=>retry(n=>n+1)}/>}
+        {loading ? <LoadingGrid label="Carregando favoritos"/> :
+        issue==='failed' ? <LoadNotice retry={()=>retry(n=>n+1)}/> :
+        (viewMode==='split'?filteredMovies.length+filteredSeries.length:totalCount)===0 ? issue ? null :
+          <EmptyLibrary title="Sem favoritos nesta seleção" help="Use o coração na ficha de um filme ou série para guardá-lo aqui."
+            hidden={viewMode==='split'?!!(allMovies.length+allSeries.length):!!(activeTab==='movies'?allMovies.length:allSeries.length)}
+            clear={hasActiveFilters?resetFilters:undefined}/>
+        : viewMode === 'split' ? (
           /* MODO LADO A LADO (FILMES X SÉRIES) */
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
             {/* Coluna Filmes */}
@@ -331,23 +316,6 @@ export const FavoritesPage: React.FC = () => {
               <div className="lg:col-span-2 flex justify-center mt-4">
                 <LoadMore load={()=>setVisibleLimit(prev=>prev+24)} label={"Carregar mais favoritos ("+(Math.max(0, filteredMovies.length - visibleLimit) + Math.max(0, filteredSeries.length - visibleLimit))+" restantes)"}/>
               </div>
-            )}
-          </div>
-        ) : totalCount === 0 ? (
-          <div className="text-center py-20 bg-[#14141c]/40 rounded-2xl border border-white/[0.06]">
-            {activeTab === 'movies' && <Film className="w-12 h-12 text-zinc-600 mx-auto mb-3" />}
-            {activeTab === 'series' && <Tv className="w-12 h-12 text-zinc-600 mx-auto mb-3" />}
-            <h3 className="text-lg font-bold text-zinc-300">
-              {hasActiveFilters ? 'Nenhum resultado para os filtros aplicados' : 'Nenhum favorito encontrado nesta categoria'}
-            </h3>
-            {hasActiveFilters && (
-              <button
-                type="button"
-                onClick={resetFilters}
-                className="mt-4 px-4 py-2 rounded-xl bg-white/[0.08] hover:bg-white/[0.14] text-xs font-bold text-white transition-colors"
-              >
-                Limpar filtros
-              </button>
             )}
           </div>
         ) : (

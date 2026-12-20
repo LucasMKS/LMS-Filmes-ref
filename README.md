@@ -171,6 +171,10 @@ Acesse `/historico` por **Perfil → Histórico** ou por **Ver histórico** no p
 
 ## Biblioteca e notificações
 
+Os filtros da watchlist, dos favoritos, das avaliações, de Minhas listas e do conteúdo de cada lista ficam na URL. Recarregar a página mantém a seleção. A busca da biblioteca usa `q`, a ordenação usa `ordem` e a nota mínima do TMDB usa `tmdb`. O texto da busca fica visível em links compartilhados.
+
+Ao voltar de uma ficha, o navegador tenta restaurar a posição, o foco no cartão e o número de itens exibidos. Essa memória é limitada às últimas 50 visitas da aba e é descartada ao recarregar ou trocar de conta. A lista pode mudar se um título for removido ou se os dados forem atualizados.
+
 - Para montar cartões, a interface consulta `GET /movies/batch?view=card&ids=7,42` e `GET /series/batch?view=card&ids=7,42`. Cada lote aceita até 40 IDs. A resposta traz `items` por ID e uma lista `failed` de falhas temporárias. Sem `view=card`, a API continua retornando o mapa original com até 250 IDs.
 - O navegador reaproveita até 400 cartões públicos de cada tipo por cinco minutos em memória. Notas pessoais e vínculos com o LifeOS ficam fora desse cache. Na watchlist, a aba **Acompanhando** carrega as fichas ao abrir ou quando um filtro precisa delas.
 - Às 18h30 no horário do servidor, a Sessão Pipoca transmite apenas um número para o sorteio. Cada navegador com sessão ativa escolhe entre os filmes pendentes e sem avaliação da própria conta. Com categorias ocultas, o navegador confere até 40 candidatos em um único lote e dispensa o aviso se nenhum for elegível. O envio manual por `POST /notifications/broadcast` e seus aliases exige `ROLE_ADMIN`.

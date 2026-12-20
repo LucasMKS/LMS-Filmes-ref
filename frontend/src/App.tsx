@@ -1,3 +1,4 @@
+import { PagePosition } from './hooks/usePagePosition';
 import React, { useEffect } from 'react';
 import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -34,18 +35,6 @@ import { useWatchlistStore } from './store/useWatchlistStore';
 import Cookies from 'js-cookie';
 import { Film } from 'lucide-react';
 import { PageBoundary } from './components/PageBoundary';
-
-const ScrollToTop: React.FC = () => {
-  const { pathname } = useLocation();
-
-  useEffect(() => {
-    // Reset any locked body overflow from unmounted modals
-    document.body.style.overflow = '';
-    window.scrollTo(0, 0);
-  }, [pathname]);
-
-  return null;
-};
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -145,7 +134,7 @@ export const App: React.FC = () => {
     <QueryClientProvider client={queryClient}>
       <ProfileProvider>
       <BrowserRouter>
-        <ScrollToTop />
+        <PagePosition />
         <LibraryBootstrap />
         <div className="min-h-screen flex flex-col bg-zinc-950 text-zinc-100 selection:bg-amber-500/30 selection:text-amber-300 font-sans antialiased w-full max-w-full overflow-x-hidden">
           <Navbar />

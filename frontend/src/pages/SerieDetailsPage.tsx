@@ -85,7 +85,6 @@ export const SerieDetailsPage: React.FC = () => {
         checkUserStatus();
       }
     }
-    window.scrollTo(0, 0);
     const refresh = () => { if (isAuthenticated && !document.hidden) void checkUserStatus(); };
     document.addEventListener('visibilitychange', refresh);
     return () => {

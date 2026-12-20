@@ -1,3 +1,6 @@
+import { EmptyLibrary, LoadingGrid, LoadNotice, type LoadIssue } from '../components/LibraryState';
+import { usePageLimit } from '../hooks/usePagePosition';
+import { useLibraryParams } from '../hooks/useLibraryFilters';
 import { useProfile } from '../hooks/useProfile';
 import { ArrowLeft, Trash2, Users, Search, Plus, BookmarkX } from 'lucide-react';
 import { LoadMore } from '../components/LoadMore';
@@ -28,6 +31,9 @@ export const ListDetailsPage: React.FC = () => {
   const [mediaList, setMediaList] = useState<CustomList | null>(null);
   const [actorList, setActorList] = useState<ActorList | null>(null);
   const [loading, setLoading] = useState(true);
+  const [issue,setIssue]=useState<LoadIssue>();
+  const [attempt,retry]=useState(0);
+  const reload=()=>retry(n=>n+1);
 
   // Loaded items
   const {settings,allows,loading:reading}=useProfile();
@@ -39,23 +45,24 @@ export const ListDetailsPage: React.FC = () => {
   const [loadedActors, setLoadedActors] = useState<TmdbPerson[]>([]);
 
   // Search & Filter inside list
-  const [searchQuery, setSearchQuery] = useState('');
-  const [typeFilter, setTypeFilter] = useState<'all' | 'movie' | 'serie'>('all');
-  const [minRating, setMinRating] = useState<number>(0);
-  const [sortBy, setSortBy] = useState<'default' | 'rating_desc' | 'rating_asc' | 'date_desc' | 'title_asc'>('default');
+  const {choice,update,searchQuery,setSearchQuery}=useLibraryParams();
+  const typeFilter=choice('tipo',['all','movie','serie']);
+  const minRating=Number(choice('tmdb',['0','5','6','7','8']));
+  const sortBy=choice('ordem',['default','rating_desc','rating_asc','date_desc','title_asc']);
+  const resetFilters=()=>update({q:null,tipo:null,tmdb:null,ordem:null});
 
   // Quick Add search state
   const [addItemSearchQuery, setAddItemSearchQuery] = useState('');
   const [addItemSearchResults, setAddItemSearchResults] = useState<any[]>([]);
   const [isSearchingAddItem, setIsSearchingAddItem] = useState(false);
 
-  const [visible,setVisible]=useState(24);
-  useEffect(()=>{setVisible(24);},[typeFilter,minRating,sortBy,searchQuery]);
+  const [visible,setVisible]=usePageLimit(24);
   useEffect(() => {
     const controller=new AbortController();
-    if (listId && !reading) void loadList(controller);
+    if (!Number.isSafeInteger(listId)||listId<=0){setIssue('failed');setLoading(false);}
+    else if (!reading) void loadList(controller);
     return ()=>controller.abort();
-  }, [listId, isActorList, reading, needsGenres]);
+  }, [listId, isActorList, reading, needsGenres, attempt]);
 
   // Debounced search for Quick Add
   useEffect(() => {
@@ -115,6 +122,7 @@ export const ListDetailsPage: React.FC = () => {
   const loadList = async (controller:AbortController) => {
     const {signal}=controller;
     setLoading(true);
+    setIssue(undefined);
     setLoadedMedia([]);
     try {
       if (isActorList) {
@@ -149,7 +157,7 @@ export const ListDetailsPage: React.FC = () => {
           signal,
         );
         if (signal.aborted) return;
-        if (cards.partial) toast.warning('Alguns detalhes não carregaram. Tente novamente.');
+      if (cards.partial) setIssue('partial');
         setLoadedMedia(entries.map(({item,id,isMovie,poster,complete})=>{
           const movie = complete ? undefined : (isMovie ? cards.moviesBatch[id] : cards.fallbackMovies[id]);
           const serie = complete ? undefined : (isMovie ? cards.fallbackSeries[id] : cards.seriesBatch[id]);
@@ -164,7 +172,7 @@ export const ListDetailsPage: React.FC = () => {
         }));
       }
     } catch {
-      if (!signal.aborted) toast.error('Erro ao carregar lista');
+      if (!signal.aborted) setIssue('failed');
     } finally {
       if (!signal.aborted) setLoading(false);
     }
@@ -270,13 +278,10 @@ export const ListDetailsPage: React.FC = () => {
     });
   }, [loadedActors, searchQuery]);
 
-  if (loading) {
-    return (
-      <div className="min-h-screen flex items-center justify-center">
-        <div className="w-10 h-10 border-4 border-indigo-500 border-t-transparent rounded-full animate-spin" />
-      </div>
-    );
-  }
+  if (loading) return <div className="lm-wrap lm-library"><LoadingGrid label="Carregando lista"/></div>;
+  if (issue==='failed') return <div className="lm-wrap lm-library">
+    <LoadNotice retry={reload}/><button className="lm-filter" onClick={()=>navigate('/listas')}>Minhas listas</button>
+  </div>;
 
   const movieCount = loadedMedia.filter(item => item.type === 'movie').length;
   const seriesCount = loadedMedia.length - movieCount;
@@ -499,15 +504,15 @@ export const ListDetailsPage: React.FC = () => {
             {!isActorList && <>
               <div className="lm-switch">
                 {(['all','movie','serie'] as const).map((kind,i)=>
-                  <button key={kind} aria-pressed={typeFilter===kind} onClick={()=>setTypeFilter(kind)}>
+                  <button key={kind} aria-pressed={typeFilter===kind} onClick={()=>update({tipo:kind==='all'?null:kind})}>
                     {['Todos','Filmes','Séries'][i]}
                   </button>)}
               </div>
-              <select aria-label="Nota mínima no TMDB" value={minRating} onChange={e=>setMinRating(Number(e.target.value))}>
+              <select aria-label="Nota mínima no TMDB" value={minRating} onChange={e=>update({tmdb:Number(e.target.value)})}>
                 <option value={0}>Todas as notas</option>
                 {[8,7,6,5].map(n=><option key={n} value={n}>TMDB {n}+</option>)}
               </select>
-              <select aria-label="Ordenar lista" value={sortBy} onChange={e=>setSortBy(e.target.value as typeof sortBy)}>
+              <select aria-label="Ordenar lista" value={sortBy} onChange={e=>update({ordem:e.target.value==='default'?null:e.target.value})}>
                 <option value="default">Ordem da lista</option>
                 <option value="rating_desc">Maior nota</option>
                 <option value="rating_asc">Menor nota</option>
@@ -517,35 +522,16 @@ export const ListDetailsPage: React.FC = () => {
             </>}
             {(searchQuery || minRating>0 || typeFilter!=='all' || sortBy!=='default') &&
               <button className="lm-reset-list" onClick={()=>{
-                setSearchQuery('');setTypeFilter('all');setMinRating(0);setSortBy('default');
+                resetFilters();
               }}>Limpar filtros</button>}
           </div>}
 
-        {/* Content */}
+        {issue==='partial'&&<LoadNotice partial retry={reload}/>}
         {!isActorList ? (
           filteredMedia.length === 0 ? (
-            <div className="text-center py-16 bg-zinc-900/20 rounded-2xl border border-zinc-800">
-              <BookmarkX className="w-10 h-10 text-zinc-600 mx-auto mb-2" />
-              <p className="text-sm text-zinc-400">
-                {loadedMedia.length === 0
-                  ? 'Esta lista está vazia no momento.'
-                  : minRating > 0
-                  ? `Nenhum título encontrado com nota TMDB ≥ ${minRating.toFixed(1)}.`
-                  : 'Nenhum item corresponde aos filtros selecionados.'}
-              </p>
-              {(minRating > 0 || searchQuery || typeFilter !== 'all') && loadedMedia.length > 0 && (
-                <button
-                  onClick={() => {
-                    setMinRating(0);
-                    setSearchQuery('');
-                    setTypeFilter('all');
-                  }}
-                  className="mt-3 px-3 py-1.5 text-xs font-semibold text-indigo-400 hover:underline cursor-pointer"
-                >
-                  Limpar filtros de busca e nota
-                </button>
-              )}
-            </div>
+            <EmptyLibrary title="Esta lista está vazia" help="Use a busca acima para adicionar o primeiro filme ou série."
+              hidden={!!allMedia.length} browse={false}
+              clear={loadedMedia.length>0&&(minRating>0||searchQuery||typeFilter!=='all')?resetFilters:undefined}/>
           ) : (
           <div className="lm-posters">
               {filteredMedia.slice(0,visible).map((item) => (

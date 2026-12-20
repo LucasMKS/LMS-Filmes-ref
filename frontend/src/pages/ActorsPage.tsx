@@ -1,3 +1,4 @@
+import { usePageLimit } from '../hooks/usePagePosition';
 import { useProfile } from '../hooks/useProfile';
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
@@ -114,7 +115,7 @@ export function ActorsPage(){
   const [dialog,open]=useState<ListAction>();
   const [draw,setDraw]=useState(false);
   const [removing,setRemoving]=useState(false);
-  const [visible,show]=useState(18);
+  const [visible,show]=usePageLimit(18);
   const cacheKey=['actor-lists',owner];
   const lastList='lms:actor-list:'+owner;
   const query=useQuery({
@@ -133,7 +134,6 @@ export function ActorsPage(){
       if(String(list.id)!==id)select(list.id,true);
     }
   },[id,list?.id,explore]);
-  useEffect(()=>{show(18);},[params,id]);
   useEffect(()=>{open(undefined);setDraw(false);},[id,explore]);
   const members=useMemo<TmdbPerson[]>(()=>[...(list?.items||[])].sort((a,b)=>
     (b.addedAt||'').localeCompare(a.addedAt||'')).map(a=>({

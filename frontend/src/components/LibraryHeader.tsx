@@ -48,13 +48,13 @@ export function LibraryHeader({title,count,search,onSearch,actors,searching,tabs
           <button aria-label="Grade única" title="Grade única" aria-pressed={mode==='unified'} onClick={()=>onMode('unified')}><LayoutGrid size={16}/></button>
         </div>}
         {surprise && <button onClick={surprise}><Dices size={16}/>Roleta</button>}
-        <button aria-expanded={expanded} aria-controls={id} onClick={()=>setExpanded(!expanded)}>
+        <button data-filtered={active} aria-expanded={expanded} aria-controls={id} onClick={()=>setExpanded(!expanded)}>
           <SlidersHorizontal size={16}/>Filtros
         </button>
         {active && <button className="lm-clear" onClick={reset}><X size={15}/>Limpar</button>}
       </div>
     </div>
-    <div id={id} hidden={!expanded} className="lm-lib-options">{children}</div>
+    <div id={id} role="group" aria-label="Filtros da biblioteca" hidden={!expanded} className="lm-lib-options">{children}</div>
   </header>;
 }
 

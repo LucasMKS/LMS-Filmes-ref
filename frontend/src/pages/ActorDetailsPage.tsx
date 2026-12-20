@@ -1,3 +1,4 @@
+import { usePageLimit } from '../hooks/usePagePosition';
 import { useProfile } from '../hooks/useProfile';
 import { ArrowLeft, Calendar, MapPin, ListPlus, ChevronUp } from 'lucide-react';
 import { LoadMore } from '../components/LoadMore';
@@ -32,18 +33,16 @@ export const ActorDetailsPage: React.FC = () => {
   const [params,setParams]=useSearchParams();
   const filters=readActorFilters(params);
   const creditType=filters.mediaTypeFilter;
-  const [visibleCount, setVisibleCount] = useState<number>(24);
+  const [visibleCount, setVisibleCount] = usePageLimit(24);
 
   const update=(patch:Patch)=>{
     setParams(changeFilters(params,patch),{replace:true});
-    setVisibleCount(24);
   };
 
   useEffect(() => {
     if (actorId) {
       loadActor();
     }
-    window.scrollTo(0, 0);
   }, [actorId]);
 
   const loadActor = async () => {

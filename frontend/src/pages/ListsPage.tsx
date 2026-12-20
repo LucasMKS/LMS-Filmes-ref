@@ -1,3 +1,5 @@
+import { LoadNotice } from '../components/LibraryState';
+import { useLibraryParams } from '../hooks/useLibraryFilters';
 import { useGenreIndex } from '../hooks/useGenreIndex';
 import { CatalogImage } from '../components/CatalogImage';
 import { Modal } from '../components/Modal';
@@ -22,15 +24,15 @@ import { toast } from 'sonner';
 
 export const ListsPage: React.FC = () => {
   const navigate = useNavigate();
-  const [activeTab, setActiveTab] = useState<'media' | 'actors'>('media');
+  const {params,update,searchQuery,setSearchQuery}=useLibraryParams();
+  const activeTab=params.get('aba')==='atores'?'actors':'media';
   const [mediaLists, setMediaLists] = useState<CustomList[]>([]);
   const {visible:showCover}=useGenreIndex(mediaLists.flatMap(list=>
     (list.items||[]).slice(0,4).map(item=>({type:item.mediaType||item.type||'serie',id:item.mediaId||item.id}))
   ));
   const [actorLists, setActorLists] = useState<ActorList[]>([]);
-  const [partial, setPartial] = useState(false);
+  const [failed,setFailed]=useState({media:false,actors:false});
   const [loading, setLoading] = useState(true);
-  const [searchQuery, setSearchQuery] = useState('');
 
   // Modais de Criação e Edição
   const [dialogError, setDialogError] = useState('');
@@ -54,19 +56,11 @@ export const ListsPage: React.FC = () => {
 
   const loadLists = async () => {
     setLoading(true);
-    setPartial(false);
-    try {
-      const [mRes, aRes] = await Promise.all([
-        customListApi.getUserLists().catch(() => { setPartial(true); return { data: [] }; }),
-        actorListApi.getUserLists().catch(() => { setPartial(true); return { data: [] }; }),
-      ]);
-      setMediaLists(mRes.data || []);
-      setActorLists(aRes.data || []);
-    } catch {
-      toast.error('Erro ao carregar listas');
-    } finally {
-      setLoading(false);
-    }
+    const [media,actors]=await Promise.allSettled([customListApi.getUserLists(),actorListApi.getUserLists()]);
+    setFailed({media:media.status==='rejected',actors:actors.status==='rejected'});
+    if(media.status==='fulfilled')setMediaLists(media.value.data||[]);
+    if(actors.status==='fulfilled')setActorLists(actors.value.data||[]);
+    setLoading(false);
   };
 
   const handleOpenCreateModal = (type: 'media' | 'actors' = activeTab) => {
@@ -103,8 +97,7 @@ export const ListsPage: React.FC = () => {
         setActorLists([res.data, ...actorLists]);
         toast.success(`Lista de atores "${res.data.name}" criada com sucesso!`);
       }
-      setActiveTab(createType);
-      setSearchQuery("");
+      update({aba:createType==='actors'?'atores':null,q:null});
       setIsCreateModalOpen(false);
       setNameInput('');
       setDescInput('');
@@ -388,14 +381,11 @@ export const ListsPage: React.FC = () => {
         </div>
 
         {/* Barra de Filtros & Abas */}
-        {partial && <div className="lm-history-error" role="alert">
-          Algumas listas não carregaram. <button onClick={loadLists}>Tentar novamente</button>
-        </div>}
         <div className="lm-collection-filter">
           {/* Tabs */}
           <div className="lm-switch">
             <button aria-pressed={activeTab==='media'}
-              onClick={() => setActiveTab('media')}
+              onClick={()=>update({aba:null})}
               className={`flex items-center gap-2 px-4 py-2 rounded-xl font-bold transition-all cursor-pointer ${
                 activeTab === 'media'
                   ? 'bg-purple-600 text-white shadow-md shadow-purple-900/30'
@@ -406,7 +396,7 @@ export const ListsPage: React.FC = () => {
               Filmes & Séries ({mediaLists.length})
             </button>
             <button aria-pressed={activeTab==='actors'}
-              onClick={() => setActiveTab('actors')}
+              onClick={()=>update({aba:'atores'})}
               className={`flex items-center gap-2 px-4 py-2 rounded-xl font-bold transition-all cursor-pointer ${
                 activeTab === 'actors'
                   ? 'bg-purple-600 text-white shadow-md shadow-purple-900/30'
@@ -442,7 +432,7 @@ export const ListsPage: React.FC = () => {
         {/* Listagem de Cards */}
         <div className="mt-6">
           {loading ? (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+            <div role="status" aria-label="Carregando listas" className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
               {[1, 2, 3].map((i) => (
                 <div
                   key={i}
@@ -460,7 +450,7 @@ export const ListsPage: React.FC = () => {
                 </div>
               ))}
             </div>
-          ) : activeTab === 'media' ? (
+          ) : failed[activeTab] ? <LoadNotice retry={loadLists}/> : activeTab === 'media' ? (
             filteredMediaLists.length === 0 ? (
               <div className="text-center py-20 bg-[#14141c]/40 rounded-3xl border border-dashed border-white/10 space-y-4 max-w-xl mx-auto">
                 <div className="w-16 h-16 rounded-full bg-purple-500/10 border border-purple-500/20 flex items-center justify-center mx-auto">

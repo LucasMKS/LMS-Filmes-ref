@@ -1,13 +1,15 @@
+import { EmptyLibrary, LoadingGrid, LoadNotice, type LoadIssue } from '../components/LibraryState';
+import { usePageLimit } from '../hooks/usePagePosition';
+import { useLibraryFilters } from '../hooks/useLibraryFilters';
 import { useProfile } from '../hooks/useProfile';
-import { X, Bookmark, Film, Tv, Dices, AlertTriangle, Trash2, Radio } from 'lucide-react';
+import { X, Film, Tv, Dices, AlertTriangle, Trash2, Radio } from 'lucide-react';
 import { Modal } from '../components/Modal';
 import { CatalogImage } from '../components/CatalogImage';
 import { LoadMore } from '../components/LoadMore';
-import { LibraryHeader, MediaFilters, type ReleaseFilter, type MinRatingFilter, type SortOption } from '../components/LibraryHeader';
-import { preferences } from '../utils/storage';
+import { LibraryHeader, MediaFilters } from '../components/LibraryHeader';
 import { useAuthStore } from '../store/useAuthStore';
 import React, { useState, useEffect, useMemo, useRef } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 import { watchlistApi, libraryCards } from '../services/api';
 import { WatchlistMovie, WatchlistSerie, MovieCard, SerieCard } from '../types';
 import { MediaCard } from '../components/MediaCard';
@@ -33,21 +35,13 @@ export const WatchlistPage: React.FC = () => {
   const watchlistStore = useWatchlistStore();
   const owner = useAuthStore(state => state.user?.id);
 
-  const [params,setParams] = useSearchParams();
-  const tab=params.get('aba');
+  const {tab,searchQuery,setSearchQuery,releaseFilter,setReleaseFilter,minRating,setMinRating,
+    sortBy,setSortBy,viewMode,handleViewModeChange,resetFilters,update}=useLibraryFilters('watchlist');
   const filterType=tab==='acompanhando'?'completed':tab==='filmes'?'movie':tab==='series'?'serie':'all';
   const setFilterType=(type:'all'|'movie'|'serie'|'completed')=>{
-    const next=new URLSearchParams(params);
-    if (type==='all') next.delete('aba');
-    else next.set('aba', {movie:'filmes',serie:'series',completed:'acompanhando'}[type]);
-    setParams(next,{replace:true});
+    update({aba:type==='all'?null:{movie:'filmes',serie:'series',completed:'acompanhando'}[type]});
   };
-  const [releaseFilter, setReleaseFilter] = useState<ReleaseFilter>('all');
-  const [minRating, setMinRating] = useState<MinRatingFilter>('all');
-  const [sortBy, setSortBy] = useState<SortOption>('added-desc');
-  const [searchQuery, setSearchQuery] = useState('');
-  const [visibleLimit, setVisibleLimit] = useState(24);
-  const [viewMode, setViewMode] = useState<'split' | 'unified'>('unified');
+  const [visibleLimit, setVisibleLimit] = usePageLimit(24);
 
   const { matchedMediaKeys, matchedActorNames, searchingActors } = useActorMediaSearch(searchQuery);
 
@@ -57,6 +51,7 @@ export const WatchlistPage: React.FC = () => {
   const movieItems=useMemo(()=>allMovies.filter(item=>allows(item.details || item.fallbackSerie)),[allMovies,allows]);
   const serieItems=useMemo(()=>allSeries.filter(item=>allows(item.details || item.fallbackMovie)),[allSeries,allows]);
   const [loading, setLoading] = useState(true);
+  const [issue,setIssue]=useState<LoadIssue>();
   const [pendingTracked,setPendingTracked] = useState<number[]>([]);
   const filterTracked = !!searchQuery.trim() || releaseFilter!=='all' || minRating!=='all';
   const needTracked = filterType==='completed' || filterTracked;
@@ -86,10 +81,6 @@ export const WatchlistPage: React.FC = () => {
   }, []);
 
   useEffect(() => {
-    const saved = preferences.getItem('lms_watchlist_view_mode');
-    if (saved === 'split' || saved === 'unified') {
-      setViewMode(saved);
-    }
     void loadWatchlist();
     const refresh = () => { if (!document.hidden) void loadWatchlist(); };
     document.addEventListener('visibilitychange', refresh);
@@ -100,17 +91,11 @@ export const WatchlistPage: React.FC = () => {
     };
   }, [owner]);
 
-  const handleViewModeChange = (mode: 'split' | 'unified') => {
-    setViewMode(mode);
-    preferences.setItem('lms_watchlist_view_mode', mode);
-  };
-
-  useEffect(() => {
-    setVisibleLimit(24);
-  }, [searchQuery, filterType, releaseFilter, minRating, sortBy, viewMode]);
 
   const batchController = React.useRef<AbortController | null>(null);
+  const retryWatchlist=()=>{setLoading(true);void loadWatchlist();};
   const loadWatchlist = async () => {
+    setIssue(undefined);
     batchController.current?.abort();
     const controller = new AbortController();
     batchController.current = controller;
@@ -131,7 +116,7 @@ export const WatchlistPage: React.FC = () => {
       const {moviesBatch,seriesBatch,fallbackMovies,fallbackSeries,partial} =
         await libraryCards(movieIds,serieIds,signal);
       if (signal.aborted) return;
-      if (partial) toast.warning('Alguns títulos não carregaram. Tente novamente.');
+      if (partial) setIssue('partial');
 
       const loadedMovies: EnrichedWatchlistMovie[] = (moviesRes.data || []).map((item) => {
         const details = moviesBatch[String(item.movieId)] || undefined;
@@ -157,7 +142,7 @@ export const WatchlistPage: React.FC = () => {
       setPendingTracked(rows.filter(s=>s.status==='COMPLETED').map(s=>s.serieId));
 
     } catch {
-      if (request === requestId.current) toast.error('Erro ao carregar watchlist');
+      if(request===requestId.current)setIssue('failed');
     } finally {
       if (request === requestId.current) setLoading(false);
     }
@@ -171,12 +156,12 @@ export const WatchlistPage: React.FC = () => {
     const {signal}=controller;
     void libraryCards([],pendingTracked,signal).then(({seriesBatch,fallbackMovies,partial})=>{
       if (signal.aborted) return;
-      if (partial) toast.warning('Algumas séries não carregaram. Tente novamente.');
+      if(partial)setIssue('partial');
       setSerieItems(items=>items.map(item=>item.status==='COMPLETED'
         ? {...item, details:seriesBatch[item.serieId], fallbackMovie:fallbackMovies[item.serieId]}
         : item));
     }).catch(()=>{
-      if (!signal.aborted) toast.error('Erro ao carregar séries acompanhadas');
+      if(!signal.aborted)setIssue('partial');
     }).finally(()=>{
       if (!signal.aborted) setPendingTracked([]);
     });
@@ -253,13 +238,6 @@ export const WatchlistPage: React.FC = () => {
     sortBy !== 'added-desc' ||
     searchQuery.trim().length > 0;
 
-  const resetFilters = () => {
-    setFilterType('all');
-    setReleaseFilter('all');
-    setMinRating('all');
-    setSortBy('added-desc');
-    setSearchQuery('');
-  };
 
   const q = searchQuery.toLowerCase().trim();
   const minRatingNum = minRating === 'all' ? 0 : Number(minRating);
@@ -691,7 +669,7 @@ export const WatchlistPage: React.FC = () => {
           search={searchQuery} onSearch={setSearchQuery} actors={matchedActorNames} searching={searchingActors}
           title="Minha watchlist" count={movieItems.length + activeSerieItems.length}
           mode={filterType === 'all' ? viewMode : undefined} onMode={handleViewModeChange}
-          active={hasActiveFilters} reset={resetFilters} surprise={handleOpenRoulette}
+          active={hasActiveFilters} reset={resetFilters} surprise={issue==='failed'?undefined:handleOpenRoulette}
           tabs={<>
             <button aria-pressed={filterType==='all'} onClick={()=>setFilterType('all')}>Todos</button>
             <button aria-pressed={filterType==='movie'} onClick={()=>setFilterType('movie')}>Filmes ({filteredMovies.length})</button>
@@ -714,30 +692,16 @@ export const WatchlistPage: React.FC = () => {
           </div>
         )}
 
-        {loading || (filterType==='completed' && pendingTracked.length>0) ? (
-          <div className="flex items-center justify-center py-20">
-            <div className="w-10 h-10 border-4 border-emerald-500 border-t-transparent rounded-full animate-spin" />
-          </div>
-        ) : (filterType === 'completed' ? filteredCompletedSeries.length === 0 : filteredMovies.length === 0 && filteredSeries.length === 0) ? (
-          <div className="text-center py-20 bg-[#14141c]/50 rounded-2xl border border-white/[0.06]">
-            <Bookmark className="w-12 h-12 text-zinc-600 mx-auto mb-3" />
-            <h3 className="text-lg font-bold text-zinc-300">Nenhum título encontrado</h3>
-            <p className="text-xs text-zinc-500 mt-1">
-              {hasActiveFilters
-                ? 'Nenhum item da sua watchlist corresponde aos filtros selecionados.'
-                : 'Explore o catálogo e adicione filmes ou séries para acompanhar!'}
-            </p>
-            {hasActiveFilters && (
-              <button
-                type="button"
-                onClick={resetFilters}
-                className="mt-4 px-4 py-2 rounded-xl bg-white/[0.08] hover:bg-white/[0.14] text-xs font-bold text-white transition-colors"
-              >
-                Limpar filtros
-              </button>
-            )}
-          </div>
-        ) : viewMode === 'split' && filterType === 'all' ? (
+        {!loading && issue==='partial' && <LoadNotice partial retry={retryWatchlist}/>}
+        {loading || (filterType==='completed' && pendingTracked.length>0) ? <LoadingGrid label="Carregando watchlist"/> :
+        issue==='failed' ? <LoadNotice retry={retryWatchlist}/> :
+        !totalCount ? issue ? null :
+          <EmptyLibrary title={filterType==='completed'?'Nenhuma série acompanhada':'Sua watchlist está vazia'}
+            help={filterType==='completed'?'Séries que você acompanha no LifeOS aparecem aqui.':'Guarde os filmes e séries que quer assistir usando o marcador nos cartões.'}
+            hidden={filterType==='completed'?allSeries.some(s=>s.status==='COMPLETED'):
+              !!allMovies.length||allSeries.some(s=>s.status!=='COMPLETED'&&s.status!=='DROPPED')}
+            clear={filterTracked || filterType==='movie' || filterType==='serie'?resetFilters:undefined}/>
+        : viewMode === 'split' && filterType === 'all' ? (
           /* MODO LADO A LADO (SPLIT VIEW) */
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
             {/* Coluna da Esquerda: Filmes */}

@@ -1,7 +1,7 @@
 import { useProfile } from '../hooks/useProfile';
 import { getGenreIndex } from '../hooks/useGenreIndex';
 import { memo, useMemo } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { useInfiniteQuery } from '@tanstack/react-query';
 import {
   CalendarDays, ChartColumn, ChevronDown, ChevronRight, CirclePlay, Clapperboard,
@@ -113,8 +113,9 @@ export default function HistoryPage() {
     setParams(next,{replace:true});
   };
   const {settings,allows,loading}=useProfile();
+  const {key}=useLocation();
   const query = useInfiniteQuery({
-    queryKey:['history',owner,year,type,settings.hiddenGenres], enabled:!loading,
+    queryKey:['history',owner,year,type,settings.hiddenGenres,key], enabled:!loading,
     initialPageParam:undefined as string | undefined,
     queryFn: async ({pageParam,signal})=>{
       const {data} = await dashboardApi.getHistory(year,type,pageParam,signal);
@@ -128,7 +129,7 @@ export default function HistoryPage() {
       return {...data,items,hadItems};
     },
     getNextPageParam:page=>page.nextCursor ?? undefined,
-    gcTime:0, retry:false, refetchOnWindowFocus:false, refetchOnReconnect:false, networkMode:'always',
+    gcTime:120000, refetchOnMount:'always', retry:false, refetchOnWindowFocus:false, refetchOnReconnect:false, networkMode:'always',
   });
   const hasActivity=query.data?.pages.some(page=>page.hadItems);
   const days=useMemo(()=>groupByDay(query.data?.pages || []),[query.data]);

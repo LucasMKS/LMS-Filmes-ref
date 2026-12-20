@@ -74,7 +74,6 @@ export const MovieDetailsPage: React.FC = () => {
         checkUserStatus();
       }
     }
-    window.scrollTo(0, 0);
   }, [movieId, isAuthenticated]);
 
   const loadMovieDetails = async () => {

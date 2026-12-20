@@ -1,3 +1,4 @@
+import { usePageLimit, useVisitSeed } from '../hooks/usePagePosition';
 import { useProfile } from '../hooks/useProfile';
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
@@ -48,7 +49,7 @@ function Picks({owner,type}:{owner:number;type:RecommendationType}) {
   const [info,setInfo]=useState(false);
   const [dialog,setDialog]=useState<Recommendation|'genres'>();
   const [saved,setSaved]=useState<RecommendationSettings>();
-  const [visible,setVisible]=useState(STEP);
+  const [visible,setVisible]=usePageLimit(STEP);
   const [featured,setFeatured]=useState<number>();
   const {hidden,hide,reset,temporary}=useHidden('lms:ocultos:'+owner+':'+type);
   const genre=genreOptions[type].find(id=>id===Number(params.get('genero'))) || 0;
@@ -57,7 +58,7 @@ function Picks({owner,type}:{owner:number;type:RecommendationType}) {
   const movie=type==='movie';
   const catalog=movie?'/filmes':'/series';
 
-  const [seed,setSeed]=useState(()=>Math.floor(Math.random()*2147483647));
+  const [seed,setSeed]=useVisitSeed();
   const client=useQueryClient();
   const queryKey=['personal',owner,type,seed];
   const query=useInfiniteQuery({
@@ -69,7 +70,7 @@ function Picks({owner,type}:{owner:number;type:RecommendationType}) {
       return data;
     },
     getNextPageParam:page=>page.nextPage ?? undefined,
-    gcTime:0, retry:false, networkMode:'always', refetchOnWindowFocus:false, refetchOnReconnect:false,
+    gcTime:120000, staleTime:60000, retry:false, networkMode:'always', refetchOnWindowFocus:false, refetchOnReconnect:false,
   });
 
   const settings=saved??query.data?.pages[0]?.settings??defaults;
