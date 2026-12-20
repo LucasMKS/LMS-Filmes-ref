@@ -7,8 +7,6 @@ export interface User {
 }
 
 export interface AuthResponse {
-  token: string;
-  refreshToken?: string;
   id: number;
   name: string;
   email: string;

@@ -29,9 +29,11 @@ public class SecurityConfig {
                 .cors(Customizer.withDefaults())
                 .csrf(AbstractHttpConfigurer::disable)
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+                .exceptionHandling(errors -> errors.authenticationEntryPoint(
+                        (request, response, failure) -> response.setStatus(401)))
                 .authorizeHttpRequests(auth -> auth
                         // Rotas públicas de autenticação
-                        .requestMatchers(
+                        .requestMatchers(HttpMethod.POST,
                                 "/auth/**",
                                 "/lms-filmes/auth/**",
                                 "/lmsfilmes/auth/**"
@@ -55,8 +57,8 @@ public class SecurityConfig {
                         ).hasRole("ADMIN")
 
                         // Endpoints de monitoramento e SSE stream
-                        .requestMatchers(
-                                "/actuator/**",
+                        .requestMatchers(HttpMethod.GET,
+                                "/actuator/health",
                                 "/notifications/stream",
                                 "/lms-favorite/notifications/stream",
                                 "/lmsfavorite/notifications/stream",

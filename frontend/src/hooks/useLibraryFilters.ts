@@ -32,12 +32,10 @@ export function useLibraryFilters(page:'watchlist'|'favoritos'){
   const fallback=stored==='split'||stored==='unified'?stored:page==='favoritos'?'split':'unified';
   const tab=params.get('aba');
   const mode=params.get('modo');
-  const viewMode:'split'|'unified'=page==='favoritos'&&tab==='todos'?'split':
-    page==='favoritos'&&(tab==='filmes'||tab==='series')?'unified':
-    mode==='split'||mode==='unified'?mode:fallback;
-  const handleViewModeChange=(value:'split'|'unified',selected:'filmes'|'series'='filmes')=>{
+  const viewMode: 'split'|'unified' = mode==='split'||mode==='unified' ? mode : fallback;
+  const handleViewModeChange=(value:'split'|'unified')=>{
     preferences.setItem(key,value);
-    update(page==='favoritos'?{aba:value==='split'?'todos':selected}:{modo:value});
+    update({modo:value});
   };
   return {...search,tab,update,releaseFilter,minRating,sortBy,resetFilters,viewMode,handleViewModeChange,
     setReleaseFilter:(value:ReleaseFilter)=>update({estreia:value==='all'?null:value}),

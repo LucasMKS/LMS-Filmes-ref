@@ -12,7 +12,7 @@ interface MediaCardProps {
   title: string;
   posterPath: string | null;
   voteAverage: number;
-  watchlistCard?: boolean;
+  showType?: boolean;
   releaseDate?: string;
   type: 'movie' | 'serie';
   isFavoriteInitial?: boolean;
@@ -32,7 +32,7 @@ export const MediaCard = React.memo(function MediaCard({
   title,
   posterPath,
   voteAverage,
-  watchlistCard=false,
+  showType=false,
   releaseDate,
   type,
   isFavoriteInitial,
@@ -54,6 +54,7 @@ export const MediaCard = React.memo(function MediaCard({
       ? parseInt(releaseDate.trim().slice(0, 4), 10)
       : null;
   const isUpcoming = !isMediaReleased(releaseDate);
+  const typeLabel = type === 'movie' ? 'Filme' : 'Série';
   const detailUrl = type === 'movie' ? `/filmes/${id}` : `/series/${id}`;
   const hasUserRating = userRating && userRating.rating && Number(userRating.rating) > 0;
 
@@ -66,14 +67,14 @@ export const MediaCard = React.memo(function MediaCard({
               sizes="auto, (max-width: 539px) 45vw, (max-width: 800px) 30vw, (max-width: 980px) 23vw, (max-width: 1180px) 18vw, 205px"
               loading="lazy" decoding="async" onError={()=>setFailedPoster(posterSrc)} /> :
             <div className="lm-art" aria-hidden="true">{type==='movie'?<Film size={36}/>:<Tv size={36}/>}</div>}
-          {voteAverage>0 && !watchlistCard && <span title="Nota do TMDB" className="lm-score lm-community"><Users size={14}/><span className="sr-only">TMDB </span>{Number(voteAverage).toFixed(1)}</span>}
+          {voteAverage>0 && <span title="Nota do TMDB" className="lm-score lm-community"><Users size={14}/><span className="sr-only">TMDB </span>{Number(voteAverage).toFixed(1)}</span>}
+          {showType && <span className="lm-card-type">{typeLabel}</span>}
         </div>
         <h3>{title}</h3>
       </Link>
       <div className="lm-facts">
-        <span>{year||(type==='movie'?'Filme':'Série')}</span>
+        {(year || !showType) && <span>{year || typeLabel}</span>}
         {isUpcoming&&<span>Em breve</span>}
-        {watchlistCard&&!hasUserRating&&voteAverage>0&&<b className="lm-tmdb" title="Nota do TMDB"><Users size={14}/>TMDB {Number(voteAverage).toFixed(1)}</b>}
         {hasUserRating&&<b title="Minha nota"><span className="sr-only">Minha nota </span><Star size={13} fill="currentColor"/>{Number(userRating.rating).toFixed(1)}</b>}
         {userRating?.comment&&<MessageSquare size={13} aria-label="Com comentário"/>}
       </div>

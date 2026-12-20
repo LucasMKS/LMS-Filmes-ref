@@ -26,21 +26,25 @@ public class JWTAuthFilter extends OncePerRequestFilter {
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain filterChain)
             throws ServletException, IOException {
 
-        final String authHeader = request.getHeader("Authorization");
-        final String jwt;
-        final String userEmail;
-
-        if (authHeader == null || !authHeader.startsWith("Bearer ")) {
+        String authorization = request.getHeader("Authorization");
+        String session = request.getHeader(WebSession.HEADER);
+        boolean browser = authorization == null;
+        // O cookie sozinho não autentica requisições. Catálogo e SSE públicos
+        // continuam sem consultas de usuário mesmo com uma sessão ativa.
+        String jwt = browser
+                ? (session == null || WebSession.START.equals(session) ? null : WebSession.cookie(request))
+                : (authorization.startsWith("Bearer ") ? authorization.substring(7) : null);
+        if (jwt == null || SecurityContextHolder.getContext().getAuthentication() != null) {
             filterChain.doFilter(request, response);
             return;
         }
-
-        jwt = authHeader.substring(7);
         try {
-            userEmail = jwtUtils.extractUsername(jwt);
-            if (userEmail != null && SecurityContextHolder.getContext().getAuthentication() == null) {
-                UserDetails userDetails = this.userDetailsService.loadUserByUsername(userEmail);
-                if (jwtUtils.isTokenValid(jwt, userDetails)) {
+            var claims = jwtUtils.verifySession(jwt);
+            if (!browser || session.equals(claims.getId())) {
+                UserDetails userDetails = userDetailsService.loadUserByUsername(claims.getSubject());
+                if (claims.getSubject().equalsIgnoreCase(userDetails.getUsername())
+                        && userDetails.isEnabled() && userDetails.isAccountNonLocked()
+                        && userDetails.isAccountNonExpired() && userDetails.isCredentialsNonExpired()) {
                     UsernamePasswordAuthenticationToken authToken = new UsernamePasswordAuthenticationToken(
                             userDetails,
                             null,
@@ -50,7 +54,8 @@ public class JWTAuthFilter extends OncePerRequestFilter {
                     SecurityContextHolder.getContext().setAuthentication(authToken);
                 }
             }
-        } catch (Exception ignored) {
+        } catch (io.jsonwebtoken.JwtException | IllegalArgumentException |
+                 org.springframework.security.core.userdetails.UsernameNotFoundException ignored) {
             // Token inválido ou expirado - segue como anônimo
         }
 

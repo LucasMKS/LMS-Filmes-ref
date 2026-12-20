@@ -23,11 +23,11 @@ public class CorsConfig {
 
         List<String> origins = Arrays.stream(allowedOrigins.split(","))
                 .map(String::trim)
-                .filter(s -> !s.isEmpty())
+                .filter(s -> !s.isEmpty() && !s.contains("*") && !"null".equalsIgnoreCase(s))
                 .toList();
 
-        config.setAllowedOriginPatterns(origins.isEmpty() ? List.of("*") : origins);
-        config.setAllowedHeaders(List.of("*"));
+        config.setAllowedOrigins(origins);
+        config.setAllowedHeaders(List.of("Content-Type", "Authorization", "X-LMS-Session", "Accept", "Cache-Control", "Pragma"));
         config.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
         config.setExposedHeaders(List.of("Authorization", "Content-Disposition", "Content-Type"));
 

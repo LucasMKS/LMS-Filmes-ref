@@ -1,3 +1,4 @@
+import { webSession } from './session.mjs';
 import { createRequire } from 'node:module';
 import { readFileSync, mkdirSync } from 'node:fs';
 import assert from 'node:assert/strict';
@@ -89,7 +90,7 @@ try {
   await expect(help).toContainText('barra de endereço');
   await page.keyboard.press('Escape');
   await expect(help).toHaveCount(0);
-  await context.addCookies([{name:'auth_token',value:'fake.test',url:origin}]);
+  await webSession(context,origin);
   await page.evaluate(()=>localStorage.setItem('user_data',JSON.stringify({id:7,name:'Teste',nickname:'Teste'})));
   const target=origin+'/para-voce?tipo=series&nota=7';
   await page.goto(target);

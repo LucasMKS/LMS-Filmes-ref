@@ -22,7 +22,8 @@ export async function checkHistory({page,origin,expect,requests,titles}) {
   let failNext=true,fail=false,empty=false;
   await page.route('**/api/rate/dashboard/history*',route=>{
     const req=route.request(),params=new URL(req.url()).searchParams;
-    assert.equal(req.headers().authorization,'Bearer fake.test');
+    assert.equal(req.headers().authorization,undefined);
+      assert.equal(req.headers()['x-lms-session'],'fake.test');
     const type=params.get('type'),year=params.get('year'),cursor=params.get('cursor');
     calls.push({type,year,cursor});
     if (fail || (cursor && failNext)) return route.fulfill({status:503,json:{}});

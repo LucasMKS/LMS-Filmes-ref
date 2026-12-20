@@ -31,7 +31,7 @@ backend/src/main/java/com/lms/filmes/
 │   └── security/           # JWT Stateless Filter, Contexto do Usuário
 ├── shared/event/           # Eventos desacoplados em memória (UserRegistered, CatalogSync, etc.)
 └── modules/
-    ├── auth/               # Registro, Login JWT, Refresh e Recuperação de Senha
+    ├── auth/               # Registro, sessão do navegador, JWT e recuperação de senha
     ├── catalog/            # Integração TMDB de Filmes, Séries, Temporadas e Atores
     ├── rating/             # Avaliações (0.5-10), resenhas, rewatch count, balanço e dashboard
     ├── favorite/           # Favoritos (filmes, séries, atores), Watchlist, Listas customizadas
@@ -105,6 +105,15 @@ Proxy reverso para a API já pré-configurado no `vite.config.ts`.
 
 ---
 
+## Sessões e limites de autenticação
+
+A interface usa o proxy da mesma origem em `/api`. Em produção, sirva o app por HTTPS. Para desenvolvimento, use `localhost` com o proxy do Vite. O navegador precisa aceitar cookies `Secure`. As origens CORS devem ser explícitas em `CORS_ALLOWED_ORIGINS`. Curingas não são aceitos.
+
+- Login e cadastro da interface enviam `X-LMS-Session: start`. A resposta traz o perfil e define um cookie `__Host-lms_session` com o JWT, `HttpOnly`, `Secure` e `SameSite=Lax`. O marcador público `__Host-lms_sid` identifica a sessão. A API confere o cabeçalho `X-LMS-Session` com o identificador assinado no JWT para ler ou alterar dados privados via cookie. O catálogo público não precisa desse cabeçalho.
+- Na primeira abertura, a interface tenta migrar o cookie antigo `auth_token` pelo servidor quando o ID do perfil local confere. A troca conserva o vencimento original. Se ela falhar, entre novamente. A saída limpa os cookies no navegador. O backend continua sem uma lista de revogação de JWTs já emitidos.
+- Integrações podem continuar solicitando o login sem o cabeçalho da interface e usando `Authorization: Bearer`. A API devolve 401 para sessão ausente ou inválida e 403 para operações sem permissão. Somente o administrador pode publicar notificações gerais.
+- Por minuto e por instância, a API permite 10 tentativas de login por identificador e 3 tentativas por e-mail para cada operação de cadastro ou recuperação. Cada operação de autenticação também admite até 60 solicitações por endereço de origem visto pelo servidor. Um proxy compartilhado pode agrupar várias pessoas nesse limite. O excesso recebe 429 e `Retry-After`. Reiniciar a instância limpa os contadores.
+
 ## Perfil e preferências
 
 Abra **Perfil** no menu da conta ou em **Mais** no celular. A página `/perfil` reúne o histórico, as estatísticas, a retrospectiva e os atalhos da biblioteca.
@@ -171,6 +180,8 @@ Acesse `/historico` por **Perfil → Histórico** ou por **Ver histórico** no p
 
 ## Biblioteca e notificações
 
+Na watchlist e nos favoritos, **Todos** permite escolher entre **Grade única** e **Separar por tipo**. A grade única ordena filmes e séries juntos e identifica o tipo na capa. A nota do TMDB só aparece quando é positiva. A nota pessoal continua junto do ano.
+
 Os filtros da watchlist, dos favoritos, das avaliações, de Minhas listas e do conteúdo de cada lista ficam na URL. Recarregar a página mantém a seleção. A busca da biblioteca usa `q`, a ordenação usa `ordem` e a nota mínima do TMDB usa `tmdb`. O texto da busca fica visível em links compartilhados.
 
 Ao voltar de uma ficha, o navegador tenta restaurar a posição, o foco no cartão e o número de itens exibidos. Essa memória é limitada às últimas 50 visitas da aba e é descartada ao recarregar ou trocar de conta. A lista pode mudar se um título for removido ou se os dados forem atualizados.
@@ -187,13 +198,19 @@ Ao voltar de uma ficha, o navegador tenta restaurar a posição, o foco no cart�
 Com JDK 21, Maven, Node 22.13 ou superior e Chrome instalados, execute a partir da raiz do projeto no PowerShell.
 
 ```powershell
-mvn.cmd -f backend/pom.xml test
 Set-Location frontend
 npm.cmd ci
 npm.cmd run build
 npm.cmd test
 npm.cmd run test:browser
+Set-Location ../backend
+$env:LMS_BROWSER_TESTS = 'true'
+mvn.cmd verify
 ```
+
+Com `LMS_BROWSER_TESTS=true`, o Maven também abre a interface compilada no navegador e testa o login, a leitura e a alteração de preferências e a saída contra uma API Spring local. O teste usa uma conta simulada, porta 4199 para a interface e porta aleatória para a API. Não usa banco de produção. Para testar só o backend, execute `mvn.cmd test` sem essa variável.
+
+O fluxo do GitHub Actions executa as suítes das duas partes antes de publicar imagens, mesmo quando só uma delas mudou. As suítes de navegador usam Chromium no CI.
 
 Os testes de navegador usam o build local e dados simulados. Os testes de recomendações verificam a separação por conta e tipo, diversidade, preferências, filtros, rolagem, falhas parciais e armazenamento bloqueado. A suíte do PWA usa um perfil temporário do Chrome, verifica o manifesto, o cache, a reconexão e a atualização entre abas sem instalar o aplicativo. A suíte de atores cobre filtros, perfis, edição de listas e recuperação de falhas parciais. A suíte do catálogo aplica a política de conteúdo do Nginx ao servidor de testes e verifica o carregamento de imagens e do trailer simulado.
 

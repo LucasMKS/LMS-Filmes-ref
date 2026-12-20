@@ -1,3 +1,4 @@
+import { webSession } from './session.mjs';
 import {createRequire} from 'node:module';
 import {preview} from 'vite';
 import assert from 'node:assert/strict';
@@ -62,7 +63,8 @@ try {
       const type=url.searchParams.get('type'),number=Number(url.searchParams.get('page'));
       calls.push([type,number]);
       seeds.push(url.searchParams.get('seed'));
-      assert.equal(req.headers().authorization,'Bearer fake.test');
+      assert.equal(req.headers().authorization,undefined);
+      assert.equal(req.headers()['x-lms-session'],'fake.test');
       assert.deepEqual([...url.searchParams.keys()].sort(),['page','seed','type']);
       if(fail || (number===2&&failNext))return route.fulfill({status:502,json:{}});
       const list=empty?[]:number===1?items.slice(0,18):items.slice(17);
@@ -71,7 +73,8 @@ try {
     }
     if(path.startsWith('/rate/recommendations/')){
       assert.equal(req.method(),'PUT');
-      assert.equal(req.headers().authorization,'Bearer fake.test');
+      assert.equal(req.headers().authorization,undefined);
+      assert.equal(req.headers()['x-lms-session'],'fake.test');
       if(saveFailure)return route.fulfill({status:503,json:{}});
       const prefs=settings[url.searchParams.get('type')],body=req.postDataJSON();
       if(path.endsWith('/genres'))prefs.genres=body;
@@ -93,7 +96,7 @@ try {
   await page.goto(origin+'/para-voce');
   await page.waitForURL(origin+'/login');
   assert.equal(calls.length,0);
-  await page.context().addCookies([{name:'auth_token',value:'fake.test',url:origin}]);
+  await webSession(page.context(),origin);
   await page.evaluate(()=>localStorage.setItem('user_data',JSON.stringify({id:7,name:'Lucas',nickname:'Lucas'})));
   await page.goto(origin+'/para-voce');
   const main=page.getByRole('main');

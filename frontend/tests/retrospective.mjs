@@ -36,7 +36,8 @@ export async function checkRetrospective({page,expect,origin,requests,titles}) {
     const req=route.request();
     const year=new URL(req.url()).searchParams.get('year');
     calls.push(year);
-    assert.equal(req.headers().authorization,'Bearer fake.test');
+    assert.equal(req.headers().authorization,undefined);
+      assert.equal(req.headers()['x-lms-session'],'fake.test');
     if(failure)return route.fulfill({status:503,json:{}});
     if(!first)return route.fulfill({json:empty});
     const json=year==='2024'?{...report,year:2024,bestRated:[],movies:0,series:0,averageRating:null,estimatedMinutes:45,

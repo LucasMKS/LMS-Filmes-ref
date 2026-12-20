@@ -1,3 +1,4 @@
+import { webSession } from './session.mjs';
 import {createRequire} from 'node:module';
 import assert from 'node:assert/strict';
 import {preview} from 'vite';
@@ -16,7 +17,7 @@ try{
   const page=await browser.newPage({viewport:{width:390,height:820},locale:'pt-BR',serviceWorkers:'block'});
   page.setDefaultTimeout(6000);
   page.on('pageerror',e=>errors.push(e.message));
-  await page.context().addCookies([{name:'auth_token',value:'fake.test',url:origin}]);
+  await webSession(page.context(),origin);
   await page.addInitScript(()=>localStorage.setItem('user_data',JSON.stringify({id:7,nickname:'Teste'})));
   await page.route('**/*',async route=>{
     const req=route.request(),url=new URL(req.url());

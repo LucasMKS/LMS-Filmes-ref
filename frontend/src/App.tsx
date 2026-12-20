@@ -32,7 +32,7 @@ import { useAuthStore } from './store/useAuthStore';
 import { useUserRatingsStore } from './store/useUserRatingsStore';
 import { useFavoritesStore } from './store/useFavoritesStore';
 import { useWatchlistStore } from './store/useWatchlistStore';
-import Cookies from 'js-cookie';
+import { readSessionId } from './utils/webSession';
 import { Film } from 'lucide-react';
 import { PageBoundary } from './components/PageBoundary';
 
@@ -113,11 +113,11 @@ function LibraryBootstrap() {
 }
 
 export const App: React.FC = () => {
-  const token = useAuthStore(s => s.token);
+  const sessionId = useAuthStore(s => s.sessionId);
   useEffect(() => {
-    const initialCookie = Cookies.get('auth_token') || null;
+    const initialCookie = readSessionId();
     const check = () => {
-      if (!document.hidden && (Cookies.get('auth_token') || null) !== (token || initialCookie)) {
+      if (!document.hidden && (readSessionId()) !== (sessionId || initialCookie)) {
         window.location.reload();
       }
     };
@@ -132,7 +132,7 @@ export const App: React.FC = () => {
       window.removeEventListener('pageshow',check);
       document.removeEventListener('visibilitychange',check);
     };
-  },[token]);
+  },[sessionId]);
   return (
     <QueryClientProvider client={queryClient}>
       <ProfileProvider>

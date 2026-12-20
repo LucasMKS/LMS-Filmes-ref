@@ -5,7 +5,7 @@ import { useLocation } from 'react-router-dom';
 export function useDestination() {
   const { state } = useLocation();
   const from = state?.from;
-  return typeof from === 'string' && /^\/(?:watchlist|favoritos|avaliados|listas|filmes|series|atores)(?:[/?#]|$)/.test(from) ? from : '/';
+  return typeof from === 'string' && /^\/(?:watchlist|favoritos|avaliados|listas|filmes|series|atores|perfil|historico|retrospectiva|estatisticas|para-voce)(?:[/?#]|$)/.test(from) ? from : '/';
 }
 
 export function AccountForm({ title, intro, children, onSubmit, loading, submit, footer, error }: {

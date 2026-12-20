@@ -1,3 +1,4 @@
+import { webSession } from './session.mjs';
 import { createRequire } from 'node:module';
 import { preview } from 'vite';
 import assert from 'node:assert/strict';
@@ -13,7 +14,7 @@ try {
   const errors=[], codes=[];
   page.on('pageerror',e=>errors.push(e.message));
   let rejectLogin=true;
-  await page.route('**/*',route=>{
+  await page.route('**/*',async route=>{
     if(new URL(route.request().url()).pathname==='/api/rate/preferences') return route.fulfill({
       json:{hiddenGenres:[],hideRated:false,hideHighlights:false,reduceMotion:false}
     });
@@ -28,9 +29,17 @@ try {
       return route.fulfill({json:{success:true}});
     }
     if(path==='/auth/forgot-password') return route.fulfill({json:{success:true}});
+    if(path==='/auth/session/migrate'){
+      assert.equal(req.headers()['x-lms-session'],'start');
+      assert.deepEqual(req.postDataJSON(),{id:7});
+      await webSession(page.context(),origin);
+      return route.fulfill({json:{id:7,name:'Lucas',email:'pessoa@example.test'}});
+    }
     if(path==='/auth/login'){
       if(rejectLogin) return route.fulfill({status:401,json:{message:'erro-interno'}});
-      return route.fulfill({json:{token:'teste.sessao',id:7,name:'Lucas',email:'pessoa@example.test'}});
+      assert.equal(req.headers()['x-lms-session'],'start');
+      await webSession(page.context(),origin);
+      return route.fulfill({json:{id:7,name:'Lucas',email:'pessoa@example.test'}});
     }
     if(path==='/movies/popular') return route.fulfill({json:{page:1,total_pages:1,results:[]}});
     return route.fulfill({json:[]});
@@ -68,9 +77,17 @@ try {
   await expect(page).toHaveURL(origin+'/favoritos');
   await expect(page.locator('main h1').first()).toContainText(/favoritos/i);
   assert.equal(await page.evaluate(()=>localStorage.getItem('auth_token')), null);
+  assert.equal(await page.evaluate(()=>document.cookie.includes('private.fixture')),false);
+  assert.equal(await page.evaluate(()=>localStorage.getItem('user_data').includes('private.fixture')),false);
   await page.context().clearCookies();
   await page.evaluate(()=>window.dispatchEvent(new Event('pageshow')));
   await expect(page).toHaveURL(origin+'/login');
+  await page.context().addCookies([{name:'auth_token',value:'old.fixture',url:origin}]);
+  await page.evaluate(()=>localStorage.setItem('user_data',JSON.stringify({id:7,name:'Lucas'})));
+  await page.goto(origin+'/favoritos');
+  await expect(page.locator('main h1').first()).toContainText(/favoritos/i);
+  assert.equal(await page.evaluate(()=>document.cookie.includes('auth_token=')),false);
+  await page.context().clearCookies();
   await page.addInitScript(()=>{
     for(const key of ['localStorage','sessionStorage']) Object.defineProperty(window,key,{get(){ throw new Error('indisponível'); }});
   });

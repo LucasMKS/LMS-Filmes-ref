@@ -24,11 +24,11 @@ interface SseBroadcastMessage {
 async function displayToast(type: string, data: SseNotificationPayload, profile:RefObject<ReturnType<typeof useProfile>>) {
   if (!data || typeof data !== 'object') return;
   if (type === 'POPCORN_SESSION') {
-    const { token } = useAuthStore.getState();
-    if (!token) return;
+    const { sessionId } = useAuthStore.getState();
+    if (!sessionId) return;
     if (!useWatchlistStore.getState().isLoaded || !useUserRatingsStore.getState().isLoaded) {
       await Promise.allSettled([useWatchlistStore.getState().fetchWatchlist(), useUserRatingsStore.getState().fetchRatings()]);
-      if (useAuthStore.getState().token !== token) return;
+      if (useAuthStore.getState().sessionId !== sessionId) return;
     }
     const { pendingMovieIds, isLoaded } = useWatchlistStore.getState();
     const { movieRatings, isLoaded:ratingsLoaded } = useUserRatingsStore.getState();
@@ -43,7 +43,7 @@ async function displayToast(type: string, data: SseNotificationPayload, profile:
       // Um único lote, mesmo em contas com milhares de filmes.
       const candidates=Array.from({length:Math.min(40,ids.length)},(_,i)=>ids[(start+i)%ids.length]);
       const {data:cards}=await movieApi.getBatch(candidates);
-      if(useAuthStore.getState().token!==token) return;
+      if(useAuthStore.getState().sessionId!==sessionId) return;
       const choice=candidates.find(item=>cards[item] && profile.current.allows(cards[item])
         && useWatchlistStore.getState().pendingMovieIds.has(item) && !useUserRatingsStore.getState().movieRatings[item]);
       if(!choice) return;
@@ -54,7 +54,7 @@ async function displayToast(type: string, data: SseNotificationPayload, profile:
       action: {
         label: 'Ver filme',
         onClick: () => {
-          if (useAuthStore.getState().token === token && useWatchlistStore.getState().pendingMovieIds.has(id)) {
+          if (useAuthStore.getState().sessionId === sessionId && useWatchlistStore.getState().pendingMovieIds.has(id)) {
             window.location.assign('/filmes/'+id);
           }
         },

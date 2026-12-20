@@ -1,3 +1,4 @@
+import { webSession } from './session.mjs';
 import { createRequire } from 'node:module';
 import { preview } from 'vite';
 import assert from 'node:assert/strict';
@@ -30,7 +31,7 @@ try {
   const page=await browser.newPage({viewport:{width:390,height:844},locale:'pt-BR',timezoneId:'America/Sao_Paulo',serviceWorkers:'block'});
   page.setDefaultTimeout(5500);
   page.on('pageerror',error=>errors.push(error.message));
-  await page.context().addCookies([{name:'auth_token',value:'fake.test',url:origin}]);
+  await webSession(page.context(),origin);
   await page.addInitScript(()=>location.protocol==='http:' && localStorage.setItem('user_data', JSON.stringify({id:7,name:'Lucas',nickname:'Lucas'})));
   await page.route('**/*',async route=>{
     if(new URL(route.request().url()).pathname==='/api/rate/preferences') return route.fulfill({
@@ -69,6 +70,7 @@ try {
     if (path.endsWith('/batch')) {
       assert.equal(url.searchParams.get('view'),'card');
       assert.equal(req.headers().authorization,undefined);
+      assert.equal(req.headers()['x-lms-session'],undefined);
       const ids=url.searchParams.get('ids').split(',');
       assert.ok(ids.length<=40);
       if(compactTest){
@@ -193,8 +195,27 @@ try {
       await expect(avatar).toBeFocused();
       await expect(page.locator('.lm-account-dropdown')).toHaveCount(0);
       await page.getByRole('button',{name:'Todos',exact:true}).click();
-      await expect(page.locator('.lm-tmdb')).toContainText('7.5');
+      await expect(page.locator('.lm-poster .lm-score')).toHaveText(['TMDB 7.5','TMDB 8.3']);
+      await expect(page.locator('.lm-facts')).not.toContainText(['TMDB','TMDB']);
       await expect(page.locator('b[title="Minha nota"]')).toContainText('8.0');
+    }
+    if(name==='watchlist'||name==='favoritos'){
+      const main=page.locator('main');
+      await page.setViewportSize({width:320,height:700});
+      await main.getByRole('button',{name:'Todos',exact:true}).click();
+      await main.getByRole('button',{name:'Grade única'}).click();
+      const badges=main.locator('.lm-poster .lm-card-type');
+      await expect(badges).toHaveText(['Filme','Série']);
+      await expect(main.locator('.lm-facts [title="Nota do TMDB"]')).toHaveCount(0);
+      await expect(main.locator('.lm-poster .lm-score')).toHaveCount(2);
+      await expect(page).toHaveURL(/modo=unified/);
+      await page.reload();
+      await expect(badges).toHaveText(['Filme','Série']);
+      await page.screenshot({path:'test-results/'+name+'-unified.png',fullPage:true});
+      await main.getByRole('button',{name:'Separar por tipo'}).click();
+      await expect(badges).toHaveCount(0);
+      await expect(main.locator('.lm-poster .lm-score')).toHaveCount(2);
+      await main.getByRole('button',{name:'Grade única'}).click();
     }
     if(name==='listas'){
       const dialog=page.getByRole('dialog');

@@ -13,17 +13,22 @@ import { MediaCard } from '../components/MediaCard';
 import { useUserRatingsStore } from '../store/useUserRatingsStore';
 import { useActorMediaSearch } from '../hooks/useActorMediaSearch';
 import { getReleaseTimestamp, isMediaReleased } from '../utils/mediaFilters';
-import { Film, Tv, X } from 'lucide-react';
+import { Film, Tv } from 'lucide-react';
 
 
-type FavoritedMovie = MovieCard & { resolved?: boolean; _favoritedAt?: string; _favRowId?: number };
-type FavoritedSerie = SerieCard & { resolved?: boolean; _favoritedAt?: string; _favRowId?: number };
+type FavoritedMovie = MovieCard & { kind: 'movie'; resolved?: boolean; _favoritedAt?: string; _favRowId?: number };
+type FavoritedSerie = SerieCard & { kind: 'serie'; resolved?: boolean; _favoritedAt?: string; _favRowId?: number };
+
+type Favorite = FavoritedMovie | FavoritedSerie;
+const titleOf = (item: Favorite) => item.kind==='movie' ? item.title : item.name;
+const dateOf = (item: Favorite) => item.kind==='movie' ? item.release_date : item.first_air_date;
 
 export const FavoritesPage: React.FC = () => {
   const { movieRatings, serieRatings } = useUserRatingsStore();
   const {tab,searchQuery,setSearchQuery,releaseFilter,setReleaseFilter,minRating,setMinRating,
-    sortBy,setSortBy,viewMode,handleViewModeChange,resetFilters}=useLibraryFilters('favoritos');
-  const activeTab=tab==='series'?'series':'movies';
+    sortBy,setSortBy,viewMode,handleViewModeChange,resetFilters,update}=useLibraryFilters('favoritos');
+  const allTypes = tab!=='filmes' && tab!=='series';
+  const split = allTypes && viewMode==='split';
   const [visibleLimit, setVisibleLimit] = usePageLimit(24);
 
   const { matchedMediaKeys, matchedActorNames, searchingActors } = useActorMediaSearch(searchQuery);
@@ -62,7 +67,7 @@ export const FavoritesPage: React.FC = () => {
           const mid = f.movieId || f.id;
           if (f.title || mid) {
             return {
-              id: Number(mid),
+              kind: 'movie', id: Number(mid),
               title: f.title || `Filme #${mid}`,
               poster_path: f.poster_path || f.posterPath || null,
               vote_average: 0,
@@ -81,7 +86,7 @@ export const FavoritesPage: React.FC = () => {
           const sid = s.serieId || s.id;
           if (s.title || sid) {
             return {
-              id: Number(sid),
+              kind: 'serie', id: Number(sid),
               name: s.title || `Série #${sid}`,
               poster_path: s.poster_path || s.posterPath || null,
               vote_average: 0,
@@ -115,81 +120,51 @@ export const FavoritesPage: React.FC = () => {
   const q = searchQuery.toLowerCase().trim();
   const minRatingNum = minRating === 'all' ? 0 : Number(minRating);
 
-  const filteredMovies = useMemo(() => {
-    const base = favoriteMovies.filter((movie) => {
-      if (q) {
-        const titleMatches = (movie.title || '').toLowerCase().includes(q);
-        const actorMatches = matchedMediaKeys.has(`movie-${movie.id}`);
-        if (!titleMatches && !actorMatches) return false;
+  const {filteredMovies,filteredSeries,currentList} = useMemo(() => {
+    const matches = (item: Favorite) => {
+      if (q && !titleOf(item)?.toLowerCase().includes(q) &&
+          !matchedMediaKeys.has((item.kind==='movie'?'movie-':'tv-')+item.id)) return false;
+      if (releaseFilter === 'released' && !isMediaReleased(dateOf(item))) return false;
+      if (releaseFilter === 'upcoming' && isMediaReleased(dateOf(item))) return false;
+      return (item.vote_average ?? 0) >= minRatingNum;
+    };
+    const compare = (a: Favorite,b: Favorite) => {
+      switch (sortBy) {
+        case 'title-asc': return (titleOf(a)||'').localeCompare(titleOf(b)||'', 'pt-BR');
+        case 'rating-desc': return (b.vote_average ?? 0) - (a.vote_average ?? 0);
+        case 'rating-asc': return (a.vote_average ?? 0) - (b.vote_average ?? 0);
+        case 'release-desc': return getReleaseTimestamp(dateOf(b)) - getReleaseTimestamp(dateOf(a));
+        case 'release-asc': return (getReleaseTimestamp(dateOf(a)) || Number.MAX_VALUE)
+          - (getReleaseTimestamp(dateOf(b)) || Number.MAX_VALUE);
+        default: {
+          const left = getReleaseTimestamp(a._favoritedAt) || a._favRowId || 0;
+          const right = getReleaseTimestamp(b._favoritedAt) || b._favRowId || 0;
+          return sortBy==='added-asc' ? left-right : right-left;
+        }
       }
-      if (releaseFilter === 'released' && !isMediaReleased(movie.release_date)) return false;
-      if (releaseFilter === 'upcoming' && isMediaReleased(movie.release_date)) return false;
-      if (minRatingNum > 0 && (movie.vote_average ?? 0) < minRatingNum) return false;
-      return true;
-    });
+    };
+    const filteredMovies = favoriteMovies.filter(matches);
+    const filteredSeries = favoriteSeries.filter(matches);
+    const currentList: Favorite[] = [];
+    if (split) {
+      filteredMovies.sort(compare);
+      filteredSeries.sort(compare);
+    } else {
+      if (tab!=='series') currentList.push(...filteredMovies);
+      if (tab!=='filmes') currentList.push(...filteredSeries);
+      currentList.sort(compare);
+    }
+    return {filteredMovies,filteredSeries,currentList};
+  }, [favoriteMovies,favoriteSeries,q,matchedMediaKeys,releaseFilter,minRatingNum,sortBy,tab,split]);
 
-    return [...base].sort((a, b) => {
-      const aAdded = getReleaseTimestamp(a._favoritedAt) || a._favRowId || 0;
-      const bAdded = getReleaseTimestamp(b._favoritedAt) || b._favRowId || 0;
-      if (sortBy === 'added-desc') return bAdded - aAdded;
-      if (sortBy === 'added-asc') return aAdded - bAdded;
-      if (sortBy === 'rating-desc') return (b.vote_average ?? 0) - (a.vote_average ?? 0);
-      if (sortBy === 'rating-asc') return (a.vote_average ?? 0) - (b.vote_average ?? 0);
-      if (sortBy === 'release-desc') return getReleaseTimestamp(b.release_date) - getReleaseTimestamp(a.release_date);
-      if (sortBy === 'release-asc') {
-        const ad = getReleaseTimestamp(a.release_date);
-        const bd = getReleaseTimestamp(b.release_date);
-        if (!ad && !bd) return 0;
-        if (!ad) return 1;
-        if (!bd) return -1;
-        return ad - bd;
-      }
-      if (sortBy === 'title-asc') return (a.title || '').localeCompare(b.title || '', 'pt-BR');
-      return 0;
-    });
-  }, [favoriteMovies, q, matchedMediaKeys, releaseFilter, minRatingNum, sortBy]);
-
-  const filteredSeries = useMemo(() => {
-    const base = favoriteSeries.filter((serie) => {
-      if (q) {
-        const nameMatches = (serie.name || '').toLowerCase().includes(q);
-        const actorMatches = matchedMediaKeys.has(`tv-${serie.id}`);
-        if (!nameMatches && !actorMatches) return false;
-      }
-      if (releaseFilter === 'released' && !isMediaReleased(serie.first_air_date)) return false;
-      if (releaseFilter === 'upcoming' && isMediaReleased(serie.first_air_date)) return false;
-      if (minRatingNum > 0 && (serie.vote_average ?? 0) < minRatingNum) return false;
-      return true;
-    });
-
-    return [...base].sort((a, b) => {
-      const aAdded = getReleaseTimestamp(a._favoritedAt) || a._favRowId || 0;
-      const bAdded = getReleaseTimestamp(b._favoritedAt) || b._favRowId || 0;
-      if (sortBy === 'added-desc') return bAdded - aAdded;
-      if (sortBy === 'added-asc') return aAdded - bAdded;
-      if (sortBy === 'rating-desc') return (b.vote_average ?? 0) - (a.vote_average ?? 0);
-      if (sortBy === 'rating-asc') return (a.vote_average ?? 0) - (b.vote_average ?? 0);
-      if (sortBy === 'release-desc') return getReleaseTimestamp(b.first_air_date) - getReleaseTimestamp(a.first_air_date);
-      if (sortBy === 'release-asc') {
-        const ad = getReleaseTimestamp(a.first_air_date);
-        const bd = getReleaseTimestamp(b.first_air_date);
-        if (!ad && !bd) return 0;
-        if (!ad) return 1;
-        if (!bd) return -1;
-        return ad - bd;
-      }
-      if (sortBy === 'title-asc') return (a.name || '').localeCompare(b.name || '', 'pt-BR');
-      return 0;
-    });
-  }, [favoriteSeries, q, matchedMediaKeys, releaseFilter, minRatingNum, sortBy]);
-
-  const limit = cardLimit(visibleLimit);
   const filterCatalog = !!q || releaseFilter !== 'all' || minRating !== 'all' || settings.hiddenGenres.length>0;
   const fullOrder = !sortBy.startsWith('added-');
-  const movieWindow = filterCatalog ? allMovies : viewMode !== 'split' && activeTab !== 'movies' ? []
-    : fullOrder ? filteredMovies : filteredMovies.slice(0,limit);
-  const serieWindow = filterCatalog ? allSeries : viewMode !== 'split' && activeTab !== 'series' ? []
-    : fullOrder ? filteredSeries : filteredSeries.slice(0,limit);
+  const limit = fullOrder ? undefined : cardLimit(visibleLimit);
+  const windowItems = currentList.slice(0,limit);
+  const movieWindow = filterCatalog ? allMovies : split ? filteredMovies.slice(0,limit)
+    : windowItems.filter(item=>item.kind==='movie');
+  const serieWindow = filterCatalog ? allSeries : split ? filteredSeries.slice(0,limit)
+    : windowItems.filter(item=>item.kind==='serie');
   const waiting = useCardWindow(
     movieWindow.filter(m=>!m.resolved).map(m=>m.id),
     serieWindow.filter(s=>!s.resolved).map(s=>s.id),
@@ -201,9 +176,20 @@ export const FavoritesPage: React.FC = () => {
       if (series.size) setFavoriteSeries(prev=>prev.map(s=>series.has(s.id)
         ? {...s,...seriesBatch[s.id],resolved:true} : s));
     });
-  const currentList = activeTab === 'movies' ? filteredMovies : filteredSeries;
-  const totalCount = currentList.length;
-  const visibleList = currentList.slice(0, visibleLimit);
+  const totalCount = split ? filteredMovies.length+filteredSeries.length : currentList.length;
+  const renderCard = (item: Favorite) => {
+    const key = item.kind+'-'+item.id;
+    if (!item.resolved) return <div className="lm-loading" aria-hidden key={key}/>;
+    return <MediaCard key={key} id={item.id} type={item.kind} showType={!split}
+      title={titleOf(item)} releaseDate={dateOf(item)} posterPath={item.poster_path}
+      voteAverage={item.vote_average} isFavoriteInitial
+      userRating={(item.kind==='movie'?movieRatings:serieRatings)[item.id] || null}
+      onFavoriteChange={(id, isFav) => {
+        if (isFav) return;
+        if (item.kind==='movie') setFavoriteMovies(prev=>prev.filter(m=>m.id!==id));
+        else setFavoriteSeries(prev=>prev.filter(s=>s.id!==id));
+      }}/>;
+  };
 
   return (
     <div className="lm-library">
@@ -212,10 +198,11 @@ export const FavoritesPage: React.FC = () => {
           search={searchQuery} onSearch={setSearchQuery} actors={matchedActorNames} searching={searchingActors}
           title="Meus favoritos" count={favoriteMovies.length + favoriteSeries.length}
           active={hasActiveFilters} reset={resetFilters}
+          mode={allTypes ? viewMode : undefined} onMode={handleViewModeChange}
           tabs={<>
-            <button aria-pressed={viewMode==='split'} onClick={()=>handleViewModeChange('split')}>Todos</button>
-            <button aria-pressed={viewMode==='unified' && activeTab==='movies'} onClick={()=>{handleViewModeChange('unified','filmes');}}>Filmes ({filteredMovies.length})</button>
-            <button aria-pressed={viewMode==='unified' && activeTab==='series'} onClick={()=>{handleViewModeChange('unified','series');}}>Séries ({filteredSeries.length})</button>
+            <button aria-pressed={allTypes} onClick={()=>update({aba:null})}>Todos</button>
+            <button aria-pressed={tab==='filmes'} onClick={()=>update({aba:'filmes'})}>Filmes ({filteredMovies.length})</button>
+            <button aria-pressed={tab==='series'} onClick={()=>update({aba:'series'})}>Séries ({filteredSeries.length})</button>
           </>}>
           <MediaFilters release={releaseFilter} onRelease={setReleaseFilter} rating={minRating} onRating={setMinRating}
             sort={sortBy} onSort={setSortBy}/>
@@ -224,11 +211,11 @@ export const FavoritesPage: React.FC = () => {
         {!loading && issue==='partial' && <LoadNotice partial retry={()=>retry(n=>n+1)}/>}
         {loading || readingProfile || (waiting && (filterCatalog || fullOrder)) ? <LoadingGrid label="Carregando favoritos"/> :
         issue==='failed' ? <LoadNotice retry={()=>retry(n=>n+1)}/> :
-        (viewMode==='split'?filteredMovies.length+filteredSeries.length:totalCount)===0 ? issue ? null :
+        totalCount===0 ? issue ? null :
           <EmptyLibrary title="Sem favoritos nesta seleção" help="Use o coração na ficha de um filme ou série para guardá-lo aqui."
-            hidden={viewMode==='split'?!!(allMovies.length+allSeries.length):!!(activeTab==='movies'?allMovies.length:allSeries.length)}
+            hidden={allTypes?!!(allMovies.length+allSeries.length):!!(tab==='filmes'?allMovies.length:allSeries.length)}
             clear={hasActiveFilters?resetFilters:undefined}/>
-        : viewMode === 'split' ? (
+        : split ? (
           /* MODO LADO A LADO (FILMES X SÉRIES) */
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
             {/* Coluna Filmes */}
@@ -251,23 +238,7 @@ export const FavoritesPage: React.FC = () => {
                 </div>
               ) : (
                 <div className="grid grid-cols-2 sm:grid-cols-3 gap-4">
-                  {filteredMovies.slice(0, visibleLimit).map((movie) => !movie.resolved ?
-                  <div className="lm-loading" aria-hidden key={movie.id}/> : (
-                    <MediaCard
-                      key={`split-m-${movie.id}`}
-                      id={movie.id}
-                      title={movie.title}
-                      posterPath={movie.poster_path}
-                      voteAverage={movie.vote_average}
-                      releaseDate={movie.release_date}
-                      type="movie"
-                      isFavoriteInitial={true}
-                      userRating={movieRatings[movie.id] || null}
-                      onFavoriteChange={(id, isFav) => {
-                        if (!isFav) setFavoriteMovies((prev) => prev.filter((m) => m.id !== id));
-                      }}
-                    />
-                  ))}
+                  {filteredMovies.slice(0, visibleLimit).map(renderCard)}
                 </div>
               )}
             </div>
@@ -292,23 +263,7 @@ export const FavoritesPage: React.FC = () => {
                 </div>
               ) : (
                 <div className="grid grid-cols-2 sm:grid-cols-3 gap-4">
-                  {filteredSeries.slice(0, visibleLimit).map((serie) => !serie.resolved ?
-                  <div className="lm-loading" aria-hidden key={serie.id}/> : (
-                    <MediaCard
-                      key={`split-s-${serie.id}`}
-                      id={serie.id}
-                      title={serie.name}
-                      posterPath={serie.poster_path}
-                      voteAverage={serie.vote_average}
-                      releaseDate={serie.first_air_date}
-                      type="serie"
-                      isFavoriteInitial={true}
-                      userRating={serieRatings[serie.id] || null}
-                      onFavoriteChange={(id, isFav) => {
-                        if (!isFav) setFavoriteSeries((prev) => prev.filter((s) => s.id !== id));
-                      }}
-                    />
-                  ))}
+                  {filteredSeries.slice(0, visibleLimit).map(renderCard)}
                 </div>
               )}
             </div>
@@ -321,50 +276,9 @@ export const FavoritesPage: React.FC = () => {
           </div>
         ) : (
           <div>
-            {activeTab === 'movies' && (
-              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-4 sm:gap-6">
-                {(visibleList as FavoritedMovie[]).map((movie) => !movie.resolved ?
-                  <div className="lm-loading" aria-hidden key={movie.id}/> : (
-                  <MediaCard
-                    key={movie.id}
-                    id={movie.id}
-                    title={movie.title}
-                    posterPath={movie.poster_path}
-                    voteAverage={movie.vote_average}
-                    releaseDate={movie.release_date}
-                    type="movie"
-                    isFavoriteInitial={true}
-                    userRating={movieRatings[movie.id] || null}
-                    onFavoriteChange={(id, isFav) => {
-                      if (!isFav) setFavoriteMovies((prev) => prev.filter((m) => m.id !== id));
-                    }}
-                  />
-                ))}
-              </div>
-            )}
-
-            {activeTab === 'series' && (
-              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-4 sm:gap-6">
-                {(visibleList as FavoritedSerie[]).map((serie) => !serie.resolved ?
-                  <div className="lm-loading" aria-hidden key={serie.id}/> : (
-                  <MediaCard
-                    key={serie.id}
-                    id={serie.id}
-                    title={serie.name}
-                    posterPath={serie.poster_path}
-                    voteAverage={serie.vote_average}
-                    releaseDate={serie.first_air_date}
-                    type="serie"
-                    isFavoriteInitial={true}
-                    userRating={serieRatings[serie.id] || null}
-                    onFavoriteChange={(id, isFav) => {
-                      if (!isFav) setFavoriteSeries((prev) => prev.filter((s) => s.id !== id));
-                    }}
-                  />
-                ))}
-              </div>
-            )}
-
+            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-4 sm:gap-6">
+              {currentList.slice(0, visibleLimit).map(renderCard)}
+            </div>
             {visibleLimit < totalCount && (
               <div className="flex justify-center mt-12">
                 <LoadMore busy={waiting} load={()=>setVisibleLimit(prev=>prev+24)} label={"Carregar mais favoritos ("+(totalCount - visibleLimit)+" restantes)"}/>

@@ -1,3 +1,4 @@
+import { isAxiosError } from 'axios';
 import { useEffect, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
 import { toast } from 'sonner';
@@ -37,8 +38,9 @@ export function ResetPasswordPage() {
         if (!res.data.success) throw new Error();
         setSent(true);
       }
-    } catch {
-      setError(token ? 'Não foi possível trocar a senha. Tente novamente ou solicite outro link.' : 'Não foi possível solicitar o link. Tente novamente.');
+    } catch (err) {
+      if (isAxiosError(err) && err.response?.status === 429) setError('Muitas tentativas. Aguarde um minuto antes de tentar novamente.');
+      else setError(token ? 'Não foi possível trocar a senha. Tente novamente ou solicite outro link.' : 'Não foi possível solicitar o link. Tente novamente.');
     } finally { setLoading(false); }
   }
 

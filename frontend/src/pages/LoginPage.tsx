@@ -21,7 +21,8 @@ export function LoginPage() {
       await login(String(data.get('email')).trim(), String(data.get('password')));
       navigate(from, { replace:true });
     } catch (err) {
-      if (err instanceof SessionError) setError(err.message);
+      if (isAxiosError(err) && err.response?.status === 429) setError('Muitas tentativas. Aguarde um minuto antes de tentar novamente.');
+      else if (err instanceof SessionError) setError(err.message);
       else if (isAxiosError(err) && [400,401,403].includes(err.response?.status ?? 0)) setError('Confira o e-mail e a senha e tente novamente.');
       else setError('Não foi possível entrar agora. Tente novamente em instantes.');
     } finally { setLoading(false); }

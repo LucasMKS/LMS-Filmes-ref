@@ -1,7 +1,7 @@
 import { forgetAccount } from '../utils/storage';
 import axios, { type AxiosResponse } from 'axios';
 import { mapLimited } from '../utils/parallel';
-import Cookies from 'js-cookie';
+import { bindSession, clearMarker, currentSession, readSessionId, sessionHeader } from '../utils/webSession';
 import {
   AuthResponse,
   CustomList,
@@ -40,15 +40,15 @@ export const apiClient = axios.create({
 });
 
 // Apenas leituras simultâneas da mesma conta compartilham a resposta.
-const pending = new Map<string, { token?:string; promise:Promise<AxiosResponse> }>();
+const pending = new Map<string, { sessionId:string|null; promise:Promise<AxiosResponse> }>();
 function sharedGet<T>(path:string) {
-  const token = Cookies.get('auth_token');
+  const sessionId = currentSession();
   const current = pending.get(path);
-  if (current && current.token === token) return current.promise as Promise<AxiosResponse<T>>;
+  if (current && current.sessionId === sessionId) return current.promise as Promise<AxiosResponse<T>>;
   const promise = apiClient.get<T>(path).finally(() => {
     if (pending.get(path)?.promise === promise) pending.delete(path);
   });
-  pending.set(path, {token, promise});
+  pending.set(path, {sessionId, promise});
   return promise;
 }
 
@@ -57,27 +57,28 @@ apiClient.interceptors.request.use((config) => {
   const base = new URL(apiClient.defaults.baseURL || '/api', window.location.origin);
   const destination = new URL(apiClient.getUri(config), window.location.origin);
   if (destination.origin !== base.origin) throw new Error('Destino de API inválido');
-  // As leituras públicas do catálogo não precisam do token nem de uma consulta de usuário.
+  if (config.url?.startsWith('/auth/')) return config;
   if (config.method === 'get' && /^\/(movies|series)\//.test(config.url || '')) return config;
-  const token = Cookies.get('auth_token');
-  if (token && !config.url?.startsWith('/auth/')) {
-    config.headers.Authorization = `Bearer ${token}`;
-  }
+  const id = currentSession();
+  if (id && readSessionId() !== id) throw new axios.CanceledError('Sessão alterada');
+  if (id) config.headers.set(sessionHeader,id);
   return config;
 });
 
 apiClient.interceptors.response.use(
   response => {
-    const sent = response.config.headers.Authorization;
-    if (sent && sent !== 'Bearer ' + Cookies.get('auth_token')) {
+    const sent = response.config.headers.get(sessionHeader);
+    if (sent && !response.config.url?.startsWith('/auth/') &&
+        (sent !== currentSession() || sent !== readSessionId())) {
       throw new axios.CanceledError('Sessão alterada');
     }
     return response;
   },
   (error) => {
-    const token = Cookies.get('auth_token');
-    if (error.response?.status === 401 && token && error.config?.headers?.Authorization === 'Bearer ' + token) {
-      Cookies.remove('auth_token', { path: '/' });
+    const sent = error.config?.headers?.get?.(sessionHeader);
+    if (error.response?.status === 401 && sent && sent === currentSession() && sent === readSessionId()) {
+      bindSession(null);
+      clearMarker();
       forgetAccount();
       if (window.location.pathname !== '/login' && window.location.pathname !== '/cadastro') {
         window.location.replace('/login');
@@ -87,16 +88,14 @@ apiClient.interceptors.response.use(
   }
 );
 
-// --- AUTH API ---
+const startSession = {headers:{[sessionHeader]:'start'}};
 export const authApi = {
-  login: async (email: string, password: string): Promise<{ data: AuthResponse }> => {
-    const res = await apiClient.post<AuthResponse>('/auth/login', { email, password });
-    return res;
-  },
-  register: async (name: string, email: string, password: string): Promise<{ data: AuthResponse }> => {
-    const res = await apiClient.post<AuthResponse>('/auth/register', { name, email, password });
-    return res;
-  },
+  login: (email: string, password: string) =>
+    apiClient.post<AuthResponse>('/auth/login', { email, password }, startSession),
+  register: (name: string, email: string, password: string) =>
+    apiClient.post<AuthResponse>('/auth/register', { name, email, password }, startSession),
+  migrate: (id: number) => apiClient.post<AuthResponse>('/auth/session/migrate', {id}, startSession),
+  logout: (id: string) => apiClient.post('/auth/logout', {}, {headers:{[sessionHeader]:id}}),
   forgotPassword: async (email: string): Promise<{ data: SimpleApiResponse }> => {
     const res = await apiClient.post<SimpleApiResponse>('/auth/forgot-password', { email });
     return res;

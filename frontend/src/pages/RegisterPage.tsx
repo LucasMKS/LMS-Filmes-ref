@@ -1,3 +1,4 @@
+import { isAxiosError } from 'axios';
 import { useState, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { AccountForm, Field, NewPassword, useDestination, validatePassword } from '../components/AccountForm';
@@ -23,7 +24,8 @@ export function RegisterPage() {
       await register(name, String(data.get('email')).trim(), String(data.get('password')));
       navigate(from, { replace:true });
     } catch (err) {
-      setError(err instanceof SessionError ? 'Conta criada. ' + err.message : 'Não foi possível criar a conta. Confira os dados ou tente entrar com seu e-mail.');
+      if (isAxiosError(err) && err.response?.status === 429) setError('Muitas tentativas. Aguarde um minuto antes de tentar novamente.');
+      else setError(err instanceof SessionError ? 'Conta criada. ' + err.message : 'Não foi possível criar a conta. Confira os dados ou tente entrar com seu e-mail.');
     } finally { setLoading(false); }
   }
 

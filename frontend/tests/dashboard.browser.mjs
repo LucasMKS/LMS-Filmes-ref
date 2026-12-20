@@ -1,3 +1,4 @@
+import { webSession } from './session.mjs';
 import {createRequire} from 'node:module';
 import {preview} from 'vite';
 import {checkRetrospective} from './retrospective.mjs';
@@ -51,7 +52,8 @@ try {
     const path=url.pathname.slice(4);
     requests.push(path);
     if(path==='/rate/dashboard/stats'){
-      assert.equal(req.headers().authorization,'Bearer fake.test');
+      assert.equal(req.headers().authorization,undefined);
+      assert.equal(req.headers()['x-lms-session'],'fake.test');
       if(failure)return route.fulfill({status:503,json:{}});
       const year=url.searchParams.get('year');
       const json=noHistory?empty:year==='2025'?filtered:year==='2023'?episodesOnly:report;
@@ -70,7 +72,7 @@ try {
   await page.goto(origin+'/historico');
   await page.waitForURL(origin+'/login');
   assert.deepEqual(requests,[]);
-  await page.context().addCookies([{name:'auth_token',value:'fake.test',url:origin}]);
+  await webSession(page.context(),origin);
   await page.addInitScript(()=>localStorage.setItem('user_data',JSON.stringify({id:7,name:'Lucas',nickname:'Lucas'})));
   await page.goto(origin+'/estatisticas');
   await expect(page.locator('.ds-ring strong')).toHaveText('280');

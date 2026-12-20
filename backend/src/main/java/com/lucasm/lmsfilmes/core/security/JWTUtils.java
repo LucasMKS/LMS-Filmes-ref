@@ -43,11 +43,27 @@ public class JWTUtils {
 
         return Jwts.builder()
                 .claims(claims)
+                .id(java.util.UUID.randomUUID().toString())
                 .subject(userDetails.getUsername())
                 .issuedAt(new Date(System.currentTimeMillis()))
                 .expiration(new Date(System.currentTimeMillis() + expirationTime))
                 .signWith(key)
                 .compact();
+    }
+
+    public Claims verifySession(String token) {
+        Claims claims = extractClaims(token, Function.identity());
+        if (claims.getSubject() == null || claims.getExpiration() == null ||
+                !claims.getExpiration().after(new Date())) {
+            throw new IllegalArgumentException("Sessão inválida");
+        }
+        return claims;
+    }
+
+    // Recebe apenas os dados já verificados da sessão antiga. Preserva a expiração.
+    public String migrateSession(Claims verified) {
+        return Jwts.builder().claims(verified).id(java.util.UUID.randomUUID().toString())
+                .signWith(key).compact();
     }
 
     public String extractUsername(String token) {

@@ -1,3 +1,4 @@
+import { webSession } from './session.mjs';
 import { createRequire } from 'node:module';
 import { preview } from 'vite';
 import { mkdirSync } from 'node:fs';
@@ -14,7 +15,7 @@ try {
   page.setDefaultTimeout(5500);
   const errors = [];
   page.on('pageerror', e => errors.push(e.message));
-  await page.context().addCookies([{ name: 'auth_token', value: 'fake.fixture', url: origin }]);
+  await webSession(page.context(),origin);
   await page.addInitScript(() => {
     localStorage.setItem('user_data', JSON.stringify({ id: 7, nickname: 'Lucas', name: 'Lucas' }));
     sessionStorage.setItem('lms_wl_cached_series:7', JSON.stringify([{ serieId: '42', status: 'PLANNING' }]));

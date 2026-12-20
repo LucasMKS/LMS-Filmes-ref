@@ -1,3 +1,4 @@
+import { webSession } from './session.mjs';
 import {createRequire} from 'node:module';
 import {mkdirSync} from 'node:fs';
 import {preview} from 'vite';
@@ -28,7 +29,7 @@ try {
   const page=await browser.newPage({viewport:{width:1440,height:960},locale:'pt-BR',serviceWorkers:'block'});
   page.setDefaultTimeout(6800);
   page.on('pageerror',err=>errors.push(err.message));
-  await page.context().addCookies([{name:'auth_token',value:'fake.test',url:origin}]);
+  await webSession(page.context(),origin);
   await page.addInitScript(()=>localStorage.setItem('user_data',JSON.stringify({id:7,name:'Teste',nickname:'Teste'})));
   await page.route('**/*',async route=>{
     if(new URL(route.request().url()).pathname==='/api/rate/preferences') return route.fulfill({

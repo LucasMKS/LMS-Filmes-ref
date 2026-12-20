@@ -1,3 +1,4 @@
+import { webSession } from './session.mjs';
 import { createRequire } from 'node:module';
 import { mkdirSync } from 'node:fs';
 import assert from 'node:assert/strict';
@@ -29,7 +30,8 @@ try {
     if(!u.pathname.startsWith('/api/'))return route.continue();
     const path=u.pathname.slice(4);
     if(path==='/rate/preferences'){
-      assert.equal(req.headers().authorization,'Bearer fake.test');
+      assert.equal(req.headers().authorization,undefined);
+      assert.equal(req.headers()['x-lms-session'],'fake.test');
       if(req.method()==='PUT'){
         if(fail)return route.fulfill({status:503,json:{}});
         settings=req.postDataJSON();
@@ -63,7 +65,7 @@ try {
   await go('/perfil');
   await expect(page).toHaveURL(/\/login/);
   assert.equal(reads,0);
-  await page.context().addCookies([{name:'auth_token',value:'fake.test',url:origin}]);
+  await webSession(page.context(),origin);
   await page.addInitScript(()=>localStorage.setItem('user_data',JSON.stringify({
     id:7,name:'Camila Almeida',nickname:'Camila',email:'camila.almeida@example.org'
   })));

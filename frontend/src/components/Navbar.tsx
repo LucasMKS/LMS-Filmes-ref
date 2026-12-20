@@ -1,3 +1,4 @@
+import { toast } from 'sonner';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { CircleUserRound, Bookmark, ChevronDown, Ellipsis, Film, Heart, Layers, LogOut, Search, Sparkles, Star, Tv, Users, X } from 'lucide-react';
@@ -19,6 +20,16 @@ export function Navbar() {
   const {user, isAuthenticated: logged, logout} = useAuthStore();
   const route=useLocation();
   const navigate=useNavigate();
+  const signOut = async () => {
+    setPanel(undefined);
+    setExpanded(false);
+    try {
+      await logout();
+    } catch {
+      toast.warning('Saída local concluída. O servidor não confirmou o encerramento da sessão.');
+    }
+    navigate('/');
+  };
   const dialog=useRef<HTMLDialogElement>(null);
   const field=useRef<HTMLInputElement>(null);
   const [panel,setPanel]=useState<'search'|'menu'>();
@@ -138,7 +149,7 @@ export function Navbar() {
             <strong>{nick}</strong>
             {accountLinks.map(link)}
             <InstallButton close={()=>{setExpanded(false);account.current?.querySelector('button')?.focus();}}/>
-            <button onClick={()=>{setExpanded(false);logout();navigate('/');}}><LogOut size={17}/>Sair da conta</button>
+            <button onClick={signOut}><LogOut size={17}/>Sair da conta</button>
           </div>}
         </div>:<><Link className="lm-sign"  to="/login">Entrar</Link><Link className="lm-primary lm-join" to="/cadastro">Criar conta</Link></>}
       </div>
@@ -173,7 +184,7 @@ export function Navbar() {
         </form>:<nav aria-label="Mais opções">
           {logged?<>{accountLinks.map(link)}{links.slice(3).map(link)}</>:links.slice(0,2).map(link)}
           <InstallButton close={()=>setPanel(undefined)}/>
-          {logged?<button onClick={()=>{setPanel(undefined);logout();navigate('/');}}><LogOut size={18}/>Sair da conta</button>:<>
+          {logged?<button onClick={signOut}><LogOut size={18}/>Sair da conta</button>:<>
             <Link to="/login">Entrar</Link><Link to="/cadastro">Criar conta</Link></>}
         </nav>}
       </div>
