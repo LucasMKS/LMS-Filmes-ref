@@ -1,3 +1,4 @@
+import { cardLimit, useCardWindow } from '../hooks/useCardWindow';
 import { EmptyLibrary, LoadingGrid, LoadNotice, type LoadIssue } from '../components/LibraryState';
 import { usePageLimit } from '../hooks/usePagePosition';
 import { useLibraryFilters } from '../hooks/useLibraryFilters';
@@ -5,7 +6,8 @@ import { useProfile } from '../hooks/useProfile';
 import { LoadMore } from '../components/LoadMore';
 import { LibraryHeader, MediaFilters } from '../components/LibraryHeader';
 import React, { useState, useEffect, useMemo } from 'react';
-import { favoriteApi, movieApi, serieApi } from '../services/api';
+import { useFavoritesStore } from '../store/useFavoritesStore';
+import { favoriteApi } from '../services/api';
 import { MovieCard, SerieCard } from '../types';
 import { MediaCard } from '../components/MediaCard';
 import { useUserRatingsStore } from '../store/useUserRatingsStore';
@@ -14,8 +16,8 @@ import { getReleaseTimestamp, isMediaReleased } from '../utils/mediaFilters';
 import { Film, Tv, X } from 'lucide-react';
 
 
-type FavoritedMovie = MovieCard & { _favoritedAt?: string; _favRowId?: number };
-type FavoritedSerie = SerieCard & { _favoritedAt?: string; _favRowId?: number };
+type FavoritedMovie = MovieCard & { resolved?: boolean; _favoritedAt?: string; _favRowId?: number };
+type FavoritedSerie = SerieCard & { resolved?: boolean; _favoritedAt?: string; _favRowId?: number };
 
 export const FavoritesPage: React.FC = () => {
   const { movieRatings, serieRatings } = useUserRatingsStore();
@@ -28,7 +30,7 @@ export const FavoritesPage: React.FC = () => {
 
   const [allMovies, setFavoriteMovies] = useState<FavoritedMovie[]>([]);
   const [allSeries, setFavoriteSeries] = useState<FavoritedSerie[]>([]);
-  const {allows}=useProfile();
+  const {allows,settings,loading:readingProfile}=useProfile();
   const favoriteMovies=useMemo(()=>allMovies.filter(allows),[allMovies,allows]);
   const favoriteSeries=useMemo(()=>allSeries.filter(allows),[allSeries,allows]);
   const [loading, setLoading] = useState(true);
@@ -50,31 +52,14 @@ export const FavoritesPage: React.FC = () => {
         favoriteApi.getUserSeries(),
       ]);
 
-      const movieIds = (moviesRes.data || []).map((f: any) => f.movieId || f.id).filter(Boolean);
-      const serieIds = (seriesRes.data || []).map((s: any) => s.serieId || s.id).filter(Boolean);
-
       if (signal.aborted) return;
-      const [moviesBatchRes, seriesBatchRes] = await Promise.all([
-        movieApi.getBatch(movieIds, signal),
-        serieApi.getBatch(serieIds, signal),
-      ]);
-      if (signal.aborted) return;
-      if (moviesBatchRes.failed.size || seriesBatchRes.failed.size) {
-        setIssue('partial');
-      }
-      const moviesBatch = moviesBatchRes.data || {};
-      const seriesBatch = seriesBatchRes.data || {};
-
       const rawMovies = moviesRes.data || [];
       const rawSeries = seriesRes.data || [];
+      useFavoritesStore.getState().applySnapshot(rawMovies, rawSeries);
 
       const loadedMovies = rawMovies
         .map((f: any) => {
           const mid = f.movieId || f.id;
-          const b = moviesBatch[String(mid)];
-          if (b) {
-            return { ...b, _favoritedAt: f.createdAt, _favRowId: f.id } as FavoritedMovie;
-          }
           if (f.title || mid) {
             return {
               id: Number(mid),
@@ -94,10 +79,6 @@ export const FavoritesPage: React.FC = () => {
       const loadedSeries = rawSeries
         .map((s: any) => {
           const sid = s.serieId || s.id;
-          const b = seriesBatch[String(sid)];
-          if (b) {
-            return { ...b, _favoritedAt: s.createdAt, _favRowId: s.id } as FavoritedSerie;
-          }
           if (s.title || sid) {
             return {
               id: Number(sid),
@@ -202,6 +183,24 @@ export const FavoritesPage: React.FC = () => {
     });
   }, [favoriteSeries, q, matchedMediaKeys, releaseFilter, minRatingNum, sortBy]);
 
+  const limit = cardLimit(visibleLimit);
+  const filterCatalog = !!q || releaseFilter !== 'all' || minRating !== 'all' || settings.hiddenGenres.length>0;
+  const fullOrder = !sortBy.startsWith('added-');
+  const movieWindow = filterCatalog ? allMovies : viewMode !== 'split' && activeTab !== 'movies' ? []
+    : fullOrder ? filteredMovies : filteredMovies.slice(0,limit);
+  const serieWindow = filterCatalog ? allSeries : viewMode !== 'split' && activeTab !== 'series' ? []
+    : fullOrder ? filteredSeries : filteredSeries.slice(0,limit);
+  const waiting = useCardWindow(
+    movieWindow.filter(m=>!m.resolved).map(m=>m.id),
+    serieWindow.filter(s=>!s.resolved).map(s=>s.id),
+    !loading && !readingProfile, false,
+    (movies, series, {moviesBatch,seriesBatch,partial}) => {
+      if (partial) setIssue('partial');
+      if (movies.size) setFavoriteMovies(prev=>prev.map(m=>movies.has(m.id)
+        ? {...m,...moviesBatch[m.id],resolved:true} : m));
+      if (series.size) setFavoriteSeries(prev=>prev.map(s=>series.has(s.id)
+        ? {...s,...seriesBatch[s.id],resolved:true} : s));
+    });
   const currentList = activeTab === 'movies' ? filteredMovies : filteredSeries;
   const totalCount = currentList.length;
   const visibleList = currentList.slice(0, visibleLimit);
@@ -223,7 +222,7 @@ export const FavoritesPage: React.FC = () => {
         </LibraryHeader>
 
         {!loading && issue==='partial' && <LoadNotice partial retry={()=>retry(n=>n+1)}/>}
-        {loading ? <LoadingGrid label="Carregando favoritos"/> :
+        {loading || readingProfile || (waiting && (filterCatalog || fullOrder)) ? <LoadingGrid label="Carregando favoritos"/> :
         issue==='failed' ? <LoadNotice retry={()=>retry(n=>n+1)}/> :
         (viewMode==='split'?filteredMovies.length+filteredSeries.length:totalCount)===0 ? issue ? null :
           <EmptyLibrary title="Sem favoritos nesta seleção" help="Use o coração na ficha de um filme ou série para guardá-lo aqui."
@@ -252,7 +251,8 @@ export const FavoritesPage: React.FC = () => {
                 </div>
               ) : (
                 <div className="grid grid-cols-2 sm:grid-cols-3 gap-4">
-                  {filteredMovies.slice(0, visibleLimit).map((movie) => (
+                  {filteredMovies.slice(0, visibleLimit).map((movie) => !movie.resolved ?
+                  <div className="lm-loading" aria-hidden key={movie.id}/> : (
                     <MediaCard
                       key={`split-m-${movie.id}`}
                       id={movie.id}
@@ -292,7 +292,8 @@ export const FavoritesPage: React.FC = () => {
                 </div>
               ) : (
                 <div className="grid grid-cols-2 sm:grid-cols-3 gap-4">
-                  {filteredSeries.slice(0, visibleLimit).map((serie) => (
+                  {filteredSeries.slice(0, visibleLimit).map((serie) => !serie.resolved ?
+                  <div className="lm-loading" aria-hidden key={serie.id}/> : (
                     <MediaCard
                       key={`split-s-${serie.id}`}
                       id={serie.id}
@@ -314,7 +315,7 @@ export const FavoritesPage: React.FC = () => {
 
             {(filteredMovies.length > visibleLimit || filteredSeries.length > visibleLimit) && (
               <div className="lg:col-span-2 flex justify-center mt-4">
-                <LoadMore load={()=>setVisibleLimit(prev=>prev+24)} label={"Carregar mais favoritos ("+(Math.max(0, filteredMovies.length - visibleLimit) + Math.max(0, filteredSeries.length - visibleLimit))+" restantes)"}/>
+                <LoadMore busy={waiting} load={()=>setVisibleLimit(prev=>prev+24)} label={"Carregar mais favoritos ("+(Math.max(0, filteredMovies.length - visibleLimit) + Math.max(0, filteredSeries.length - visibleLimit))+" restantes)"}/>
               </div>
             )}
           </div>
@@ -322,7 +323,8 @@ export const FavoritesPage: React.FC = () => {
           <div>
             {activeTab === 'movies' && (
               <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-4 sm:gap-6">
-                {(visibleList as MovieCard[]).map((movie) => (
+                {(visibleList as FavoritedMovie[]).map((movie) => !movie.resolved ?
+                  <div className="lm-loading" aria-hidden key={movie.id}/> : (
                   <MediaCard
                     key={movie.id}
                     id={movie.id}
@@ -343,7 +345,8 @@ export const FavoritesPage: React.FC = () => {
 
             {activeTab === 'series' && (
               <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-4 sm:gap-6">
-                {(visibleList as SerieCard[]).map((serie) => (
+                {(visibleList as FavoritedSerie[]).map((serie) => !serie.resolved ?
+                  <div className="lm-loading" aria-hidden key={serie.id}/> : (
                   <MediaCard
                     key={serie.id}
                     id={serie.id}
@@ -364,7 +367,7 @@ export const FavoritesPage: React.FC = () => {
 
             {visibleLimit < totalCount && (
               <div className="flex justify-center mt-12">
-                <LoadMore load={()=>setVisibleLimit(prev=>prev+24)} label={"Carregar mais favoritos ("+(totalCount - visibleLimit)+" restantes)"}/>
+                <LoadMore busy={waiting} load={()=>setVisibleLimit(prev=>prev+24)} label={"Carregar mais favoritos ("+(totalCount - visibleLimit)+" restantes)"}/>
               </div>
             )}
           </div>

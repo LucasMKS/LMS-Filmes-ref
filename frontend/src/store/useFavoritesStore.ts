@@ -1,3 +1,4 @@
+import type { FavoriteMovieItem, FavoriteSerieItem } from '../types';
 import { create } from 'zustand';
 import { favoriteApi } from '../services/api';
 
@@ -6,6 +7,7 @@ interface FavoritesState {
   favoriteSerieIds: Set<number>;
   isLoaded: boolean;
   isLoading: boolean;
+  applySnapshot: (movies: FavoriteMovieItem[], series: FavoriteSerieItem[]) => void;
   fetchFavorites: (force?: boolean) => Promise<void>;
   isFavorite: (id: number, type: 'movie' | 'serie') => boolean;
   toggleFavorite: (id: number, type: 'movie' | 'serie') => Promise<boolean>;
@@ -35,32 +37,36 @@ export const useFavoritesStore = create<FavoritesState>((set, get) => ({
       ]);
       if (session !== generation) return;
 
-      const movieIds = new Set<number>();
-      (moviesRes.data || []).forEach((m: any) => {
-        const id = Number(m.movieId || m.id);
-        if (id && (m.isFavorite == null || m.isFavorite || m.favorite == null || m.favorite)) {
-          movieIds.add(id);
-        }
-      });
-
-      const serieIds = new Set<number>();
-      (seriesRes.data || []).forEach((s: any) => {
-        const id = Number(s.serieId || s.id);
-        if (id && (s.isFavorite == null || s.isFavorite || s.favorite == null || s.favorite)) {
-          serieIds.add(id);
-        }
-      });
-
-
-      set({
-        favoriteMovieIds: movieIds,
-        favoriteSerieIds: serieIds,
-        isLoaded: true,
-        isLoading: false,
-      });
+      get().applySnapshot(moviesRes.data || [], seriesRes.data || []);
     } catch {
       if (session === generation) set({ isLoading: false });
     }
+  },
+
+  applySnapshot: (movies, series) => {
+    const movieIds = new Set<number>();
+    movies.forEach((m: any) => {
+      const id = Number(m.movieId || m.id);
+      if (id && (m.isFavorite == null || m.isFavorite || m.favorite == null || m.favorite)) {
+        movieIds.add(id);
+      }
+    });
+
+    const serieIds = new Set<number>();
+    series.forEach((s: any) => {
+      const id = Number(s.serieId || s.id);
+      if (id && (s.isFavorite == null || s.isFavorite || s.favorite == null || s.favorite)) {
+        serieIds.add(id);
+      }
+    });
+
+
+    set({
+      favoriteMovieIds: movieIds,
+      favoriteSerieIds: serieIds,
+      isLoaded: true,
+      isLoading: false,
+    });
   },
 
   isFavorite: (id: number, type: 'movie' | 'serie') => {

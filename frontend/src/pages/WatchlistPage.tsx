@@ -1,3 +1,4 @@
+import { cardLimit, useCardWindow } from '../hooks/useCardWindow';
 import { EmptyLibrary, LoadingGrid, LoadNotice, type LoadIssue } from '../components/LibraryState';
 import { usePageLimit } from '../hooks/usePagePosition';
 import { useLibraryFilters } from '../hooks/useLibraryFilters';
@@ -10,7 +11,7 @@ import { LibraryHeader, MediaFilters } from '../components/LibraryHeader';
 import { useAuthStore } from '../store/useAuthStore';
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { Link } from 'react-router-dom';
-import { watchlistApi, libraryCards } from '../services/api';
+import { watchlistApi } from '../services/api';
 import { WatchlistMovie, WatchlistSerie, MovieCard, SerieCard } from '../types';
 import { MediaCard } from '../components/MediaCard';
 import { useUserRatingsStore } from '../store/useUserRatingsStore';
@@ -21,11 +22,13 @@ import { toast } from 'sonner';
 
 
 type EnrichedWatchlistMovie = WatchlistMovie & {
+  resolved?: boolean;
   details?: MovieCard;
   fallbackSerie?: SerieCard;
 };
 
 type EnrichedWatchlistSerie = WatchlistSerie & {
+  resolved?: boolean;
   details?: SerieCard;
   fallbackMovie?: MovieCard;
 };
@@ -47,14 +50,13 @@ export const WatchlistPage: React.FC = () => {
 
   const [allMovies, setMovieItems] = useState<EnrichedWatchlistMovie[]>([]);
   const [allSeries, setSerieItems] = useState<EnrichedWatchlistSerie[]>([]);
-  const {allows,reduceMotion}=useProfile();
+  const {allows,reduceMotion,settings,loading:readingProfile}=useProfile();
   const movieItems=useMemo(()=>allMovies.filter(item=>allows(item.details || item.fallbackSerie)),[allMovies,allows]);
   const serieItems=useMemo(()=>allSeries.filter(item=>allows(item.details || item.fallbackMovie)),[allSeries,allows]);
   const [loading, setLoading] = useState(true);
   const [issue,setIssue]=useState<LoadIssue>();
-  const [pendingTracked,setPendingTracked] = useState<number[]>([]);
   const filterTracked = !!searchQuery.trim() || releaseFilter!=='all' || minRating!=='all';
-  const needTracked = filterType==='completed' || filterTracked;
+  const filterCatalog = filterTracked || settings.hiddenGenres.length > 0;
   const requestId = useRef(0);
 
   // Roleta Aleatória
@@ -86,20 +88,14 @@ export const WatchlistPage: React.FC = () => {
     document.addEventListener('visibilitychange', refresh);
     return () => {
       requestId.current++;
-      batchController.current?.abort();
       document.removeEventListener('visibilitychange', refresh);
     };
   }, [owner]);
 
 
-  const batchController = React.useRef<AbortController | null>(null);
   const retryWatchlist=()=>{setLoading(true);void loadWatchlist();};
   const loadWatchlist = async () => {
     setIssue(undefined);
-    batchController.current?.abort();
-    const controller = new AbortController();
-    batchController.current = controller;
-    const { signal } = controller;
     const request = ++requestId.current;
     try {
       const [moviesRes, seriesRes] = await Promise.all([
@@ -109,64 +105,14 @@ export const WatchlistPage: React.FC = () => {
 
       if (request !== requestId.current) return;
       watchlistStore.applySnapshot(moviesRes.data, seriesRes.data);
-      const movieIds = (moviesRes.data || []).map((m) => m.movieId).filter(Boolean);
-      const rows = (seriesRes.data || []).filter(s=>s.status!=='DROPPED');
-      const serieIds = rows.filter(s=>s.status!=='COMPLETED').map(s=>s.serieId);
-
-      const {moviesBatch,seriesBatch,fallbackMovies,fallbackSeries,partial} =
-        await libraryCards(movieIds,serieIds,signal);
-      if (signal.aborted) return;
-      if (partial) setIssue('partial');
-
-      const loadedMovies: EnrichedWatchlistMovie[] = (moviesRes.data || []).map((item) => {
-        const details = moviesBatch[String(item.movieId)] || undefined;
-        return {
-          ...item,
-          details,
-          fallbackSerie: !details ? fallbackSeries[String(item.movieId)] : undefined,
-        };
-      });
-
-      const loadedSeries: EnrichedWatchlistSerie[] = rows.map((item) => {
-        const details = seriesBatch[String(item.serieId)] || undefined;
-        return {
-          ...item,
-          details,
-          fallbackMovie: !details ? fallbackMovies[String(item.serieId)] : undefined,
-        };
-      });
-
-      if (request !== requestId.current) return;
-      setMovieItems(loadedMovies);
-      setSerieItems(loadedSeries);
-      setPendingTracked(rows.filter(s=>s.status==='COMPLETED').map(s=>s.serieId));
-
+      setMovieItems((moviesRes.data || []).map(m=>({...m,movieId:Number(m.movieId)})));
+      setSerieItems((seriesRes.data || []).filter(s=>s.status!=='DROPPED').map(s=>({...s,serieId:Number(s.serieId)})));
     } catch {
       if(request===requestId.current)setIssue('failed');
     } finally {
       if (request === requestId.current) setLoading(false);
     }
   };
-
-  // O vínculo com o LifeOS permanece no snapshot. As fichas só são necessárias
-  // ao abrir Acompanhando ou aplicar filtros que dependem dos dados do catálogo.
-  useEffect(()=>{
-    if (!needTracked || !pendingTracked.length) return;
-    const controller = new AbortController();
-    const {signal}=controller;
-    void libraryCards([],pendingTracked,signal).then(({seriesBatch,fallbackMovies,partial})=>{
-      if (signal.aborted) return;
-      if(partial)setIssue('partial');
-      setSerieItems(items=>items.map(item=>item.status==='COMPLETED'
-        ? {...item, details:seriesBatch[item.serieId], fallbackMovie:fallbackMovies[item.serieId]}
-        : item));
-    }).catch(()=>{
-      if(!signal.aborted)setIssue('partial');
-    }).finally(()=>{
-      if (!signal.aborted) setPendingTracked([]);
-    });
-    return ()=>controller.abort();
-  },[needTracked,pendingTracked]);
 
   const handleRemoveMovie = async (movieId: number) => {
     try {
@@ -205,6 +151,7 @@ export const WatchlistPage: React.FC = () => {
           movieId: item.serieId,
           status: item.status || 'PLANNING',
           addedAt: new Date().toISOString(),
+          resolved: true,
           details: item.fallbackMovie,
         },
         ...prev,
@@ -310,6 +257,8 @@ export const WatchlistPage: React.FC = () => {
     return [...list].sort((a, b) => {
       const aAdded = getReleaseTimestamp(a.data.addedAt) || a.data.id || 0;
       const bAdded = getReleaseTimestamp(b.data.addedAt) || b.data.id || 0;
+      if (sortBy === 'added-desc') return bAdded - aAdded;
+      if (sortBy === 'added-asc') return aAdded - bAdded;
       const aTitle =
         a.type === 'movie'
           ? a.data.details?.title || a.data.fallbackSerie?.name || ''
@@ -336,10 +285,6 @@ export const WatchlistPage: React.FC = () => {
           : getReleaseTimestamp(b.data.details?.first_air_date);
 
       switch (sortBy) {
-        case 'added-desc':
-          return bAdded - aAdded;
-        case 'added-asc':
-          return aAdded - bAdded;
         case 'rating-desc':
           return bVote - aVote;
         case 'rating-asc':
@@ -359,17 +304,21 @@ export const WatchlistPage: React.FC = () => {
     });
   };
 
+  const split = viewMode === 'split' && filterType === 'all';
   const sortedMovies = useMemo(() => {
+    if (!split) return filteredMovies;
     const wrapped = filteredMovies.map((m) => ({ type: 'movie' as const, data: m }));
     return sortUnified(wrapped).map((w) => w.data as EnrichedWatchlistMovie);
-  }, [filteredMovies, sortBy]);
+  }, [filteredMovies, sortBy, split]);
 
   const sortedSeries = useMemo(() => {
+    if (!split) return filteredSeries;
     const wrapped = filteredSeries.map((s) => ({ type: 'serie' as const, data: s }));
     return sortUnified(wrapped).map((w) => w.data as EnrichedWatchlistSerie);
-  }, [filteredSeries, sortBy]);
+  }, [filteredSeries, sortBy, split]);
 
   const unifiedList = useMemo(() => {
+    if (split) return [];
     const list: UnifiedItem[] = [];
     if (filterType === 'completed') {
       filteredCompletedSeries.forEach((s) => list.push({ type: 'serie', data: s }));
@@ -382,10 +331,41 @@ export const WatchlistPage: React.FC = () => {
       filteredSeries.forEach((s) => list.push({ type: 'serie', data: s }));
     }
     return sortUnified(list);
-  }, [filterType, filteredMovies, filteredSeries, filteredCompletedSeries, sortBy]);
+  }, [split, filterType, filteredMovies, filteredSeries, filteredCompletedSeries, sortBy]);
 
-  const totalCount = unifiedList.length;
+  const totalCount = split ? sortedMovies.length + sortedSeries.length : unifiedList.length;
   const visibleItems = unifiedList.slice(0, visibleLimit);
+
+  // A ordem de inclusão já está na lista pessoal. Só as outras ordens e
+  // filtros de catálogo exigem conhecer os cartões antes de recortar a página.
+  const limit = cardLimit(visibleLimit);
+  const fullOrder = !sortBy.startsWith('added-');
+  const movieIds: number[] = [];
+  const serieIds: number[] = [];
+  const addMovie = (m: EnrichedWatchlistMovie) => { if (!m.resolved) movieIds.push(m.movieId); };
+  const addSerie = (s: EnrichedWatchlistSerie) => { if (!s.resolved) serieIds.push(s.serieId); };
+  if (filterCatalog || fullOrder || isRandomDialogOpen) {
+    if (filterCatalog || isRandomDialogOpen || filterType==='all' || filterType==='movie') allMovies.forEach(addMovie);
+    allSeries.forEach(s => {
+      const selected = s.status==='COMPLETED' ? filterType==='completed'
+        : isRandomDialogOpen || filterType==='all' || filterType==='serie';
+      if (filterCatalog || selected) addSerie(s);
+    });
+  } else if (split) {
+    sortedMovies.slice(0,limit).forEach(addMovie);
+    sortedSeries.slice(0,limit).forEach(addSerie);
+  } else {
+    unifiedList.slice(0,limit).forEach(entry => entry.type==='movie' ? addMovie(entry.data) : addSerie(entry.data));
+  }
+  const waiting = useCardWindow(movieIds, serieIds, !loading && !readingProfile, true,
+    (movies, series, {moviesBatch,seriesBatch,fallbackMovies,fallbackSeries,partial}) => {
+      if (partial) setIssue('partial');
+      if (movies.size) setMovieItems(prev=>prev.map(m=>movies.has(m.movieId)
+        ? {...m, resolved:true, details:moviesBatch[m.movieId], fallbackSerie:fallbackSeries[m.movieId]} : m));
+      if (series.size) setSerieItems(prev=>prev.map(s=>series.has(s.serieId)
+        ? {...s, resolved:true, details:seriesBatch[s.serieId], fallbackMovie:fallbackMovies[s.serieId]} : s));
+    });
+  const activeReady = movieItems.every(m=>m.resolved) && activeSerieItems.every(s=>s.resolved);
 
   const rouletteMovies = useMemo(
     () =>
@@ -463,7 +443,7 @@ export const WatchlistPage: React.FC = () => {
   };
 
   const handleOpenRoulette = () => {
-    if (rouletteMovies.length + rouletteSeries.length === 0) {
+    if (activeReady && rouletteMovies.length + rouletteSeries.length === 0) {
       toast.error('Nenhum título já lançado disponível nos filtros atuais para sortear!');
       return;
     }
@@ -494,6 +474,7 @@ export const WatchlistPage: React.FC = () => {
   };
 
   const renderMovieCard = (item: EnrichedWatchlistMovie, keyPrefix: string) => {
+    if (!item.resolved) return <div className="lm-loading" aria-hidden key={keyPrefix+"-pending-"+item.movieId}/>;
     if (!item.details) {
       if (item.fallbackSerie) {
         return (
@@ -569,6 +550,7 @@ export const WatchlistPage: React.FC = () => {
   };
 
   const renderSerieCard = (item: EnrichedWatchlistSerie, keyPrefix: string) => {
+    if (!item.resolved) return <div className="lm-loading" aria-hidden key={keyPrefix+"-pending-"+item.serieId}/>;
     if (!item.details) {
       if (item.fallbackMovie) {
         return (
@@ -676,11 +658,11 @@ export const WatchlistPage: React.FC = () => {
             <button aria-pressed={filterType==='serie'} onClick={()=>setFilterType('serie')}>Séries ({filteredSeries.length})</button>
             {(completedSerieItems.length>0 || filterType==='completed') &&
               <button aria-pressed={filterType==='completed'} onClick={()=>setFilterType('completed')}>
-                <Radio size={15}/>Acompanhando ({pendingTracked.length && filterTracked ? '…' : filteredCompletedSeries.length})
+                <Radio size={15}/>Acompanhando ({waiting && filterCatalog ? '…' : filteredCompletedSeries.length})
               </button>}
           </>}>
           <MediaFilters release={releaseFilter} onRelease={setReleaseFilter} rating={minRating} onRating={setMinRating}
-            sort={sortBy} onSort={setSortBy} upcoming={upcomingCount}/>
+            sort={sortBy} onSort={setSortBy} upcoming={activeReady ? upcomingCount : undefined}/>
         </LibraryHeader>
 
         {filterType === 'completed' && (
@@ -693,7 +675,7 @@ export const WatchlistPage: React.FC = () => {
         )}
 
         {!loading && issue==='partial' && <LoadNotice partial retry={retryWatchlist}/>}
-        {loading || (filterType==='completed' && pendingTracked.length>0) ? <LoadingGrid label="Carregando watchlist"/> :
+        {loading || readingProfile || (waiting && (filterCatalog || fullOrder)) ? <LoadingGrid label="Carregando watchlist"/> :
         issue==='failed' ? <LoadNotice retry={retryWatchlist}/> :
         !totalCount ? issue ? null :
           <EmptyLibrary title={filterType==='completed'?'Nenhuma série acompanhada':'Sua watchlist está vazia'}
@@ -756,7 +738,7 @@ export const WatchlistPage: React.FC = () => {
 
             {(sortedMovies.length > visibleLimit || sortedSeries.length > visibleLimit) && (
               <div className="lg:col-span-2 flex justify-center mt-4">
-                <LoadMore load={()=>setVisibleLimit(prev=>prev+24)} label={"Carregar mais títulos ("+(Math.max(0, sortedMovies.length - visibleLimit) + Math.max(0, sortedSeries.length - visibleLimit))+" restantes)"}/>
+                <LoadMore busy={waiting} load={()=>setVisibleLimit(prev=>prev+24)} label={"Carregar mais títulos ("+(Math.max(0, sortedMovies.length - visibleLimit) + Math.max(0, sortedSeries.length - visibleLimit))+" restantes)"}/>
               </div>
             )}
           </div>
@@ -773,7 +755,7 @@ export const WatchlistPage: React.FC = () => {
 
             {visibleLimit < totalCount && (
               <div className="flex justify-center mt-12">
-                <LoadMore load={()=>setVisibleLimit(prev=>prev+24)} label={"Carregar mais títulos ("+(totalCount - visibleLimit)+" restantes)"}/>
+                <LoadMore busy={waiting} load={()=>setVisibleLimit(prev=>prev+24)} label={"Carregar mais títulos ("+(totalCount - visibleLimit)+" restantes)"}/>
               </div>
             )}
           </>
@@ -789,6 +771,7 @@ export const WatchlistPage: React.FC = () => {
               <button onClick={handleCloseRoulette} aria-label="Fechar roleta"><X size={18}/></button>
             </div>
             <p>Somente títulos já lançados nos filtros atuais.</p>
+            {waiting ? <p role="status">Preparando sorteio…</p> : <>
             <div className="lm-switch" role="group" aria-label="Tipo de título">
               {(['all','movie','serie'] as const).map((kind,i)=>{
                 const count=[rouletteMovies.length+rouletteSeries.length,rouletteMovies.length,rouletteSeries.length][i];
@@ -811,6 +794,7 @@ export const WatchlistPage: React.FC = () => {
             </div>
             {(!randomItem||rouletteAvailableCount>1)&&<button className="lm-draw-start" disabled={isSpinning || !rouletteAvailableCount}
               onClick={()=>spinRoulette(rouletteType)}><Dices size={18}/>{randomItem?'Sortear outro':'Sortear'}</button>}
+            </>}
           </div>
         </Modal>
       )}

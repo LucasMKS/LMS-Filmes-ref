@@ -108,6 +108,7 @@ export const authApi = {
 };
 
 // Só cartões públicos em memória. Nunca armazenamos a lista pessoal, erros ou ausências.
+export const CARD_BATCH_SIZE = 40;
 function catalogBatch<T extends MovieCard | SerieCard>(kind:'movies'|'series') {
   const cache = new Map<string, {card:T; expires:number}>();
   return async (ids:(number|string)[], signal?:AbortSignal) => {
@@ -118,11 +119,15 @@ function catalogBatch<T extends MovieCard | SerieCard>(kind:'movies'|'series') {
     const now = Date.now();
     for (const id of unique) {
       const hit = cache.get(id);
-      if (hit && hit.expires > now) data[id] = hit.card;
+      if (hit) cache.delete(id);
+      if (hit && hit.expires > now) {
+        data[id] = hit.card;
+        cache.set(id,hit);
+      }
       else missing.push(id);
     }
     const chunks:string[][] = [];
-    for (let i=0; i<missing.length; i+=40) chunks.push(missing.slice(i,i+40));
+    for (let i=0; i<missing.length; i+=CARD_BATCH_SIZE) chunks.push(missing.slice(i,i+CARD_BATCH_SIZE));
     await mapLimited(chunks, 2, async chunk => {
       try {
         type Cards = {items:Record<string,T>; failed:string[]};
@@ -182,7 +187,7 @@ export const serieApi = {
 };
 export const seriesApi = serieApi;
 
-export async function libraryCards(movieIds:(string|number)[], serieIds:(string|number)[], signal:AbortSignal) {
+export async function libraryCards(movieIds:(string|number)[], serieIds:(string|number)[], signal:AbortSignal, legacyFallback=true) {
   const [movies, series] = await Promise.all([
     movieApi.getBatch(movieIds,signal), serieApi.getBatch(serieIds,signal),
   ]);
@@ -190,8 +195,8 @@ export async function libraryCards(movieIds:(string|number)[], serieIds:(string|
   const moviesBatch = movies.data;
   const seriesBatch = series.data;
   // Consulta o outro tipo apenas para dados legados ausentes de um lote válido.
-  const missingSerieIds = serieIds.filter(id => !seriesBatch[id] && !series.failed.has(String(id)));
-  const missingMovieIds = movieIds.filter(id => !moviesBatch[id] && !movies.failed.has(String(id)));
+  const missingSerieIds = !legacyFallback ? [] : serieIds.filter(id => !seriesBatch[id] && !series.failed.has(String(id)));
+  const missingMovieIds = !legacyFallback ? [] : movieIds.filter(id => !moviesBatch[id] && !movies.failed.has(String(id)));
   const [movieFallback, seriesFallback] = await Promise.all([
     movieApi.getBatch(missingSerieIds,signal), serieApi.getBatch(missingMovieIds,signal),
   ]);

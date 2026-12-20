@@ -90,9 +90,12 @@ const Footer: React.FC = () => {
 // Estas páginas têm consultas próprias e não precisam baixar a biblioteca completa.
 function LibraryBootstrap() {
   const {pathname} = useLocation();
-  const summaryOnly = /^\/(estatisticas|dashboard|historico|para-voce|perfil|retrospectiva)\/?$/i.test(pathname);
+  const summaryOnly = /^\/(estatisticas|dashboard|historico|para-voce|perfil|retrospectiva|listas)\/?$/i.test(pathname);
   const isAuthenticated = useAuthStore(s => s.isAuthenticated);
   const fetchRatings = useUserRatingsStore(state => state.fetchRatings);
+  // Estas páginas já alimentam a store com a resposta da própria lista.
+  const favoritesPage = /^\/favoritos\/?$/i.test(pathname);
+  const watchlistPage = /^\/watchlist\/?$/i.test(pathname);
   const fetchFavorites = useFavoritesStore(state => state.fetchFavorites);
   const fetchWatchlist = useWatchlistStore(state => state.fetchWatchlist);
 
@@ -101,10 +104,10 @@ function LibraryBootstrap() {
     if (!isAuthenticated) queryClient.clear();
     if (isAuthenticated && !summaryOnly) {
       fetchRatings();
-      fetchFavorites();
-      fetchWatchlist();
+      if (!favoritesPage) fetchFavorites();
+      if (!watchlistPage) fetchWatchlist();
     }
-  }, [isAuthenticated, summaryOnly, fetchRatings, fetchFavorites, fetchWatchlist]);
+  }, [isAuthenticated, summaryOnly, favoritesPage, watchlistPage, fetchRatings, fetchFavorites, fetchWatchlist]);
 
   return null;
 }

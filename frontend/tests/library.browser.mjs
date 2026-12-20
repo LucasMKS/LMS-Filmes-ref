@@ -20,6 +20,7 @@ const episodeRatings=Array.from({length:32},(_,i)=>({id:i+1,serieId:'42',seasonN
 const errors=[],writes=[],seasonCalls=[];
 const compactRequests=[];
 let compactTest=false;
+const batchIds=[], coverRequests=[], listReads=[];
 let busy=0, peak=0, firstTry=true, large=false, batchBusy=0, batchPeak=0, batchCount=0;
 const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 mkdirSync('test-results',{recursive:true});
@@ -30,12 +31,16 @@ try {
   page.setDefaultTimeout(5500);
   page.on('pageerror',error=>errors.push(error.message));
   await page.context().addCookies([{name:'auth_token',value:'fake.test',url:origin}]);
-  await page.addInitScript(()=>localStorage.setItem('user_data', JSON.stringify({id:7,name:'Lucas',nickname:'Lucas'})));
+  await page.addInitScript(()=>location.protocol==='http:' && localStorage.setItem('user_data', JSON.stringify({id:7,name:'Lucas',nickname:'Lucas'})));
   await page.route('**/*',async route=>{
     if(new URL(route.request().url()).pathname==='/api/rate/preferences') return route.fulfill({
       json:{hiddenGenres:[],hideRated:false,hideHighlights:false,reduceMotion:false}
     });
     const req=route.request(),url=new URL(req.url()),path=url.pathname.replace(/^\/api/,'');
+    if (large && url.hostname==='image.tmdb.org') {
+      coverRequests.push(url.pathname);
+      return route.fulfill({contentType:'image/svg+xml',body:'<svg xmlns="http://www.w3.org/2000/svg" width="185" height="278"/>'});
+    }
     if(!['xhr','fetch'].includes(req.resourceType())){
       if(url.origin===origin && !url.pathname.startsWith('/api') && req.resourceType()!=='eventsource')return route.continue();
       return route.abort();
@@ -73,13 +78,17 @@ try {
         return route.fulfill({json:{items:{42:serie,82:{...serie,id:82,name:'Ecos da noite'}},failed:[]}});
       }
     }
-    if (large && path==='/watchlist/movies') return route.fulfill({json:Array.from({length:205},(_,i)=>({...movies[0],movieId:i+1}))});
+    if (large && ['/watchlist/movies','/favorite/movie'].includes(path)) {
+      listReads.push(path);
+      return route.fulfill({json:Array.from({length:205},(_,i)=>({...movies[0],movieId:i+1}))});
+    }
     if (large && path==='/movies/batch') {
       batchCount++;batchBusy++;batchPeak=Math.max(batchPeak,batchBusy);
       const ids=url.searchParams.get('ids').split(',');
+      batchIds.push(...ids);
       await pause(35);
       batchBusy--;
-      return route.fulfill({json:Object.fromEntries(ids.map(id=>[id,{...movie,id:Number(id),title:'Longa '+id}]))});
+      return route.fulfill({json:Object.fromEntries(ids.map(id=>[id,{...movie,id:Number(id),title:'Longa '+id,poster_path:'/capa-'+id+'.jpg'}]))});
     }
     if(path==='/favorite/actor-lists' && req.method()==='POST'){
       const body=req.postDataJSON();
@@ -259,6 +268,9 @@ try {
   });
   await page.getByRole('button',{name:'Ver filme',exact:true}).click();
   await page.waitForURL(origin+'/filmes/7');
+  // A navegação anterior ainda pode estar montando a página de detalhes.
+  // Isole as métricas da próxima abertura completa da biblioteca.
+  await page.goto('about:blank');
   compactTest=false;
   large=true;
   await page.setViewportSize({width:390,height:844});
@@ -266,10 +278,36 @@ try {
   await expect(page.locator('main h1')).toContainText('206');
   const cards=page.locator('main article.lm-card');
   await expect(cards).toHaveCount(24);
+  await expect(page.locator('main .lm-loading')).toHaveCount(0);
+  await expect(cards.first()).toBeInViewport();
+  assert.equal(batchCount,1);
+  assert.ok(batchIds.length<=40);
+  await expect.poll(()=>coverRequests.length).toBeGreaterThan(0);
+  assert.ok(coverRequests.some(path=>path.startsWith('/t/p/w185/capa-')),coverRequests.join(', '));
+  assert.ok(coverRequests.length<24);
+  assert.equal(listReads.filter(path=>path==='/watchlist/movies').length,1);
   await page.evaluate(()=>window.scrollTo(0,document.documentElement.scrollHeight));
   await expect(cards).toHaveCount(48);
+  assert.equal(batchCount,2);
+  assert.ok(batchIds.length<=80);
+  const missing = Array.from({length:205},(_,i)=>String(205-i)).find(id=>!batchIds.includes(id));
+  await page.locator('main .lm-lib-search input').fill('Longa '+missing);
+  await expect(cards.filter({hasText:'Longa '+missing})).toHaveCount(1);
+  assert.equal(new Set(batchIds).size,205);
+  assert.equal(batchIds.length,205);
   assert.equal(batchCount,6);
   assert.ok(batchPeak<=2);
-  console.log({temporadasIniciais:0,temporadasNaAba:seasonCalls.length-1,simultaneas:peak,lotes:batchCount,lotesSimultaneos:batchPeak,errors});
+  const totalAfterSearch=batchCount;
+  batchIds.length=batchCount=listReads.length=0;
+  await page.goto(origin+'/favoritos?aba=filmes');
+  await expect(cards).toHaveCount(24);
+  assert.equal(batchCount,1);
+  assert.equal(batchIds.length,40);
+  assert.equal(listReads.filter(path=>path==='/favorite/movie').length,1);
+  await page.evaluate(()=>window.scrollTo(0,document.documentElement.scrollHeight));
+  await expect(cards).toHaveCount(48);
+  assert.equal(batchCount,2);
+  assert.equal(new Set(batchIds).size,80);
+  console.log({lotesAposBusca:totalAfterSearch,temporadasIniciais:0,temporadasNaAba:seasonCalls.length-1,simultaneas:peak,lotes:batchCount,lotesSimultaneos:batchPeak,errors});
   assert.deepEqual(errors,[]);
 } finally {await browser?.close();await server.close();}

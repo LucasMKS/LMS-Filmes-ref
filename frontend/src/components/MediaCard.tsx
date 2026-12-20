@@ -42,12 +42,11 @@ export const MediaCard = React.memo(function MediaCard({
   onWatchlistChange,
   onQuickView,
 }: MediaCardProps) {
-  const [imgError, setImgError] = useState(false);
+  const [failedPoster, setFailedPoster] = useState<string | null>(null);
 
-  // w342 é ~50% mais leve que w500, garantindo nitidez máxima no mobile sem pesar na rede
   const posterSrc = posterPath ? `https://image.tmdb.org/t/p/w342${posterPath}` : null;
   const posterSrcSet = posterPath
-    ? `https://image.tmdb.org/t/p/w342${posterPath} 1x, https://image.tmdb.org/t/p/w500${posterPath} 2x`
+    ? `https://image.tmdb.org/t/p/w185${posterPath} 185w, https://image.tmdb.org/t/p/w342${posterPath} 342w, https://image.tmdb.org/t/p/w500${posterPath} 500w`
     : undefined;
 
   const year =
@@ -62,10 +61,10 @@ export const MediaCard = React.memo(function MediaCard({
     <article className="lm-card">
       <Link className="lm-title" to={detailUrl}>
         <div className="lm-poster">
-          {posterSrc && !imgError ?
+          {posterSrc && failedPoster !== posterSrc ?
             <img width={342} height={513} alt="" src={posterSrc} srcSet={posterSrcSet}
-              sizes="(max-width: 639px) 45vw, (max-width: 1023px) 29vw, 205px"
-              loading="lazy" decoding="async" onError={()=>setImgError(true)} /> :
+              sizes="auto, (max-width: 539px) 45vw, (max-width: 800px) 30vw, (max-width: 980px) 23vw, (max-width: 1180px) 18vw, 205px"
+              loading="lazy" decoding="async" onError={()=>setFailedPoster(posterSrc)} /> :
             <div className="lm-art" aria-hidden="true">{type==='movie'?<Film size={36}/>:<Tv size={36}/>}</div>}
           {voteAverage>0 && !watchlistCard && <span title="Nota do TMDB" className="lm-score lm-community"><Users size={14}/><span className="sr-only">TMDB </span>{Number(voteAverage).toFixed(1)}</span>}
         </div>
@@ -97,7 +96,6 @@ export function MediaActions({
       ? state.favoriteMovieIds.has(Number(id))
       : state.favoriteSerieIds.has(Number(id))
   );
-  const toggleFavoriteStore = useFavoritesStore((state) => state.toggleFavorite);
 
   const isInWatchlistStore = useWatchlistStore((state) =>
     type === 'movie'
@@ -107,7 +105,6 @@ export function MediaActions({
   const serieWatchlistStatus = useWatchlistStore((state) =>
     type === 'serie' ? state.serieStatuses[Number(id)] || null : null
   );
-  const toggleWatchlistStore = useWatchlistStore((state) => state.toggleWatchlist);
 
   const isFavorite = isFavoriteInitial !== undefined ? isFavoriteInitial : isFavInStore;
   const inWatchlist = watchlistStatusInitial !== undefined ? Boolean(watchlistStatusInitial) : isInWatchlistStore;
@@ -128,7 +125,7 @@ export function MediaActions({
 
     setLoadingFav(true);
     try {
-      const nextFav = await toggleFavoriteStore(id, type);
+      const nextFav = await useFavoritesStore.getState().toggleFavorite(id, type);
       onFavoriteChange?.(id, nextFav);
       if (nextFav) {
         toast.success('Adicionado aos favoritos!');
@@ -152,7 +149,7 @@ export function MediaActions({
 
     setLoadingWatchlist(true);
     try {
-      const nextIn = await toggleWatchlistStore(id, type);
+      const nextIn = await useWatchlistStore.getState().toggleWatchlist(id, type);
       const status = nextIn ? (type === 'serie' ? useWatchlistStore.getState().getSerieStatus(id) : 'PLANNING') : null;
       onWatchlistChange?.(id, status);
       if (nextIn) {

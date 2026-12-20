@@ -159,7 +159,7 @@ Abra **Retrospectiva** em **Perfil** ou no painel de estatísticas. A página `/
 - O tempo estimado segue a fórmula das estatísticas. As notas são as atuais, atribuídas ao ano da primeira avaliação. As três maiores notas de filmes e séries usam a avaliação mais recente como desempate. O ranking de séries conta episódios marcados como vistos.
 - Cada avaliação de filme, série, temporada ou episódio e cada marcação como visto contam como uma atividade. A sequência de dias consecutivos considera apenas o ano selecionado. Reprises sem data própria não criam dias ativos. A retrospectiva reflete os registros ainda presentes na conta.
 - **Baixar pôster** gera um PNG de 1080 × 1350 no navegador com a arte local e os números da conta, sem dados de identificação, nomes de títulos ou comentários.
-- `GET /rate/dashboard/retrospective` exige login, aceita `year` opcional e responde com `Cache-Control: no-store`. A consulta usa o catálogo local e não acessa o TMDB.
+- `GET /rate/dashboard/retrospective` exige login, aceita `year` opcional e responde com `Cache-Control: no-store`. A consulta usa o catálogo local. Ao abrir um ranking, o navegador completa nomes e capas ausentes com os cartões públicos em lote. Se o catálogo estiver indisponível, o título continua acessível pelo número.
 
 ## Histórico de atividades
 
@@ -176,7 +176,9 @@ Os filtros da watchlist, dos favoritos, das avaliações, de Minhas listas e do 
 Ao voltar de uma ficha, o navegador tenta restaurar a posição, o foco no cartão e o número de itens exibidos. Essa memória é limitada às últimas 50 visitas da aba e é descartada ao recarregar ou trocar de conta. A lista pode mudar se um título for removido ou se os dados forem atualizados.
 
 - Para montar cartões, a interface consulta `GET /movies/batch?view=card&ids=7,42` e `GET /series/batch?view=card&ids=7,42`. Cada lote aceita até 40 IDs. A resposta traz `items` por ID e uma lista `failed` de falhas temporárias. Sem `view=card`, a API continua retornando o mapa original com até 250 IDs.
-- O navegador reaproveita até 400 cartões públicos de cada tipo por cinco minutos em memória. Notas pessoais e vínculos com o LifeOS ficam fora desse cache. Na watchlist, a aba **Acompanhando** carrega as fichas ao abrir ou quando um filtro precisa delas.
+- Na watchlist e nos favoritos, a ordem de inclusão usa os dados da própria lista. A grade começa com 24 títulos por seção e solicita os cartões em lotes de até 40 conforme a rolagem. Busca, filtros de catálogo, ordenação por título, estreia ou nota e roleta consultam também os itens necessários fora da tela. A contagem de estreias futuras aparece quando todos os títulos ativos foram consultados.
+- As capas dos cartões usam carregamento sob demanda e larguras de 185, 342 ou 500 pixels, conforme o espaço e a densidade da tela. O navegador pode adiar a renderização dos cartões fora da tela sem remover seus links da página.
+- O navegador reaproveita até 400 cartões públicos de cada tipo por cinco minutos em memória e prioriza os acessados recentemente. Notas pessoais e vínculos com o LifeOS ficam fora desse cache. Na watchlist, a aba **Acompanhando** carrega as fichas ao abrir ou quando um filtro precisa delas.
 - Às 18h30 no horário do servidor, a Sessão Pipoca transmite apenas um número para o sorteio. Cada navegador com sessão ativa escolhe entre os filmes pendentes e sem avaliação da própria conta. Com categorias ocultas, o navegador confere até 40 candidatos em um único lote e dispensa o aviso se nenhum for elegível. O envio manual por `POST /notifications/broadcast` e seus aliases exige `ROLE_ADMIN`.
 - O Nginx serve a aplicação, a API em `/api/` e os eventos em `/notifications/stream` na mesma origem. Para uma instalação com `VITE_API_URL` em outro domínio, inclua a origem da API em `connect-src` no arquivo `frontend/nginx.conf` e confira a configuração de CORS.
 

@@ -561,7 +561,7 @@ footer .lm-install { display:flex; align-items:center; gap:8px; flex:none; min-h
 .lm-more button { display:flex; align-items:center; justify-content:center; gap:8px; min-height:46px; padding:10px 18px; background:var(--lm-card); color:var(--lm-gold); border:1px solid #ffbe5440; border-radius:12px; font-weight:650 }
 .lm-more button:hover { border-color:var(--lm-gold) }
 .lm-more button:disabled { opacity:.65; cursor:wait }
-.lm-posters>.lm-card { content-visibility:auto; contain-intrinsic-block-size:auto 340px }
+.lm-posters>.lm-card, .lm-library .grid>.lm-card { content-visibility:auto; contain-intrinsic-block-size:auto 340px }
 @media(min-width:701px){ .lm-top .lm-search { display:none } }
 @media(max-width:1060px){ .lm-top nav a:nth-child(n+4) { display:none } }
 @media(max-width:800px){

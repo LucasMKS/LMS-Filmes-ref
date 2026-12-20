@@ -1,4 +1,4 @@
-import { useGenreIndex } from '../hooks/useGenreIndex';
+import { useCatalogCards, useGenreIndex } from '../hooks/useGenreIndex';
 import { useRef, useState, type TouchEvent } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
@@ -45,19 +45,31 @@ function Summary({data:d}:{data:Retrospective}) {
 
 function Ranking({data,byRating}:{data:Retrospective;byRating:boolean}) {
   const items=byRating?data.bestRated:data.mostWatched;
+  // Um episódio visto pode existir antes de a série ter ficha no catálogo local.
+  const rows=items.map(item=>{
+    const type='type' in item?item.type:'serie';
+    const fallback=(type==='movie'?'Filme':'Série')+' #'+item.id;
+    const title=item.title?.trim();
+    return {item,type,fallback,title:title===fallback?undefined:title,poster:item.posterPath?.trim()};
+  });
+  const missing=rows.filter(row=>!row.title||!row.poster).map(({type,item})=>({type,id:item.id}));
+  const {data:cards,isLoading}=useCatalogCards(missing);
   return <div className="yr-panel">
     <span className="yr-kicker">{byRating?<Star size={16}/>:<Tv size={17}/>}{data.year}</span>
     <h2>{byRating?'Suas maiores notas':'Séries mais vistas'}</h2>
     <p>{byRating?'Sua média para filmes e séries foi '+decimal.format(data.averageRating??0)+'.':
       amount(data.watched,'episódio marcado como visto','episódios marcados como vistos')+' no ano.'}</p>
-    <ol className="yr-rank">
-      {items.map((item,i)=>{
-        const movie='type' in item&&item.type==='movie';
-        const title=item.title||(movie?'Filme':'Série')+' #'+item.id;
+    <ol className="yr-rank" aria-busy={isLoading}>
+      {rows.map(({item,type,fallback,title:localTitle,poster},i)=>{
+        const movie=type==='movie';
+        const card=movie?cards?.movies[item.id]:cards?.series[item.id];
+        const name=card&&('title' in card?card.title:card.name);
+        const title=localTitle||name?.trim()||(isLoading?'Carregando…':fallback);
+        const posterPath=poster||card?.poster_path;
         return <li key={(movie?'m':'s')+item.id}>
           <Link to={(movie?'/filmes/':'/series/')+encodeURIComponent(item.id)}>
             <div>
-              <CatalogImage src={item.posterPath?'https://image.tmdb.org/t/p/w342'+item.posterPath:''} alt="" width="342" height="513"/>
+              <CatalogImage src={posterPath?'https://image.tmdb.org/t/p/w342'+posterPath:''} alt="" width="342" height="513"/>
               <b>0{i+1}</b>
             </div>
             <strong title={title}>{title}</strong>

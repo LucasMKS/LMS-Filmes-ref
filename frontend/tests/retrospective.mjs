@@ -8,11 +8,29 @@ export async function checkRetrospective({page,expect,origin,requests,titles}) {
     months:[32,25,41,38,44,62,70,29,24,39,41,32].map((activities,i)=>({month:i+1,activities,activeDays:i===6?22:12})),
     bestRated:titles.slice(0,3).map((title,i)=>({id:String(i+1),type:i===1?'serie':'movie',title,posterPath:'/'+i+'.jpg',rating:[10,9.7,9.2][i]})),
     mostWatched:[{id:'2',title:titles[1],posterPath:'/1.jpg',episodes:86},
-      {id:'7',title:'Uma história extraordinária '.repeat(8),posterPath:'/3.jpg',episodes:59},
-      {id:'4',title:null,posterPath:null,episodes:41}],
+      {id:'7',title:null,posterPath:null,episodes:59},
+      {id:'64203',title:null,posterPath:null,episodes:41}],
   };
   const empty={...report,activeDays:0,bestRated:[],mostWatched:[],averageRating:null,years:[]};
   const calls=[];
+  const batches=[];
+  const longTitle='Uma história extraordinária '.repeat(8).trim();
+  await page.route(/\/api\/(movies|series)\/batch\?/,route=>{
+    const url=new URL(route.request().url());
+    const ids=url.searchParams.get('ids').split(',');
+    const movie=url.pathname==='/api/movies/batch';
+    batches.push([movie?'movies':'series',url.searchParams.get('view'),...ids]);
+    const catalog=movie?{
+      64203:{id:64203,title:'Filme com mesmo ID',poster_path:'/2-filme.jpg'},
+    }:{
+      7:{id:7,name:longTitle,poster_path:'/3.jpg'},
+      64203:{id:64203,name:'MasterChef Brasil',poster_path:'/dUGrZEqNoI5sfXwkkBdlDqTKsGo.jpg'},
+      8:{id:8,name:'Título remoto',poster_path:'/5.jpg'},
+      9:{id:9,name:'Nome recuperado',poster_path:'/3-remota.jpg'},
+    };
+    const items=Object.fromEntries(ids.filter(id=>catalog[id]).map(id=>[id,catalog[id]]));
+    return route.fulfill({json:{items,failed:ids.filter(id=>!catalog[id])}});
+  });
   let failure=false,first=true;
   await page.route('**/api/rate/dashboard/retrospective*',route=>{
     const req=route.request();
@@ -21,8 +39,12 @@ export async function checkRetrospective({page,expect,origin,requests,titles}) {
     assert.equal(req.headers().authorization,'Bearer fake.test');
     if(failure)return route.fulfill({status:503,json:{}});
     if(!first)return route.fulfill({json:empty});
-    const json=year==='2024'?{...report,year:2024,bestRated:[],movies:0,series:0,averageRating:null,estimatedMinutes:45}:
-      year==='2023'?{...report,year:2023,mostWatched:[],movies:0,watched:0,estimatedMinutes:0}:
+    const json=year==='2024'?{...report,year:2024,bestRated:[],movies:0,series:0,averageRating:null,estimatedMinutes:45,
+      mostWatched:[{id:'4',title:null,posterPath:null,episodes:41},
+        {id:'8',title:'Título local',posterPath:' ',episodes:31},
+        {id:'9',title:' ',posterPath:'/4-local.jpg',episodes:19}]}:
+      year==='2023'?{...report,year:2023,mostWatched:[],movies:1,watched:0,estimatedMinutes:0,
+        bestRated:[{id:'64203',type:'movie',title:null,posterPath:null,rating:10}]}:
       year==='2020'?{...empty,year:2020,years:report.years}:report;
     return route.fulfill({json});
   });
@@ -43,6 +65,7 @@ export async function checkRetrospective({page,expect,origin,requests,titles}) {
   await expect(year).toHaveValue('2025');
   await page.waitForLoadState('networkidle');
   assert.deepEqual(requests,[]);
+  assert.deepEqual(batches,[]);
   assert.deepEqual(calls,['2025','2025']);
   assert.ok(await page.evaluate(()=>!performance.getEntriesByType('resource').some(e=>e.name.includes('/yearPoster-'))));
   for (const width of [320,360,390,490,640,701,800,960,1440]) {
@@ -50,6 +73,7 @@ export async function checkRetrospective({page,expect,origin,requests,titles}) {
     for(const step of ['Resumo','Notas','Séries','Ritmo']) {
       await button(step).click();
       await current(step);
+      if(step==='Séries')await expect(main.locator('.yr-rank strong').last()).toHaveText('MasterChef Brasil');
       const overflow=await page.evaluate(()=>[document.documentElement,...document.querySelectorAll('.yr-head,.yr-book,.yr-stage,.yr-chart,.yr-rank,.yr-controls,.yr-actions')]
         .filter(el=>el.scrollWidth>el.clientWidth+1).map(el=>el.className));
       assert.deepEqual(overflow,[],step+' a '+width+'px');
@@ -80,7 +104,13 @@ export async function checkRetrospective({page,expect,origin,requests,titles}) {
   await expect(main.locator('.yr-rank a').nth(1)).toHaveAttribute('href','/series/2');
   await button('Avançar').click();
   await current('Séries');
-  await expect(main.locator('.yr-rank')).toContainText('Série #4');
+  const ranks=main.locator('.yr-rank a');
+  await expect(ranks.locator('strong')).toHaveText([titles[1],longTitle,'MasterChef Brasil']);
+  await expect(ranks.nth(1).locator('img')).toHaveAttribute('src',/\/3\.jpg$/);
+  await expect(ranks.last()).toHaveAttribute('href','/series/64203');
+  await expect(ranks.last()).toContainText('41 episódios');
+  await expect(ranks.last().locator('img')).toHaveAttribute('src',/\/dUGrZEqNoI5sfXwkkBdlDqTKsGo\.jpg$/);
+  assert.deepEqual(batches,[['series','card','7','64203']]);
   await button('Resumo').click();
   const waiting=page.waitForEvent('download');
   await poster.click();
@@ -96,9 +126,19 @@ export async function checkRetrospective({page,expect,origin,requests,titles}) {
   await expect(main.locator('.yr-summary')).toContainText('45 min');
   await expect(button('Notas')).toHaveCount(0);
   await expect(main.getByRole('link',{name:'Histórico de 2024'})).toHaveAttribute('href','/historico?ano=2024');
+  await button('Séries').click();
+  await expect(ranks.locator('strong')).toHaveText(['Série #4','Título local','Nome recuperado']);
+  await expect(ranks.first()).toHaveAttribute('href','/series/4');
+  await expect(ranks.nth(1).locator('img')).toHaveAttribute('src',/\/5\.jpg$/);
+  await expect(ranks.last().locator('img')).toHaveAttribute('src',/\/4-local\.jpg$/);
+  assert.deepEqual(batches.at(-1),['series','card','4','8','9']);
   await year.selectOption('2023');
   await expect(main.locator('.yr-summary')).toContainText('154 dias');
   await expect(button('Séries')).toHaveCount(0);
+  await button('Notas').click();
+  await expect(ranks).toContainText('Filme com mesmo ID');
+  await expect(ranks).toHaveAttribute('href','/filmes/64203');
+  assert.deepEqual(batches.at(-1),['movies','card','64203']);
   await page.goBack();
   await expect(year).toHaveValue('2024');
   await expect(main.locator('.yr-summary')).toContainText('45 min');
@@ -114,5 +154,5 @@ export async function checkRetrospective({page,expect,origin,requests,titles}) {
   await button('Tentar novamente').click();
   await expect(main.getByRole('link',{name:'Explorar filmes'})).toBeVisible();
   await expect(poster).toHaveCount(0);
-  console.log('OK retrospectiva, 9 larguras, quatro capítulos, anos, uma consulta por abertura e pôster PNG');
+  console.log('OK retrospectiva, 9 larguras, quatro capítulos, nomes e capas em lote, falha parcial e pôster PNG');
 }

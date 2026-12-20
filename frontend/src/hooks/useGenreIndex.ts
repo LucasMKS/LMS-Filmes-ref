@@ -6,8 +6,7 @@ import { useProfile } from './useProfile';
 type ID=string|number;
 type Entry={type:string; id:ID};
 
-// O histórico, os relatórios e as capas de listas não trazem os gêneros.
-// Reutiliza os cartões públicos em lote apenas quando há exclusões no perfil.
+// Os cartões públicos em lote também permitem completar títulos e capas ausentes.
 export async function getGenreIndex(entries:Entry[],signal:AbortSignal) {
   const movies:ID[]=[], series:ID[]=[];
   for(const entry of entries) {
@@ -17,13 +16,17 @@ export async function getGenreIndex(entries:Entry[],signal:AbortSignal) {
   return {movies:film.data,series:tv.data};
 }
 
+export function useCatalogCards(entries:Entry[]) {
+  return useQuery({
+    queryKey:['catalog-cards',entries], enabled:entries.length>0, staleTime:300000, gcTime:0, retry:false,
+    queryFn:({signal})=>getGenreIndex(entries,signal),
+  });
+}
+
 export function useGenreIndex(entries:Entry[]) {
   const {settings,allows,loading}=useProfile();
   const enabled=settings.hiddenGenres.length>0 && entries.length>0;
-  const query=useQuery({
-    queryKey:['genre-index',enabled?entries:null], enabled, staleTime:300000, gcTime:0, retry:false,
-    queryFn:({signal})=>getGenreIndex(entries,signal),
-  });
+  const query=useCatalogCards(enabled?entries:[]);
   const checking=loading || (enabled && query.isPending);
   const visible=useMemo(()=> (type:string,id:ID)=>{
     if(!enabled||!query.data) return !checking;
