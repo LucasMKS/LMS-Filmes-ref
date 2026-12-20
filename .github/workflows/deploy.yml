@@ -6,12 +6,18 @@ on:
       - main
   workflow_dispatch:
 
+permissions:
+  actions: read
+  contents: read
+
+concurrency:
+  group: lms-filmes-ref-production
+  cancel-in-progress: false
+
 jobs:
-  # ==========================================
-  # CONSTRUIR E ENVIAR PARA O DOCKER HUB
-  # ==========================================
   build-and-push:
     name: Build & Push Imagens Docker
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     outputs:
       frontend: ${{ steps.filter.outputs.frontend }}
@@ -22,59 +28,84 @@ jobs:
         with:
           fetch-depth: 0
 
-      # DETECTAR ALTERAÇÕES (FRONTEND OU BACKEND)
-      - name: Detectar pastas alteradas
-        uses: dorny/paths-filter@v3
+      # Um push só de frontend também recupera um backend que falhou na execução anterior.
+      - name: Detectar mudanças desde o último deploy bem-sucedido
         id: filter
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          base=""
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            base=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/deploy.yml/runs?branch=main&status=success&per_page=1" \
+              --jq '.workflow_runs[0].head_sha // ""') || base=""
+          fi
+          for service in backend frontend; do
+            changed=true
+            if [[ -n "$base" ]] && git diff --quiet "$base" "$GITHUB_SHA" -- "$service/"; then
+              changed=false
+            fi
+            echo "$service=$changed" | tee -a "$GITHUB_OUTPUT"
+          done
+
+      - name: Preparar Java e cache do Maven
+        if: steps.filter.outputs.backend == 'true'
+        uses: actions/setup-java@v4
         with:
-          filters: |
-            frontend:
-              - 'frontend/**'
-            backend:
-              - 'backend/**'
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+          cache-dependency-path: backend/pom.xml
+
+      - name: Testar e empacotar backend
+        if: steps.filter.outputs.backend == 'true'
+        working-directory: backend
+        shell: bash
+        run: |
+          log="$RUNNER_TEMP/lms-maven.log"
+          if mvn -B -ntp verify 2>&1 | tee "$log"; then
+            exit 0
+          fi
+          # Tentar outra fonte apenas em falhas temporárias de transferência do Central.
+          if ! grep -Eq 'Could not transfer.*repo\.maven\.apache\.org.*(status code: (429|5[0-9]{2})|timed out)' "$log"; then
+            exit 1
+          fi
+          echo "::warning::Maven Central indisponível. Nova tentativa pelo espelho do Google Cloud."
+          mvn -B -ntp -U -s central-mirror.xml verify
 
       - name: Login no Docker Hub
-        if: steps.filter.outputs.frontend == 'true' || steps.filter.outputs.backend == 'true' || github.event_name == 'workflow_dispatch'
+        if: steps.filter.outputs.frontend == 'true' || steps.filter.outputs.backend == 'true'
         uses: docker/login-action@v3
         with:
           username: ${{ secrets.DOCKER_USERNAME }}
           password: ${{ secrets.DOCKER_PASSWORD }}
 
-      # FRONTEND
+      - name: Build & Push Backend
+        if: steps.filter.outputs.backend == 'true'
+        uses: docker/build-push-action@v5
+        with:
+          context: ./backend
+          target: ci
+          push: true
+          tags: ${{ secrets.DOCKER_USERNAME }}/lms-filmes-ref:backend
+          labels: org.opencontainers.image.revision=${{ github.sha }}
+
       - name: Build & Push Frontend
-        if: steps.filter.outputs.frontend == 'true' || github.event_name == 'workflow_dispatch'
+        if: steps.filter.outputs.frontend == 'true'
         uses: docker/build-push-action@v5
         with:
           context: ./frontend
           push: true
           tags: ${{ secrets.DOCKER_USERNAME }}/lms-filmes-ref:frontend
+          labels: org.opencontainers.image.revision=${{ github.sha }}
 
-      # BACKEND
-      - name: Build & Push Backend
-        if: steps.filter.outputs.backend == 'true' || github.event_name == 'workflow_dispatch'
-        uses: docker/build-push-action@v5
-        with:
-          context: ./backend
-          push: true
-          tags: ${{ secrets.DOCKER_USERNAME }}/lms-filmes-ref:backend
-
-  # ==========================================
-  # ATUALIZAR O SERVIDOR (VPS / HOSTINGER)
-  # ==========================================
   deploy:
     name: Deploy na VPS
     runs-on: ubuntu-latest
     needs: build-and-push
-    if: needs.build-and-push.outputs.frontend == 'true' || needs.build-and-push.outputs.backend == 'true' || github.event_name == 'workflow_dispatch'
-
+    if: needs.build-and-push.outputs.frontend == 'true' || needs.build-and-push.outputs.backend == 'true'
     steps:
-      - name: Validar Secrets de SSH
-        run: |
-          if [ -z "${{ secrets.DROPLET_IP }}" ]; then echo "ERRO: DROPLET_IP não está configurado nas Secrets do repositório!"; exit 1; fi
-          if [ -z "${{ secrets.DROPLET_USER }}" ]; then echo "ERRO: DROPLET_USER não está configurado nas Secrets do repositório!"; exit 1; fi
-          if [ -z "${{ secrets.DROPLET_SSH_KEY }}" ]; then echo "ERRO: DROPLET_SSH_KEY não está configurado nas Secrets do repositório!"; exit 1; fi
-
-      - name: Executar comandos no servidor via SSH
+      - name: Atualizar e verificar serviços na VPS
         uses: appleboy/ssh-action@v1.0.3
         with:
           host: ${{ secrets.DROPLET_IP }}
@@ -83,32 +114,39 @@ jobs:
           timeout: 60s
           command_timeout: 10m
           script: |
-            if [ -d "/root/lms-filmes-ref" ]; then
+            set -eu
+            if [ -d /root/lms-filmes-ref ]; then
               cd /root/lms-filmes-ref
-            elif [ -d "/root/LMS-Filmes-ref" ]; then
-              cd /root/LMS-Filmes-ref
-            elif [ -d "/root/lms-filmes" ]; then
-              cd /root/lms-filmes
-            elif [ -d "/root/lmsfilmes" ]; then
-              cd /root/lmsfilmes
             else
-              echo "Diretório do projeto não encontrado no servidor!"
-              exit 1
+              cd /root/LMS-Filmes-ref
             fi
+            docker network inspect proxy-network >/dev/null 2>&1 || docker network create proxy-network
+            set --
+            if [ "${{ needs.build-and-push.outputs.backend }}" = true ]; then set -- "$@" backend; fi
+            if [ "${{ needs.build-and-push.outputs.frontend }}" = true ]; then set -- "$@" frontend; fi
 
-            echo "Diretório de execução: $(pwd)"
+            docker compose pull "$@"
+            docker compose up -d --no-build "$@"
+            for service in "$@"; do
+              id=$(docker compose ps -q "$service")
+              revision=$(docker inspect -f '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$id")
+              if [ "$revision" != "${{ github.sha }}" ]; then
+                echo "Versão inesperada do serviço $service"
+                exit 1
+              fi
+              echo "$service atualizado para $revision"
+            done
 
-            # Garantir existência da rede externa proxy caso necessária
-            docker network inspect proxy-network >/dev/null 2>&1 || docker network create proxy-network || true
-
-            echo "Baixando as novas imagens do Docker Hub..."
-            docker compose pull backend || true
-            docker compose pull frontend || true
-
-            echo "Reiniciando os containers..."
-            docker compose up -d
-
-            echo "Limpando imagens antigas sem uso..."
-            docker image prune -f
-
-            echo "Deploy concluído com sucesso no LMS Filmes Ref!"
+            # Um backend recriado pode receber outro IP na rede Docker.
+            if [ "${{ needs.build-and-push.outputs.backend }}" = true ] && [ "${{ needs.build-and-push.outputs.frontend }}" != true ]; then
+              docker compose exec -T frontend nginx -s reload
+            fi
+            for attempt in $(seq 1 40); do
+              if docker compose exec -T frontend wget -q -T 5 -O /dev/null http://127.0.0.1/api/actuator/health; then
+                echo "API disponível pelo proxy do LMS Filmes ref."
+                exit 0
+              fi
+              sleep 3
+            done
+            echo "A API não ficou disponível pelo frontend."
+            exit 1
