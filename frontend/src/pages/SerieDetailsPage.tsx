@@ -341,6 +341,8 @@ export const SerieDetailsPage: React.FC = () => {
               </div>
             )}
 
+            {isAuthenticated && <RewatchHistory key={serieId} serieId={serieId}/>}
+
             {/* Onde Assistir / Watch Providers */}
             {watchProviders && (watchProviders.flatrate || watchProviders.buy) && (
               <div className="p-5 bg-zinc-900/60 border border-zinc-800 rounded-2xl space-y-4">
@@ -684,3 +686,29 @@ export const SerieDetailsPage: React.FC = () => {
     </div>
   );
 };
+
+const rewatchStates = {ACTIVE:'Em andamento', COMPLETED:'Concluída', CANCELLED:'Cancelada'};
+const dateLabel = (value:string) => new Date(value).toLocaleDateString('pt-BR');
+
+function RewatchHistory({serieId}:{serieId:number}) {
+  const owner = useAuthStore(state=>state.user?.id);
+  const [open,setOpen] = useState(false);
+  const history = useQuery({
+    queryKey:['rewatches',owner,serieId],
+    enabled:open && owner!=null,
+    queryFn:async ({signal})=>(await watchlistApi.rewatchHistory(serieId,signal)).data,
+    staleTime:30_000, retry:1,
+  });
+  return <details className="lm-rewatch-log" onToggle={event=>setOpen(event.currentTarget.open)}>
+    <summary>Histórico de revisões</summary>
+    {open && (history.isPending ? <p role="status">Carregando histórico…</p>
+      : history.isError ? <p>Não foi possível carregar o histórico. <button type="button"
+        onClick={()=>history.refetch()}>Tentar novamente</button></p>
+      : !history.data.length ? <p>Ao escolher “Rever” no LifeOS, suas próximas revisões aparecerão aqui.</p>
+      : <ol>{history.data.map(item=><li key={item.id}>
+          <strong data-state={item.state}>{rewatchStates[item.state]}</strong>
+          <span>{dateLabel(item.startedAt)}{item.endedAt && ' – '+dateLabel(item.endedAt)}</span>
+          {item.state!=='ACTIVE' && <span>{item.watchedCount} {item.watchedCount===1?'episódio':'episódios'}</span>}
+        </li>)}</ol>)}
+  </details>;
+}

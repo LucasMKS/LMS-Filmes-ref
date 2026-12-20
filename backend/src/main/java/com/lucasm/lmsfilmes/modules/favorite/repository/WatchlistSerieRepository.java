@@ -14,6 +14,14 @@ import java.util.Optional;
 
 @Repository
 public interface WatchlistSerieRepository extends JpaRepository<WatchlistSerie, Long> {
+    @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
+    @Query("select w from WatchlistSerie w where w.userId=:userId and w.serieId=:serieId")
+    Optional<WatchlistSerie> lockForRewatch(@Param("userId") Long userId, @Param("serieId") String serieId);
+
+    @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
+    @Query("select w from WatchlistSerie w where w.userId=:userId and w.serieId in :ids order by w.serieId")
+    List<WatchlistSerie> lockForEpisodeBatch(@Param("userId") Long userId, @Param("ids") Collection<String> ids);
+
     // A avaliação e o acompanhamento participam da mesma transação.
     @Modifying
     @Query(value = """

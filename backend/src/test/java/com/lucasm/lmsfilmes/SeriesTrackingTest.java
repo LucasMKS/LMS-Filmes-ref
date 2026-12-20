@@ -31,6 +31,7 @@ class SeriesTrackingTest {
     @Mock LifeOsWebhookClient webhook;
     @Mock ApplicationEventPublisher events;
     @Mock WatchedEpisodeRepository episodes;
+    @Mock com.lucasm.lmsfilmes.modules.favorite.repository.SerieRewatchRepository reviews;
     @InjectMocks RateSerieService service;
     @InjectMocks WatchlistService watchlist;
     @InjectMocks WatchedEpisodeService history;
@@ -40,7 +41,6 @@ class SeriesTrackingTest {
     }
 
     private SerieRatingRequestDTO request() {
-        when(ratings.save(any(RatingSerie.class))).thenAnswer(i -> i.getArgument(0));
         var request = new SerieRatingRequestDTO();
         request.setSerieId("42");
         request.setRating(8.0);
@@ -48,6 +48,7 @@ class SeriesTrackingTest {
     }
 
     @Test void newRatingAndUpdateAlwaysTrackWithoutLoop() {
+        when(ratings.save(any(RatingSerie.class))).thenAnswer(i -> i.getArgument(0));
         var req = request();
         service.rateSerie(req, "lucas");
         req.setRating(9.0);
@@ -61,7 +62,7 @@ class SeriesTrackingTest {
         var req = request();
         when(tracked.trackRated(7L, "42")).thenThrow(new IllegalStateException());
         assertThrows(IllegalStateException.class, () -> service.rateSerie(req, "lucas"));
-        verifyNoInteractions(webhook);
+        verifyNoInteractions(ratings, webhook);
     }
 
     @Test void rewatchAndPostponeDoNotReopenRatedSeries() {
@@ -100,7 +101,7 @@ class SeriesTrackingTest {
         when(ratings.findBySerieIdAndUserId("42",7L)).thenReturn(Optional.of(rating));
         assertEquals(COMPLETED,watchlist.updateSerieStatus("42",PLAN_TO_WATCH,"lucas").getStatus());
         assertEquals(List.of(item),watchlist.getUserWatchlistSeries("lucas"));
-        verify(webhook).notifyWatchlistChanged("7","SERIES","42",true);
+        verify(webhook).notifyWatchlistChanged("7","SERIES","42",true,"COMPLETED");
         watchlist.toggleSerieWatchlist("42",PLAN_TO_WATCH,"lucas");
         assertEquals(DROPPED,item.getStatus());
     }

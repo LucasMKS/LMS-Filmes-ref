@@ -732,3 +732,13 @@ footer .lm-install { display:flex; align-items:center; gap:8px; flex:none; min-h
   .lm-lib-options:not([hidden]),.lb-empty,.lb-notice,.lm-options { animation:lb-in 150ms ease-out }
   @keyframes lb-in { from { opacity:0; transform:translateY(-4px) } to { opacity:1; transform:translateY(0) } }
 }
+
+.lm-rewatch-log { background:var(--lm-card); border:1px solid var(--lm-line); border-radius:14px; font-size:14px }
+.lm-rewatch-log summary { cursor:pointer; padding:15px; font-weight:650; color:var(--lm-text) }
+.lm-rewatch-log summary::marker, .lm-rewatch-log button { color:var(--lm-gold) }
+.lm-rewatch-log ol { max-height:320px; overflow-y:auto; padding-inline:15px }
+.lm-rewatch-log li { display:grid; gap:3px; padding-block:12px; border-top:1px solid var(--lm-line) }
+.lm-rewatch-log p { padding:0 15px 15px }
+.lm-rewatch-log p,.lm-rewatch-log span { color:var(--lm-muted); font-size:13px }
+.lm-rewatch-log strong[data-state="ACTIVE"] { color:var(--lm-gold) }
+.lm-rewatch-log strong[data-state="COMPLETED"] { color:#68e1c3 }

@@ -25,6 +25,7 @@ try {
     genres: [], seasons: [], credits: {cast: [], crew: []}, networks: [], status: 'Returning Series',
   }]));
   const writes = [];
+  let historyReads = 0;
   let following = true;
   let rating = 8;
   let failOnce = true;
@@ -40,6 +41,13 @@ try {
     }
     const path = url.pathname.replace(/^\/api/, '');
     const method = req.method();
+    if(path==='/watched/episodes/serie/42/rewatches'){
+      historyReads++;
+      return route.fulfill({json:[
+        {id:'b',state:'ACTIVE',startedAt:'2026-03-11T12:00:00',endedAt:null,watchedCount:0},
+        {id:'a',state:'CANCELLED',startedAt:'2025-02-01T13:00:00',endedAt:'2025-02-03T12:00:00',watchedCount:2}
+      ]});
+    }
     if (method !== 'GET') writes.push(method + ' ' + path);
     if (path === '/watchlist/serie/42' && method === 'DELETE') following = false;
     if (path === '/watchlist/serie/status' && method === 'PATCH') following = req.postDataJSON().status === 'COMPLETED';
@@ -71,6 +79,13 @@ try {
   await expect(page.getByText('Série 42', {exact:true}).first()).toBeVisible();
   await page.goto(origin + '/series/42');
   await expect(tracking).toBeVisible();
+  assert.equal(historyReads,0);
+  const history=page.getByText('Histórico de revisões',{exact:true});
+  await history.click();
+  await expect(page.locator('.lm-rewatch-log li')).toHaveCount(2);
+  await expect(page.locator('.lm-rewatch-log')).toContainText('2 episódios');
+  assert.equal(historyReads,1);
+  await history.click();
   await button(/Minha Nota/i).click();
   const modal=page.getByRole('dialog');
   await expect(modal).toBeVisible();

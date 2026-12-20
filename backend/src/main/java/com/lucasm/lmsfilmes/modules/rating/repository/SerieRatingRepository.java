@@ -25,6 +25,18 @@ public interface SerieRatingRepository extends JpaRepository<RatingSerie, Long> 
 
     List<RatingSerie> findByUserIdAndSerieIdIn(Long userId, Collection<String> serieIds);
 
+    @org.springframework.data.jpa.repository.Modifying
+    @Query("update RatingSerie r set r.watchedEpisodes=:count where r.userId=:userId and r.serieId=:serieId")
+    int updateWatchedCount(@Param("userId") Long userId, @Param("serieId") String serieId, @Param("count") int count);
+
+    @org.springframework.transaction.annotation.Transactional
+    @org.springframework.data.jpa.repository.Modifying
+    @Query("""
+            update RatingSerie r set r.totalEpisodes=:total where r.userId=:userId and r.serieId=:serieId
+            and (r.totalEpisodes is null or r.totalEpisodes <> :total)
+            """)
+    int updateTotalEpisodes(@Param("userId") Long userId, @Param("serieId") String serieId, @Param("total") int total);
+
     long countByUserId(Long userId);
 
     @Query("SELECT AVG(r.rating) FROM RatingSerie r WHERE r.userId = :userId")

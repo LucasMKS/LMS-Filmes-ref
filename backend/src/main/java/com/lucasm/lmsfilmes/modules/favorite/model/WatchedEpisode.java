@@ -3,7 +3,6 @@ package com.lucasm.lmsfilmes.modules.favorite.model;
 import jakarta.persistence.*;
 import lombok.Getter;
 import lombok.Setter;
-import org.hibernate.annotations.CreationTimestamp;
 
 import java.io.Serializable;
 import java.time.LocalDateTime;
@@ -34,10 +33,15 @@ public class WatchedEpisode implements Serializable {
     @Column(name = "episode_number", nullable = false)
     private Integer episodeNumber;
 
-    @CreationTimestamp
     @Column(name = "watched_at", updatable = false)
     private LocalDateTime watchedAt;
 
     @Column(name = "rating")
     private Double rating;
+
+    @PrePersist
+    void fillWatchedAt() {
+        // Ao restaurar uma revisão cancelada, mantenha o horário da exibição original.
+        if (watchedAt == null) watchedAt = LocalDateTime.now();
+    }
 }

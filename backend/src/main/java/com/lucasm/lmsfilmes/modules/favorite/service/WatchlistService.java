@@ -145,7 +145,7 @@ public class WatchlistService {
         watchlistSerieRepository.save(ws);
         eventPublisher.publishEvent(new CatalogSyncEvent(serieId, null, null, true));
         boolean followed = status != WatchlistStatus.DROPPED;
-        lifeOsWebhookClient.notifyWatchlistChanged(String.valueOf(userId), "SERIES", serieId, followed);
+        lifeOsWebhookClient.notifyWatchlistChanged(String.valueOf(userId), "SERIES", serieId, followed, status.name());
         return new WatchlistStatusResponse(followed, followed ? status : null);
     }
 

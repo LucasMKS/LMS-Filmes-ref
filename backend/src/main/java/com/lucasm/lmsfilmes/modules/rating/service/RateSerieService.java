@@ -59,6 +59,7 @@ public class RateSerieService {
                 true
         ));
 
+        watchlistSerieRepository.trackRated(userId, request.getSerieId());
         RatingSerie serie = serieRatingRepository.findBySerieIdAndUserId(request.getSerieId(), userId)
                 .orElse(new RatingSerie());
 
@@ -71,8 +72,6 @@ public class RateSerieService {
         }
 
         RatingSerie saved = serieRatingRepository.save(serie);
-
-        watchlistSerieRepository.trackRated(userId, request.getSerieId());
 
         if (!"lifeos".equalsIgnoreCase(syncSource)) {
             lifeOsWebhookClient.notifyMediaRated(
@@ -183,7 +182,7 @@ public class RateSerieService {
         List<RatingSerie> ratings = serieRatingRepository.findByUserIdAndSerieIdIn(userId, serieIds);
         Map<String, RatingStatusDTO> result = new HashMap<>();
         for (RatingSerie r : ratings) {
-            result.put(r.getSerieId(), new RatingStatusDTO(String.valueOf(r.getRating()), r.getComment()));
+            result.put(r.getSerieId(), new RatingStatusDTO(String.valueOf(r.getRating()), r.getComment(), r.getRewatchCount()));
         }
         return result;
     }
@@ -197,19 +196,6 @@ public class RateSerieService {
             r.setRewatchCount((r.getRewatchCount() != null ? r.getRewatchCount() : 0) + 1);
             serieRatingRepository.save(r);
             log.info("Rewatch incrementado para série {} do usuário {}", serieId, email);
-        });
-    }
-
-    @Transactional
-    public void updateProgress(String serieId, String email, int watchedEpisodes, int totalEpisodes) {
-        Long userId = authService.getUserIdByIdentifier(email);
-        if (userId == null) return;
-
-        serieRatingRepository.findBySerieIdAndUserId(serieId, userId).ifPresent(r -> {
-            r.setWatchedEpisodes(watchedEpisodes);
-            r.setTotalEpisodes(totalEpisodes);
-            serieRatingRepository.save(r);
-            log.info("Progresso atualizado para série {} ({} / {})", serieId, watchedEpisodes, totalEpisodes);
         });
     }
 

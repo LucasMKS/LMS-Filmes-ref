@@ -62,6 +62,23 @@ class LifeOsOutboxTest {
         while (!tasks.queue.isEmpty()) tasks.runNext();
     }
 
+    @Test void eventsPreserveStatusTimestampAndRewatchIdentity() throws Exception {
+        var at = java.time.LocalDateTime.parse("2026-09-11T19:21:03");
+        var id = java.util.UUID.randomUUID();
+        tx.executeWithoutResult(status -> {
+            client.notifyWatchlistChanged("7","SERIES","42",true,"COMPLETED");
+            client.notifyEpisodeWatched("7","42",1,3,at,id);
+            client.notifyEpisodeUnwatched("7","42",1,3,id);
+        });
+        var rows = outbox.findAll(org.springframework.data.domain.Sort.by("id"));
+        assertEquals(3,rows.size());
+        assertEquals("COMPLETED",json.readTree(rows.get(0).getPayload()).path("watchlistStatus").asText());
+        var watched = json.readTree(rows.get(1).getPayload());
+        assertEquals(at.toString(),watched.path("watchedAt").asText());
+        assertEquals(id.toString(),watched.path("rewatchId").asText());
+        assertEquals(id.toString(),json.readTree(rows.get(2).getPayload()).path("rewatchId").asText());
+    }
+
     @Test void rollbackAndDisabledIntegrationLeaveNoWork() {
         tx.executeWithoutResult(status -> {
             client.notifyEpisodeWatched("7","42",1,3);

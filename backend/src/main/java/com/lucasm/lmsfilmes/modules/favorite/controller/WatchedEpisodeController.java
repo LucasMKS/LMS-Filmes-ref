@@ -3,6 +3,9 @@ package com.lucasm.lmsfilmes.modules.favorite.controller;
 import com.lucasm.lmsfilmes.modules.favorite.dto.WatchedEpisodeRequestDTO;
 import com.lucasm.lmsfilmes.modules.favorite.model.WatchedEpisode;
 import com.lucasm.lmsfilmes.modules.favorite.service.WatchedEpisodeService;
+import com.lucasm.lmsfilmes.modules.favorite.service.SerieRewatchService;
+import com.lucasm.lmsfilmes.modules.favorite.repository.SerieRewatchRepository;
+import org.springframework.http.CacheControl;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
@@ -19,6 +22,26 @@ import java.util.List;
 public class WatchedEpisodeController {
 
     private final WatchedEpisodeService watchedEpisodeService;
+    private final SerieRewatchService rewatches;
+
+    @GetMapping("/serie/{serieId}/rewatches")
+    public ResponseEntity<List<SerieRewatchRepository.Summary>> history(
+            @PathVariable String serieId, Authentication auth) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(rewatches.history(auth.getName(),serieId));
+    }
+
+    @PostMapping("/serie/{serieId}/rewatches")
+    public ResponseEntity<SerieRewatchService.Result> rewatch(
+            @PathVariable String serieId, @RequestBody SerieRewatchService.Command command, Authentication auth) {
+        if (command.action() == null || (command.action()==SerieRewatchService.Action.START) != (command.id()==null)) {
+            return ResponseEntity.badRequest().build();
+        }
+        try {
+            return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(rewatches.apply(auth.getName(),serieId,command));
+        } catch (SerieRewatchService.Conflict e) {
+            return ResponseEntity.status(409).build();
+        }
+    }
 
     @PostMapping
     public ResponseEntity<WatchedEpisode> markAsWatched(

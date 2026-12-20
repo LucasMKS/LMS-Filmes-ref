@@ -23,8 +23,15 @@ public class LifeOsWebhookClient {
     record Queued() {}
 
     public void notifyEpisodeWatched(String userId, String serieId, Integer seasonNumber, Integer episodeNumber) {
+        notifyEpisodeWatched(userId, serieId, seasonNumber, episodeNumber, null, null);
+    }
+
+    public void notifyEpisodeWatched(String userId, String serieId, Integer seasonNumber, Integer episodeNumber,
+                                     java.time.LocalDateTime watchedAt, java.util.UUID rewatchId) {
         Map<String, Object> payload = new HashMap<>();
         payload.put("event", "EPISODE_WATCHED");
+        if (rewatchId != null) payload.put("rewatchId", rewatchId);
+        if (watchedAt != null) payload.put("watchedAt", watchedAt.toString());
         payload.put("userId", userId);
         payload.put("mediaType", "SERIES");
         payload.put("mediaId", serieId);
@@ -34,8 +41,14 @@ public class LifeOsWebhookClient {
     }
 
     public void notifyEpisodeUnwatched(String userId, String serieId, Integer seasonNumber, Integer episodeNumber) {
+        notifyEpisodeUnwatched(userId,serieId,seasonNumber,episodeNumber,null);
+    }
+
+    public void notifyEpisodeUnwatched(String userId, String serieId, Integer seasonNumber, Integer episodeNumber,
+                                       java.util.UUID rewatchId) {
         Map<String, Object> payload = new HashMap<>();
         payload.put("event", "EPISODE_UNWATCHED");
+        if (rewatchId != null) payload.put("rewatchId", rewatchId);
         payload.put("userId", userId);
         payload.put("mediaType", "SERIES");
         payload.put("mediaId", serieId);
@@ -45,7 +58,12 @@ public class LifeOsWebhookClient {
     }
 
     public void notifyWatchlistChanged(String userId, String mediaType, String mediaId, boolean added) {
+        notifyWatchlistChanged(userId,mediaType,mediaId,added,null);
+    }
+
+    public void notifyWatchlistChanged(String userId, String mediaType, String mediaId, boolean added, String status) {
         Map<String, Object> payload = new HashMap<>();
+        if (added && status != null) payload.put("watchlistStatus", status);
         payload.put("event", added ? "WATCHLIST_ADDED" : "WATCHLIST_REMOVED");
         payload.put("userId", userId);
         payload.put("mediaType", mediaType);

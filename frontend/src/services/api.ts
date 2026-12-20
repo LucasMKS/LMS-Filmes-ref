@@ -238,7 +238,17 @@ export const favoriteApi = {
 export const favoritesApi = favoriteApi;
 
 // --- WATCHLIST API ---
+export interface SerieRewatch {
+  id:string;
+  state:'ACTIVE'|'COMPLETED'|'CANCELLED';
+  startedAt:string;
+  endedAt:string|null;
+  watchedCount:number;
+}
+
 export const watchlistApi = {
+  rewatchHistory: (id:number, signal:AbortSignal) =>
+    apiClient.get<SerieRewatch[]>('/watched/episodes/serie/'+id+'/rewatches',{signal}),
   getUserMovies: async () => sharedGet<WatchlistMovieItem[]>('/watchlist/movies'),
   getUserSeries: async () => sharedGet<WatchlistSerieItem[]>('/watchlist/series'),
   setMovieStatus: async (movieId: number, status: string) =>
