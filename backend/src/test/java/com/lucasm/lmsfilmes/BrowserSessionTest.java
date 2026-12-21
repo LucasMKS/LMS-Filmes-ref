@@ -11,6 +11,7 @@ import com.lucasm.lmsfilmes.modules.rating.dto.ProfileSettings;
 import com.lucasm.lmsfilmes.modules.rating.service.RecommendationPreferences;
 import com.lucasm.lmsfilmes.modules.rating.service.RecommendationService;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.EnableAutoConfiguration;
@@ -23,6 +24,7 @@ import org.springframework.context.annotation.Import;
 import org.springframework.security.core.userdetails.User;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.concurrent.TimeUnit;
 
@@ -48,7 +50,7 @@ class BrowserSessionTest {
     @MockitoBean RecommendationPreferences preferences;
     @MockitoBean RecommendationService recommendations;
 
-    @Test void browserThroughApiProxy() throws Exception {
+    @Test void browserThroughApiProxy(@TempDir Path tempDir) throws Exception {
         String email = "browser@example.org";
         var account = User.withUsername(email).password("unused").roles("USER").build();
         when(users.loadUserByUsername(email)).thenReturn(account);
@@ -58,14 +60,20 @@ class BrowserSessionTest {
         when(preferences.profile(email)).thenReturn(ProfileSettings.DEFAULT);
         when(preferences.profile(eq(email),any())).thenAnswer(call -> call.getArgument(1));
 
-        Process test = new ProcessBuilder("node","tests/session.integration.mjs",String.valueOf(port))
-                .directory(Path.of("../frontend").toFile()).inheritIO().start();
+        // O Surefire reserva os canais nativos da JVM para o protocolo de testes.
+        Path log = tempDir.resolve("browser.log");
+        Process test = new ProcessBuilder("node", "tests/session.integration.mjs", String.valueOf(port))
+                .directory(Path.of("../frontend").toFile())
+                .redirectErrorStream(true)
+                .redirectOutput(log.toFile())
+                .start();
         try {
-            assertTrue(test.waitFor(90,TimeUnit.SECONDS), "O teste de navegador excedeu 90 segundos");
-            assertEquals(0,test.exitValue());
+            test.getOutputStream().close();
+            assertTrue(test.waitFor(90, TimeUnit.SECONDS), "O teste de navegador excedeu 90 segundos");
+            assertEquals(0, test.exitValue(), Files.readString(log));
             verify(preferences).profile(eq(email),any());
         } finally {
-            if (test.isAlive()) test.destroyForcibly();
+            if (test.isAlive()) test.destroyForcibly().waitFor(5, TimeUnit.SECONDS);
         }
     }
 }
