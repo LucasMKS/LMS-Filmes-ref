@@ -11,7 +11,7 @@ try {
   browser = await chromium.launch({channel:process.env.BROWSER_CHANNEL || 'chrome'});
   const page = await browser.newPage({viewport:{width:320,height:600},serviceWorkers:'block'});
   page.setDefaultTimeout(6000);
-  const errors=[], codes=[];
+  const errors=[], codes=[], recoveryRequests=[];
   page.on('pageerror',e=>errors.push(e.message));
   let rejectLogin=true;
   await page.route('**/*',async route=>{
@@ -28,7 +28,10 @@ try {
       codes.push(req.postDataJSON().token);
       return route.fulfill({json:{success:true}});
     }
-    if(path==='/auth/forgot-password') return route.fulfill({json:{success:true}});
+    if(path==='/auth/forgot-password'){
+      recoveryRequests.push({method:req.method(),body:req.postDataJSON()});
+      return route.fulfill({json:{success:true}});
+    }
     if(path==='/auth/session/migrate'){
       assert.equal(req.headers()['x-lms-session'],'start');
       assert.deepEqual(req.postDataJSON(),{id:7});
@@ -59,10 +62,15 @@ try {
     await expect(page).toHaveURL(origin+'/login');
   }
   assert.deepEqual(codes,['antigo','novo']);
-  await page.getByText('Esqueceu a senha?').click();
-  await field('email').fill('pessoa@example.test');
-  await submit.click();
+  await page.getByRole('link',{name:'Esqueceu a senha?'}).click();
+  // A URL pode mudar enquanto o formulário de login ainda está na tela.
+  const recovery=page.locator('main section').filter({
+    has:page.getByRole('heading',{name:'Recupere sua senha',exact:true})
+  });
+  await recovery.getByRole('textbox',{name:'E-mail',exact:true}).fill('pessoa@example.test');
+  await recovery.getByRole('button',{name:'Enviar link',exact:true}).click();
   await expect(page.getByText(/Se o endereço estiver cadastrado/)).toBeVisible();
+  assert.deepEqual(recoveryRequests,[{method:'POST',body:{email:'pessoa@example.test'}}]);
   await page.goto(origin+'/favoritos');
   await expect(page).toHaveURL(origin+'/login');
   await field('email').fill('pessoa@example.test');
