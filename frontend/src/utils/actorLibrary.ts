@@ -43,8 +43,9 @@ export function readActorFilters(params:URLSearchParams) {
   };
 }
 export type ActorFilters=ReturnType<typeof readActorFilters>;
-export function changeFilters(params:URLSearchParams,patch:Patch) {
-  const next=new URLSearchParams(params);
+// O BrowserRouter já gravou a URL mesmo que a tela ainda mostre os filtros anteriores.
+export function changeFilters(patch:Patch) {
+  const next=new URLSearchParams(window.location.search);
   for(const [key,value] of Object.entries(patch)) {
     if(!value)next.delete(key);
     else next.set(key,value===true?'1':String(value));

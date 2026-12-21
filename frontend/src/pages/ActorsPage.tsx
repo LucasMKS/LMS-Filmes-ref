@@ -110,7 +110,7 @@ export function ActorsPage(){
     return parsed;
   },[params,settings.hideRated]);
   const {explore,actors,actorSortBy,simpleActorSearch}=filters;
-  const update=(patch:Patch,replace=true)=>setParams(changeFilters(params,
+  const update=(patch:Patch,replace=true)=>setParams(changeFilters(
     settings.hideRated&&(patch.ocultar===false||patch.ocultar==='')?{...patch,ocultar:'0'}:patch),{replace});
   const [dialog,open]=useState<ListAction>();
   const [draw,setDraw]=useState(false);

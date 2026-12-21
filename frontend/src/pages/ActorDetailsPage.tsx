@@ -36,7 +36,7 @@ export const ActorDetailsPage: React.FC = () => {
   const [visibleCount, setVisibleCount] = usePageLimit(24);
 
   const update=(patch:Patch)=>{
-    setParams(changeFilters(params,patch),{replace:true});
+    setParams(changeFilters(patch),{replace:true});
   };
 
   useEffect(() => {

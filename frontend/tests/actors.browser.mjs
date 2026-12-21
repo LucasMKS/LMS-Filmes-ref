@@ -113,9 +113,12 @@ try {
   await main.getByRole('combobox',{name:'Estreia',exact:true}).selectOption('released');
   await main.getByRole('combobox',{name:'Nota mínima',exact:true}).selectOption('7');
   await main.getByRole('combobox',{name:'Ordenar por',exact:true}).selectOption('title-asc');
+  await expect(btn(main,'Filtros (3)')).toBeVisible();
   await click('Ocultar avaliados');
+  await expect(btn(main,'Filtros (4)')).toBeVisible();
   await main.getByLabel('Tipo de produção').selectOption('movie');
   await main.getByLabel('Título, ator ou personagem').fill('agata');
+  await expect(main.getByLabel('Título, ator ou personagem')).toHaveValue('agata');
   await widths('atores-filtros');
   const filtered=page.url();
   await page.reload();
@@ -195,6 +198,7 @@ try {
   await click('Atores');
   await main.getByLabel('Buscar na lista').fill('cecilia');
   await main.getByLabel('Ordenar atores').selectOption('name-asc');
+  await expect(page).toHaveURL(/ordemAtores=name-asc/);
   await page.reload();
   await expect(main.locator('.ac-people a')).toHaveCount(1);
   await widths('elenco');

@@ -7,7 +7,8 @@ type Patch=Record<string,string|number|boolean|null>;
 export function useLibraryParams(){
   const [params,setParams]=useSearchParams();
   function update(values:Patch){
-    const next=new URLSearchParams(params);
+    // Eventos consecutivos podem ocorrer antes do próximo render do BrowserRouter.
+    const next=new URLSearchParams(window.location.search);
     for(const [key,value] of Object.entries(values)){
       if(!value) next.delete(key);
       else next.set(key,value===true?'1':String(value));
