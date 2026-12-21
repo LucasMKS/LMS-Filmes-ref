@@ -97,14 +97,14 @@ export default function ActorDraw({members,items,filters,hideRated,loading,faile
     drawn.current.add(key);
     show(key);
   }
-  return <Modal title="Sortear título" className="ad-modal" close={close}>
+  return <Modal title="Sortear título" className="ac-draw-modal" close={close}>
     <div>
       <div className="lm-dialog-head">
-        <Dices className="ad-icon" size={22} aria-hidden/>
+        <Dices className="ac-draw-icon" size={22} aria-hidden/>
         <h2 tabIndex={-1} ref={heading}>{item?'Escolha do sorteio':'Sortear título'}</h2>
         <button onClick={close} aria-label="Fechar sorteio"><X size={19}/></button>
       </div>
-      {item?<div className="ad-body ad-result" key={picked} role="status">
+      {item?<div className="ac-draw-body ac-draw-result" key={picked} role="status">
         <div className="lm-poster">
           <CatalogImage alt="" src={item.poster_path?'https://image.tmdb.org/t/p/w342'+item.poster_path:''}/>
           <PosterScore vote={item.vote_average}/>
@@ -117,14 +117,14 @@ export default function ActorDraw({members,items,filters,hideRated,loading,faile
         <p><strong>Com </strong>{item.matchedActors.map(a=>a.name+(a.character?' ('+a.character+')':'')).join(', ')}</p>
         {item.overview&&<p>{item.overview}</p>}
         <Link className="lm-primary" to={(item.media_type==='tv'?'/series/':'/filmes/')+item.id}>Ver detalhes</Link>
-      </div>:<div className="ad-body">
+      </div>:<div className="ac-draw-body">
         <div role="group" aria-label="Tipo de título" className="ac-switch">
           {(['all','movie','tv'] as const).map((kind,i)=><button key={kind} aria-pressed={mediaTypeFilter===kind}
             onClick={()=>change({mediaTypeFilter:kind})}>{['Todos','Filmes','Séries'][i]}</button>)}
         </div>
-        {inherited&&<button className="ad-inherited" onClick={()=>change({exclude:[],titleFilter:'',minRating:0,activeTab:'recommended'})}>
+        {inherited&&<button className="ac-draw-inherited" onClick={()=>change({exclude:[],titleFilter:'',minRating:0,activeTab:'recommended'})}>
           {inherited}<X size={15} aria-label="Remover filtros da página"/></button>}
-        <div className="ad-flags">
+        <div className="ac-draw-flags">
           <label><input type="checkbox" checked={options.hideRated}
             onChange={e=>change({hideRated:e.target.checked})}/>Ocultar avaliados</label>
           <label><input type="checkbox" checked={releaseFilter!=='all'}
@@ -132,13 +132,13 @@ export default function ActorDraw({members,items,filters,hideRated,loading,faile
             {releaseChoice==='upcoming'?'Em breve':'Já lançados'}</label>
         </div>
         <section aria-label="Atores da lista">
-          <div className="ad-label"><h3>Atores</h3>
+          <div className="ac-draw-label"><h3>Atores</h3>
             <span>{!cast.length?'Toda a lista':cast.length===1?'1 selecionado':cast.length+' selecionados'}</span>
           </div>
           {members.length>6&&<label className="ac-search"><Search size={16}/>
             <input type="search" aria-label="Filtrar atores da lista" placeholder="Buscar na lista" maxLength={100}
               value={search} onChange={e=>{setSearch(e.target.value);setLimit(6);}}/></label>}
-          <div className="ad-people">
+          <div className="ac-draw-people">
             {visible.map(a=>{
               const selected=cast.includes(a.id);
               return <button key={a.id} aria-pressed={selected} title={a.name} onClick={()=>choose(a.id)}>
@@ -148,18 +148,18 @@ export default function ActorDraw({members,items,filters,hideRated,loading,faile
             })}
             {!people.length&&<p>Nenhum ator encontrado.</p>}
           </div>
-          {people.length>visible.length&&<button className="ad-more" onClick={()=>setLimit(n=>n+12)}>
+          {people.length>visible.length&&<button className="ac-draw-more" onClick={()=>setLimit(n=>n+12)}>
             Ver mais atores ({people.length-visible.length})<ChevronDown size={15}/>
           </button>}
-          {cast.length>1&&<div role="group" aria-label="Combinar atores" className="ac-switch ad-together">
+          {cast.length>1&&<div role="group" aria-label="Combinar atores" className="ac-switch ac-draw-together">
             <button aria-pressed={!together} onClick={()=>combine(false)}>Qualquer um</button>
             <button aria-pressed={together} onClick={()=>combine(true)}>Todos juntos</button>
           </div>}
         </section>
         {failed>0&&!loading&&<p role="alert">Algumas filmografias não carregaram. <button onClick={retry}>Tentar novamente</button></p>}
         {categoryIds.length>0&&<section aria-label="Categorias">
-          <div className="ad-label"><h3>Categorias</h3><span>{include.length?'Qualquer uma das marcadas':'Todas'}</span></div>
-          <div className="ad-genres">
+          <div className="ac-draw-label"><h3>Categorias</h3><span>{include.length?'Qualquer uma das marcadas':'Todas'}</span></div>
+          <div className="ac-draw-genres">
             {categoryIds.map(id=>{
               const selected=include.includes(id);
               return <button key={id} aria-pressed={selected} aria-label={genres[id]} onClick={()=>change({include:toggle(include,id)})}>
@@ -168,9 +168,9 @@ export default function ActorDraw({members,items,filters,hideRated,loading,faile
             })}
           </div>
         </section>}
-        {!pending&&!choices.length&&<p className="ad-empty">Nenhum título com essa combinação. Remova um filtro ou escolha outros atores.</p>}
+        {!pending&&!choices.length&&<p className="ac-draw-empty">Nenhum título com essa combinação. Remova um filtro ou escolha outros atores.</p>}
       </div>}
-      <div className="ad-foot">
+      <div className="ac-draw-foot">
         {item?<button onClick={()=>show()}><ChevronLeft size={17}/>Editar filtros</button>:<div>
           <strong role="status">{pending?'Carregando…':choices.length===1?'1 título':choices.length+' títulos'}</strong>
           <button onClick={clear}>Limpar filtros</button>

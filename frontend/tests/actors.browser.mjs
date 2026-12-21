@@ -133,14 +133,20 @@ try {
   await click('Limpar filtros');
   await main.getByLabel('Seleção',{exact:true}).selectOption('crossover');
   await expect(main.locator('article')).toHaveCount(1);
+  // Uma regra cosmética da EasyList escondia os filtros e o resultado, mas não o rodapé.
+  await page.addStyleTag({content:'.ad-body { display: none !important; }'});
   const startDraw=btn(main,'Sortear título');
   const pick=name=>btn(dialog,name).click();
   const seenRequests=calls.length;
   const currentUrl=page.url();
   await startDraw.click();
+  await expect(dialog.getByRole('group',{name:'Tipo de título'})).toBeVisible();
+  await expect(dialog.getByRole('region',{name:'Atores da lista'})).toBeVisible();
+  await expect(dialog.getByRole('region',{name:'Categorias'})).toBeVisible();
   await expect(dialog.getByRole('status')).toHaveText('1 título');
   await pick('Sortear');
-  await expect(dialog).toContainText('Cidade de vidro');
+  await expect(dialog.getByRole('heading',{name:'Cidade de vidro'})).toBeVisible();
+  await expect(dialog.getByRole('link',{name:'Ver detalhes'})).toBeVisible();
   await expect(btn(dialog,'Sortear outro')).toBeDisabled();
   await expect(dialog.getByRole('link')).toHaveAttribute('href','/filmes/1');
   await pick('Editar filtros');
