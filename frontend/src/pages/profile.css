@@ -57,3 +57,25 @@
   .pf-edit svg:first-child,.pf-toggle>svg { display:none }
   .pf-choices button { font-size:12px; gap:5px; padding:6px }
 }
+
+.pf-device { grid-column:1/-1 }
+.pf-device-head,.pf-device-head span { display:flex; align-items:center; gap:8px; flex-wrap:wrap }
+.pf-device-head { justify-content:space-between; border-bottom:1px solid var(--lm-line); padding-bottom:14px; margin-bottom:16px }
+.pf-device-head h2 { margin:0 }
+.pf-device-head span,.pf-device-head button { font-size:14px; font-weight:640; color:var(--lm-gold) }
+.pf-device-head span { color:#68e1c3 }
+.pf-device-head button { min-height:40px }
+.pf-device-body { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:22px }
+.pf-device-body>div { display:flex; flex-direction:column; gap:6px; min-width:0 }
+.pf-device-body h3,.pf-device-body label { font-weight:650 }
+.pf-device p { font-size:14px; line-height:1.5; color:var(--lm-muted); flex:1; margin-bottom:6px }
+.pf-device p[role=alert] { color:#ffa8a3 }
+.pf-device select,.pf-check { min-height:44px; background:#101218; color:var(--lm-text); border-radius:11px; border:1px solid #404552; padding:8px 13px }
+.pf-device-body :is(button,select) { font-size:14px; cursor:pointer; width:100%; justify-content:center }
+.pf-check:not(:disabled):hover,.pf-device select:hover { border-color:var(--lm-gold) }
+.pf-device-body button:disabled { opacity:.6; cursor:default }
+@media(max-width:740px){
+  .pf-device-body { grid-template-columns:minmax(0,1fr) }
+  .pf-device-body select { font-size:16px }
+  .pf-device p { font-size:13px }
+}

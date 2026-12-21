@@ -9,8 +9,8 @@ const origin='http://127.0.0.1:4190';
 const server=await preview({configFile:false,preview:{host:'127.0.0.1',port:4190,strictPort:true}});
 const today='2025-01-01';
 const title='Uma viagem além do horizonte';
-const movie={id:7,title,vote_average:7.5,release_date:today,genre_ids:[878]};
-const serie={id:42,name:'Estação polar',vote_average:8.3,first_air_date:today,genre_ids:[18]};
+const movie={id:7,title,poster_path:'/viagem.jpg',vote_average:7.5,release_date:today,genre_ids:[878]};
+const serie={id:42,poster_path:'/polar.jpg',name:'Estação polar',vote_average:8.3,first_air_date:today,genre_ids:[18]};
 const movies=[{movieId:7,status:"PLAN_TO_WATCH",rating:9,ratedAt:today,addedAt:today,createdAt:today}];
 const series=[{serieId:'42',rating:8,status:'PLAN_TO_WATCH',ratedAt:today,createdAt:today,addedAt:today}];
 const tracked = {...series[0],serieId:'82',status:'COMPLETED'};
@@ -23,6 +23,21 @@ const compactRequests=[];
 let compactTest=false;
 const batchIds=[], coverRequests=[], listReads=[];
 let busy=0, peak=0, firstTry=true, large=false, batchBusy=0, batchPeak=0, batchCount=0;
+async function checkOverlay(scope,count=2){
+  const images=scope.locator('.lm-poster > img');
+  await expect(images).toHaveCount(count);
+  for(const img of await images.all()){
+    await img.evaluate(el=>el.scrollIntoView({block:'center',behavior:'instant'}));
+    await expect.poll(()=>img.evaluate(el=>{
+      const badge=el.parentElement.querySelector('[title="Nota do TMDB"]');
+      if(!el.naturalWidth || !badge) return false;
+      const rect=el.getBoundingClientRect(), box=badge.getBoundingClientRect();
+      const top=document.elementFromPoint(box.left+box.width/2,box.top+box.height/2);
+      return box.top>=rect.top && box.top-rect.top<=12 && box.left>=rect.left && box.right<=rect.right &&
+        box.bottom<=rect.bottom && badge.contains(top);
+    })).toBe(true);
+  }
+}
 const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 mkdirSync('test-results',{recursive:true});
 let browser;
@@ -41,6 +56,9 @@ try {
     if (large && url.hostname==='image.tmdb.org') {
       coverRequests.push(url.pathname);
       return route.fulfill({contentType:'image/svg+xml',body:'<svg xmlns="http://www.w3.org/2000/svg" width="185" height="278"/>'});
+    }
+    if(url.hostname==='image.tmdb.org' && /\/(viagem|polar)[.]jpg$/.test(url.pathname)) {
+      return route.fulfill({contentType:'image/svg+xml',body:'<svg xmlns="http://www.w3.org/2000/svg" width="340" height="510"><rect width="100%" height="100%" fill="#317389"/><circle cx="200" cy="215" r="150" fill="#e8af57"/></svg>'});
     }
     if(!['xhr','fetch'].includes(req.resourceType())){
       if(url.origin===origin && !url.pathname.startsWith('/api') && req.resourceType()!=='eventsource')return route.continue();
@@ -137,6 +155,7 @@ try {
         return true;
       }).map(e=>e.innerText.slice(0,20)||e.title||e.tagName));
       if(overflow.length)errors.push([path,width,...overflow.slice(0,4)]);
+      if(width===1440 && (name==='watchlist'||name==='favoritos'))await checkOverlay(page.locator('main'));
       if([390,1440].includes(width))await page.screenshot({path:'test-results/'+name+width+'.png'});
     }
     if(['watchlist','favoritos','avaliados'].includes(name)){
@@ -178,6 +197,7 @@ try {
       await draw.getByRole('button',{name:/Todos/}).click();
       await draw.getByRole('button',{name:'Sortear',exact:true}).click();
       await expect(draw.getByRole('link',{name:'Ver detalhes'})).toBeVisible();
+      await checkOverlay(draw,1);
       const first=await draw.locator('h3').innerText();
       await draw.getByText('Sortear outro').click();
       await expect(draw.getByRole('link',{name:'Ver detalhes'})).toBeVisible();
@@ -208,6 +228,7 @@ try {
       await expect(badges).toHaveText(['Filme','Série']);
       await expect(main.locator('.lm-facts [title="Nota do TMDB"]')).toHaveCount(0);
       await expect(main.locator('.lm-poster .lm-score')).toHaveCount(2);
+      await checkOverlay(main);
       await expect(page).toHaveURL(/modo=unified/);
       await page.reload();
       await expect(badges).toHaveText(['Filme','Série']);
@@ -215,6 +236,7 @@ try {
       await main.getByRole('button',{name:'Separar por tipo'}).click();
       await expect(badges).toHaveCount(0);
       await expect(main.locator('.lm-poster .lm-score')).toHaveCount(2);
+      await checkOverlay(main);
       await main.getByRole('button',{name:'Grade única'}).click();
     }
     if(name==='listas'){
@@ -228,7 +250,7 @@ try {
       await expect(page.locator('main')).toContainText('Elenco de teste');
     }
     if(name==='atores'){
-      await page.getByRole('button',{name:/Explorar Catálogo/i}).click();
+      await page.getByRole('button',{name:'Buscar atores',exact:true}).click();
       const field=page.getByLabel('Buscar atores no catálogo');
       await field.fill('Ana');
       await field.press('Enter');

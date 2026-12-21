@@ -18,7 +18,7 @@ function credits(n){
   return Array.from({length:6},(_,i)=>({
     id:i===0?1:n*10+i,title:titles[i],media_type:i===4?'tv':'movie',
     genre_ids:[[28,18],[16,28],[18],[80],[18],[878]][i],
-    character:'Ágata',release_date:'2024-01-01',poster_path:'/p'+i+'.jpg',vote_average:8,vote_count:200,popularity:30
+    character:'Ágata',release_date:n===17&&i===5?'2100-01-01':'2024-01-01',poster_path:'/p'+i+'.jpg',vote_average:8,vote_count:200,popularity:30
   }));
 }
 let browser,busy=0,peak=0,fail=true;
@@ -42,6 +42,7 @@ try {
     }
     if(url.origin!==origin||req.resourceType()==='eventsource')return route.abort();
     if(!url.pathname.startsWith('/api/'))return route.continue();
+    if(path==='/rate/movie/user')return route.fulfill({json:[{movieId:105,rating:9}]});
     if(path==='/favorite/actor-lists'&&req.method()==='GET')return route.fulfill({json:lists});
     if(path==='/favorite/actor-lists'&&req.method()==='POST'){
       const created={...req.postDataJSON(),id:43,items:[]};
@@ -129,8 +130,67 @@ try {
   await click('Limpar filtros');
   await main.getByLabel('Seleção',{exact:true}).selectOption('crossover');
   await expect(main.locator('article')).toHaveCount(1);
-  await click('Sortear');
+  const startDraw=btn(main,'Sortear título');
+  const pick=name=>btn(dialog,name).click();
+  const seenRequests=calls.length;
+  const currentUrl=page.url();
+  await startDraw.click();
+  await expect(dialog.getByRole('status')).toHaveText('1 título');
+  await pick('Sortear');
   await expect(dialog).toContainText('Cidade de vidro');
+  await expect(btn(dialog,'Sortear outro')).toBeDisabled();
+  await expect(dialog.getByRole('link')).toHaveAttribute('href','/filmes/1');
+  await pick('Editar filtros');
+  await pick('Limpar filtros');
+  await expect(dialog.getByRole('status')).toHaveText('41 títulos');
+  await dialog.getByLabel('Ocultar avaliados').check();
+  await expect(dialog.getByRole('status')).toHaveText('40 títulos');
+  await dialog.getByLabel('Já lançados').check();
+  await expect(dialog.getByRole('status')).toHaveText('39 títulos');
+  await pick('Limpar filtros');
+  await expect(btn(dialog,'Rodrigo Pires')).toHaveCount(0);
+  await pick('Ver mais atores (2)');
+  await expect(btn(dialog,'Rodrigo Pires')).toBeVisible();
+  await pick('Ana Luz');
+  await pick('Bruno Prado');
+  await expect(dialog.getByRole('status')).toHaveText('11 títulos');
+  await pick('Todos juntos');
+  await expect(dialog.getByRole('status')).toHaveText('1 título');
+  await pick('Séries');
+  await expect(btn(dialog,'Sortear')).toBeDisabled();
+  await expect(dialog).toContainText('Nenhum título com essa combinação');
+  await pick('Qualquer um');
+  await expect(dialog.getByRole('status')).toHaveText('2 títulos');
+  await expect(btn(dialog,'Ação')).toHaveCount(0);
+  await pick('Drama');
+  await pick('Sortear');
+  const firstSerie=await dialog.getByRole('link').getAttribute('href');
+  assert.match(firstSerie,/^\/series\/1[01]4$/);
+  await pick('Sortear outro');
+  assert.notEqual(await dialog.getByRole('link').getAttribute('href'),firstSerie);
+  await pick('Editar filtros');
+  await expect(btn(dialog,'Drama')).toHaveAttribute('aria-pressed','true');
+  await pick('Filmes');
+  await pick('Crime');
+  await expect(dialog.getByRole('status')).toHaveText('5 títulos');
+  await widths('sorteio-elenco');
+  await pick('Drama');
+  await pick('Sortear');
+  await expect(dialog).toContainText('Ecos da noite');
+  await widths('sorteio-resultado');
+  await page.keyboard.press('Escape');
+  await expect(startDraw).toBeFocused();
+  assert.equal(page.url(),currentUrl);
+  assert.equal(calls.length,seenRequests);
+  await page.goto(origin+'/listas/atores/41?estreia=upcoming');
+  await startDraw.click();
+  await expect(dialog.getByRole('status')).toHaveText('1 título');
+  const upcoming=dialog.getByLabel('Em breve',{exact:true});
+  await upcoming.uncheck();
+  await expect(dialog.getByRole('status')).toHaveText('41 títulos');
+  await upcoming.check();
+  await pick('Sortear');
+  await expect(dialog.getByRole('link')).toHaveAttribute('href','/filmes/175');
   await page.keyboard.press('Escape');
   await click('Atores');
   await main.getByLabel('Buscar na lista').fill('cecilia');
@@ -139,6 +199,20 @@ try {
   await expect(main.locator('.ac-people a')).toHaveCount(1);
   await widths('elenco');
   await main.getByLabel('Buscar na lista').clear();
+  const beforeDraw=calls.length;
+  await startDraw.click();
+  await expect(dialog.getByRole('status')).toHaveText('41 títulos');
+  await dialog.getByLabel('Filtrar atores da lista').fill('rodrigo');
+  await pick('Rodrigo Pires');
+  await expect(btn(dialog,'Rodrigo Pires')).toHaveAttribute('aria-pressed','true');
+  await pick('Rodrigo Pires');
+  await dialog.getByLabel('Filtrar atores da lista').fill('cecilia');
+  await pick('Cecília Porto');
+  await pick('Crime');
+  await pick('Sortear');
+  await expect(dialog.getByRole('link')).toHaveAttribute('href','/filmes/123');
+  await page.keyboard.press('Escape');
+  assert.ok(calls.length-beforeDraw<=people.length);
   await main.getByLabel('Lista de atores').selectOption('42');
   await widths('lista-longa');
   await click('Adicionar atores');
@@ -168,7 +242,7 @@ try {
   await click('Excluir lista');
   await btn(dialog,'Excluir').click();
   await expect(page).toHaveURL(/atores\/41/);
-  await click('Explorar catálogo');
+  await click('Buscar atores');
   const count=calls.length;
   await main.getByLabel('Buscar atores no catálogo').fill('Laura');
   await click('Buscar');

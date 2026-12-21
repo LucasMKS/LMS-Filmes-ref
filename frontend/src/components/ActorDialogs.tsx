@@ -1,11 +1,8 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Check, Dices, Plus, Search, Star, X } from 'lucide-react';
-import { Link } from 'react-router-dom';
+import { Check, Plus, Search, X } from 'lucide-react';
 import { actorApi, actorListApi } from '../services/api';
 import type { ActorList, TmdbPerson } from '../types';
-import type { AggregatedMediaItem } from '../utils/actorLibrary';
-import { calendarYear } from '../utils/calendar';
 import { POPULAR_SUGGESTIONS } from '../utils/actorSuggestions';
 import { Modal } from './Modal';
 import { CatalogImage } from './CatalogImage';
@@ -103,33 +100,6 @@ export default function ActorDialogs({action,list,save,close}:Props){
           </div>
         </form>}
       {error&&<p role="alert">{error}</p>}
-    </div>
-  </Modal>;
-}
-
-export function DrawTitle({items,close}:{items:AggregatedMediaItem[];close:()=>void}){
-  const [index,choose]=useState(()=>Math.floor(Math.random()*items.length));
-  const item=items[index];
-  if(!item)return null;
-  const series=item.media_type==='tv';
-  return <Modal title="Sorteio" close={close} className="ac-modal">
-    <div>
-      <div className="lm-dialog-head"><h2>Sorteio</h2><button onClick={close} aria-label="Fechar sorteio"><X size={19}/></button></div>
-      <div className="ac-draw">
-        <CatalogImage alt="" src={item.poster_path?'https://image.tmdb.org/t/p/w342'+item.poster_path:''}/>
-        <div>
-          <span>{series?'Série':'Filme'} · {calendarYear(item.release_date||item.first_air_date)} <Star size={14}/> {item.vote_average?.toFixed(1)}</span>
-          <h3>{item.title||item.name}</h3>
-          <p>{item.matchedActors.map(a=>a.name+(a.character?' ('+a.character+')':'')).join(', ')}</p>
-        </div>
-      </div>
-      {item.overview&&<p className="ac-summary">{item.overview}</p>}
-      <div className="ac-end">
-        <button disabled={items.length<2} onClick={()=>choose((index+1+Math.floor(Math.random()*(items.length-1)))%items.length)}>
-          <Dices size={17}/>Sortear outro
-        </button>
-        <Link className="lm-primary" to={(series?'/series/':'/filmes/')+item.id}>Ver detalhes</Link>
-      </div>
     </div>
   </Modal>;
 }

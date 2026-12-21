@@ -1,11 +1,26 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 import { Download, WifiOff, X } from 'lucide-react';
+import { display, standalone } from '../utils/appLaunch';
 import { useAppUpdate } from '../hooks/useAppUpdate';
 import { Modal } from './Modal';
 
 type InstallPrompt = Event & { prompt: () => Promise<unknown> };
 const Install = createContext<(() => void) | undefined>(undefined);
-const display = window.matchMedia('(display-mode: standalone)');
+const Device = createContext<{
+  version:ReturnType<typeof useAppUpdate>; offline:boolean; installed:boolean;
+  editing:boolean; setEditing:(value:boolean)=>void;
+}|null>(null);
+
+export const useDevice=()=>useContext(Device);
+
+export function useProtectPreferences(changed:boolean){
+  const setEditing=useDevice()?.setEditing;
+  useEffect(()=>{
+    if(!changed)return;
+    setEditing?.(true);
+    return ()=>setEditing?.(false);
+  },[changed,setEditing]);
+}
 const enabled = import.meta.env.PROD && window.isSecureContext;
 let pending: InstallPrompt | undefined;
 
@@ -47,8 +62,8 @@ function InstallHelp({ close }: { close: () => void }) {
 export function PwaProvider({ children }: { children: ReactNode }) {
   const version=useAppUpdate(enabled);
   const [help, setHelp] = useState(false);
-  const [installed, setInstalled] = useState(() => display.matches ||
-    !!(navigator as Navigator & { standalone?:boolean }).standalone);
+  const [installed, setInstalled] = useState(standalone);
+  const [editing,setEditing]=useState(false);
   const [offline, setOffline] = useState(!navigator.onLine);
   useEffect(() => {
     const update = () => setOffline(!navigator.onLine);
@@ -82,8 +97,8 @@ export function PwaProvider({ children }: { children: ReactNode }) {
     {offline && <p role="status" className="lm-offline">
       <WifiOff size={17} aria-hidden="true"/>Sem conexão. Reconecte-se para salvar alterações.
     </p>}
-    {children}
-    {version.available&&!offline&&<aside className="lm-version" aria-label="Atualização do aplicativo">
+    <Device.Provider value={enabled?{version,installed,editing,setEditing,offline}:null}>{children}</Device.Provider>
+    {version.notify&&!offline&&!editing&&<aside className="lm-version" aria-label="Atualização do aplicativo">
       <p role="status">Nova versão disponível</p>
       <button disabled={version.applying} onClick={version.defer}>Depois</button>
       <button disabled={version.applying} className="lm-primary" onClick={version.apply}>

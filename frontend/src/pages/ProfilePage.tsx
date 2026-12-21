@@ -1,7 +1,9 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowUpRight, Bookmark, ChartColumn, Check, ChevronDown, Clapperboard, EyeOff, Heart, History,
-  Layers, MonitorPlay, RotateCcw, Settings2, Sparkles, Star, Tags, Users, X, Zap } from 'lucide-react';
+  Layers, MonitorPlay, RefreshCw, RotateCcw, Settings2, Smartphone, Sparkles, Star, Tags, Users, X, Zap } from 'lucide-react';
+import { useDevice, useProtectPreferences, InstallButton } from '../components/Pwa';
+import { destinations, launchPage, saveLaunchPage } from '../utils/appLaunch';
 import { useAuthStore } from '../store/useAuthStore';
 import { defaults, useProfile, type Settings } from '../hooks/useProfile';
 import { genres } from '../utils/genres';
@@ -38,6 +40,7 @@ function Preferences(){
   const busy=status==='saving';
   const changed=switches.some(([key])=>settings[key]!==values[key])||
     hidden.length!==settings.hiddenGenres.length||hidden.some(id=>!settings.hiddenGenres.includes(id));
+  useProtectPreferences(changed||busy);
   function update(patch:Partial<Settings>){
     edit({...values,...patch});
     report(undefined);
@@ -93,6 +96,52 @@ function Preferences(){
   </section>;
 }
 
+function DeviceSettings({owner}:{owner:number}){
+  const app=useDevice();
+  const [page,setPage]=useState(()=>launchPage(owner));
+  const [error,setError]=useState(false);
+  if(!app)return null;
+  const {version,installed,offline,editing}=app;
+  const checking=version.status==='checking';
+  const status=offline?'Sem conexão. Tente novamente quando estiver online.':
+    version.available&&editing?'Salve ou desfaça suas alterações antes de atualizar.':
+    version.status==='error'?'Não foi possível concluir. Tente novamente.':
+    version.available?'Uma nova versão está disponível.':
+    checking?'Procurando uma nova versão…':version.status==='current'?'Seu app está atualizado.':
+    'Você pode buscar uma nova versão a qualquer momento.';
+  function choose(path:string){
+    const saved=saveLaunchPage(owner,path);
+    setError(!saved);
+    if(saved)setPage(path);
+  }
+  return <section className="pf-card pf-device" aria-labelledby="device-heading">
+    <div className="pf-device-head">
+      <h2 id="device-heading"><Smartphone size={20}/>App neste dispositivo</h2>
+      {installed?<span><Check size={16}/>Instalado</span>:<InstallButton/>}
+    </div>
+    <div className="pf-device-body">
+      <div>
+        <label htmlFor="app-start">Tela inicial do app</label>
+        <p id="app-start-info">Ao abrir pelo ícone, com sua conta conectada.</p>
+        <select id="app-start" aria-describedby="app-start-info" value={page} onChange={e=>choose(e.target.value)}>
+          {destinations.map(([path,label])=><option key={path} value={path}>{label}</option>)}
+        </select>
+        {error&&<p role="alert">Não foi possível salvar neste dispositivo.</p>}
+      </div>
+      {version.supported&&<div>
+        <h3>Atualizações</h3>
+        <p role="status">{status}</p>
+        <button className={version.available?'lm-primary':'pf-check'}
+          disabled={offline||checking||version.applying||(editing&&version.available)}
+          onClick={version.available?version.apply:version.check}>
+          <RefreshCw size={16}/>{version.applying?'Atualizando…':version.available?'Atualizar agora':
+            checking?'Verificando…':'Verificar atualizações'}
+        </button>
+      </div>}
+    </div>
+  </section>;
+}
+
 export default function ProfilePage(){
   const user=useAuthStore(s=>s.user);
   const name=user?.name||user?.nickname||'Minha conta';
@@ -111,5 +160,6 @@ export default function ProfilePage(){
     <nav className="pf-card pf-library" aria-label="Minha biblioteca">
       <h2>Minha biblioteca</h2><Shortcuts links={library}/>
     </nav>
+    {user&&<DeviceSettings key={user.id} owner={user.id}/>}
   </div>;
 }

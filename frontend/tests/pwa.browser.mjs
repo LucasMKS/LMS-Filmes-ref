@@ -92,6 +92,29 @@ try {
   await expect(help).toHaveCount(0);
   await webSession(context,origin);
   await page.evaluate(()=>localStorage.setItem('user_data',JSON.stringify({id:7,name:'Teste',nickname:'Teste'})));
+  // A escolha vale somente para o app instalado e a conta que fez a alteração.
+  const device=page.getByRole('region',{name:'App neste dispositivo'});
+  const launch=device.getByLabel('Tela inicial do app');
+  const check=device.getByRole('button',{name:'Verificar atualizações'});
+  await page.goto(origin+'/perfil');
+  await expect(launch).toHaveValue('/');
+  await launch.selectOption('/watchlist?aba=acompanhando');
+  await page.reload();
+  await expect(launch).toHaveValue('/watchlist?aba=acompanhando');
+  await check.click();
+  await expect(device.getByRole('status')).toContainText('Seu app está atualizado');
+  await page.evaluate(()=>{
+    const write=Storage.prototype.setItem;
+    Storage.prototype.setItem=function(key,value){
+      if(key.startsWith('lms:app:inicio:'))throw new Error('Local indisponível');
+      write.call(this,key,value);
+    };
+  });
+  await launch.selectOption('/series');
+  await expect(device.getByRole('alert')).toBeVisible();
+  await expect(launch).toHaveValue('/watchlist?aba=acompanhando');
+  await page.goto(origin+'/');
+  await expect(page).toHaveURL(origin+'/');
   const target=origin+'/para-voce?tipo=series&nota=7';
   await page.goto(target);
   await page.getByRole('button',{name:'Menu da conta'}).click();
@@ -131,7 +154,10 @@ try {
   assert.equal(page.url(),target);
   await page.screenshot({path:'test-results/pwa-offline.png'});
   await checkCache();
-  await Promise.all([page.waitForEvent('load'),page.getByRole('link',{name:'Tentar novamente'}).click()]);
+  await page.evaluate(()=>window.offlineMarker=true);
+  await page.getByRole('link',{name:'Tentar novamente'}).click();
+  await expect(page.getByRole('status')).toContainText('Ainda sem acesso');
+  assert.equal(await page.evaluate(()=>window.offlineMarker),true);
   await expect(page.getByRole('heading',{name:'Você está sem conexão'})).toBeVisible();
   await context.setOffline(false);
   await expect(page.getByRole('heading',{name:'Para você'})).toBeVisible();
@@ -141,15 +167,27 @@ try {
 
   // Uma atualização pode ser adiada. Só a aba que aceitou deve recarregar.
   const other=await context.newPage();
-  await other.goto(target);
+  await other.goto(origin+'/perfil');
+  const second=other.getByRole('region',{name:'App neste dispositivo'});
+  const apply=second.getByRole('button',{name:'Atualizar agora'});
+  await expect(second).toBeVisible();
+  await other.waitForLoadState('networkidle');
   await other.evaluate(()=>window.beforeUpdate='preservado');
   await page.waitForFunction(()=>navigator.serviceWorker.controller);
   revision=release+'-test';
-  await page.evaluate(async()=>{const registration=await navigator.serviceWorker.ready;await registration.update();});
+  await second.getByRole('button',{name:'Verificar atualizações'}).click();
   const notice=page.getByRole('complementary',{name:'Atualização do aplicativo'});
   await expect(notice).toBeVisible();
   await expect(other.locator('.lm-version')).toBeVisible();
   await other.getByRole('button',{name:'Depois',exact:true}).click();
+  await expect(other.locator('.lm-version')).toHaveCount(0);
+  await expect(apply).toBeEnabled();
+  const toggle=other.getByRole('switch',{name:'Reduzir animações'});
+  await toggle.click();
+  await expect(apply).toBeDisabled();
+  await expect(second.getByRole('status')).toContainText('Salve ou desfaça');
+  await toggle.click();
+  await expect(apply).toBeEnabled();
   await expect(other.locator('.lm-version')).toHaveCount(0);
   await page.screenshot({path:'test-results/pwa-atualizar.png'});
   await Promise.all([page.waitForEvent('load'),notice.getByRole('button',{name:'Atualizar',exact:true}).click()]);
@@ -159,6 +197,19 @@ try {
   assert.equal(await other.evaluate(()=>window.beforeUpdate),'preservado');
   await checkCache();
   await other.close();
+  await page.goto(origin+'/perfil');
+  await expect(device).toBeVisible();
+  await context.setOffline(true);
+  await expect(check).toBeDisabled();
+  await expect(device.getByRole('status')).toContainText('Sem conexão');
+  await context.setOffline(false);
+  await expect(check).toBeEnabled();
+  for(const width of [320,390,740,768,1000,1440]){
+    await page.setViewportSize({width,height:850});
+    assert.ok(await device.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+    if(width===390||width===1440)await device.screenshot({path:'test-results/pwa-perfil'+width+'.png'});
+  }
+  await page.goto(target);
 
   await page.addInitScript(()=>Object.defineProperty(navigator,'userAgent',{value:'iPhone Safari'}));
   await page.setViewportSize({width:320,height:640});
@@ -172,6 +223,25 @@ try {
   await page.reload();
   await more.click();
   await expect(install).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await page.goto(origin+'/');
+  await expect(page).toHaveURL(origin+'/watchlist?aba=acompanhando');
+  await page.goto(origin+'/listas/atores');
+  await expect(page).toHaveURL(origin+'/listas/atores');
+  await page.goto(origin+'/?origem=link');
+  await expect(page).toHaveURL(origin+'/?origem=link');
+  await page.goto(origin+'/perfil');
+  await expect(device).toContainText('Instalado');
+  await expect(launch).toHaveValue('/watchlist?aba=acompanhando');
+  await page.evaluate(()=>localStorage.setItem('user_data',JSON.stringify({id:8,name:'Outra conta'})));
+  await page.goto(origin+'/');
+  await expect(page).toHaveURL(origin+'/');
+  await page.evaluate(()=>localStorage.setItem('lms:app:inicio:8','//example.invalid'));
+  await page.goto(origin+'/perfil');
+  await expect(launch).toHaveValue('/');
+  await page.goto(origin+'/');
+  await expect(page).toHaveURL(origin+'/');
+  await checkCache();
   assert.deepEqual(errors,[]);
   console.log('OK PWA, manifesto, ícones, instalação, atualização entre abas, reconexão e cache público');
 } finally { await context?.close(); await server.close(); }

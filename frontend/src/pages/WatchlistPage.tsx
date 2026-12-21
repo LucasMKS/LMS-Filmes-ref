@@ -13,7 +13,7 @@ import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { Link } from 'react-router-dom';
 import { watchlistApi } from '../services/api';
 import { WatchlistMovie, WatchlistSerie, MovieCard, SerieCard } from '../types';
-import { MediaCard } from '../components/MediaCard';
+import { MediaCard, PosterScore } from '../components/MediaCard';
 import { useUserRatingsStore } from '../store/useUserRatingsStore';
 import { useWatchlistStore } from '../store/useWatchlistStore';
 import { useActorMediaSearch } from '../hooks/useActorMediaSearch';
@@ -64,6 +64,7 @@ export const WatchlistPage: React.FC = () => {
     id: number;
     title: string;
     poster: string | null;
+    vote: number;
     type: 'movie' | 'serie';
   } | null>(null);
   const [rouletteType, setRouletteType] = useState<'all' | 'movie' | 'serie'>('all');
@@ -378,6 +379,7 @@ export const WatchlistPage: React.FC = () => {
           id: m.movieId,
           title: m.details.title,
           poster: m.details.poster_path || null,
+          vote: m.details.vote_average,
           type: 'movie' as const,
         })),
     [sortedMovies]
@@ -394,6 +396,7 @@ export const WatchlistPage: React.FC = () => {
           id: s.serieId,
           title: s.details.name,
           poster: s.details.poster_path || null,
+          vote: s.details.vote_average,
           type: 'serie' as const,
         })),
     [sortedSeries]
@@ -781,7 +784,10 @@ export const WatchlistPage: React.FC = () => {
             </div>
             <div className="lm-draw-stage" role="status" aria-live="polite">
               {randomItem ? <>
-                <CatalogImage src={randomItem.poster?'https://image.tmdb.org/t/p/w342'+randomItem.poster:''} alt=""/>
+                <div className="lm-poster">
+                  <CatalogImage src={randomItem.poster?'https://image.tmdb.org/t/p/w342'+randomItem.poster:''} alt=""/>
+                  <PosterScore vote={randomItem.vote}/>
+                </div>
                 <div><small>{randomItem.type==='movie'?'Filme':'Série'}</small>
                   <h3>{randomItem.title}</h3>
                   <Link className="lm-primary" to={(randomItem.type==='movie'?'/filmes/':'/series/')+randomItem.id}

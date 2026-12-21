@@ -1,6 +1,6 @@
 .ac-page { padding-block:24px 60px; color:var(--lm-text); font-size:14px }
 .ac-title,.ac-page header,.ac-row,.ac-back,.ac-switch,.ac-list-top,.ac-views,.ac-current label,.ac-faces,
-.ac-tags,.ac-link,.ac-button,.ac-search,.ac-extra,.ac-end,.ac-end button,.ac-chip,.ac-draw span,
+.ac-tags,.ac-link,.ac-button,.ac-search,.ac-extra,.ac-end,.ac-end button,.ac-chip,
 .ac-views button,.ac-menu button,.ac-find button,.ac-find span,.ac-genre-list button {
   display:flex; align-items:center; gap:9px
 }
@@ -12,7 +12,7 @@
 .ac-page header { justify-content:space-between; gap:14px; flex-wrap:wrap; margin:8px 0 24px }
 .ac-page h1 { font-size:clamp(30px,3vw,38px); line-height:1.1; letter-spacing:-.05em; font-weight:780 }
 .ac-switch { gap:4px; padding:4px; background:#171a22; border-radius:13px; border:1px solid var(--lm-line) }
-.ac-switch button { min-height:39px; border-radius:9px; padding:6px 17px; color:var(--lm-muted) }
+.ac-switch button { display:flex; justify-content:center; align-items:center; gap:6px; min-height:39px; border-radius:9px; padding:6px 17px; color:var(--lm-muted) }
 .ac-switch [aria-pressed=true] { color:var(--lm-gold); background:#383027 }
 .ac-list { background:radial-gradient(ellipse at top left,#282529,transparent 65%),#171a22; border:1px solid #30333d; border-radius:19px; padding:22px 24px 0; margin-bottom:22px }
 .ac-list-top { gap:12px }
@@ -69,7 +69,7 @@
 .ac-progress button { color:var(--lm-gold) }
 .ac-caption { font-weight:600; margin:22px 0 15px }
 .ac-empty { padding:50px 15px; text-align:center; background:#151820; border:1px dashed #3b4050; border-radius:18px; display:grid; justify-items:center; gap:13px }
-.ac-empty h2,.ac-draw h3 { font-size:21px; line-height:1.24; font-weight:720; letter-spacing:-.03em }
+.ac-empty h2 { font-size:21px; line-height:1.24; font-weight:720; letter-spacing:-.03em }
 .ac-empty>svg { color:var(--lm-gold) }
 .ac-empty p { color:var(--lm-muted); max-width:52ch }
 .ac-grid>div { min-width:0; content-visibility:auto; contain-intrinsic-block-size:auto 395px }
@@ -110,11 +110,6 @@
 .ac-find button strong { color:var(--lm-text) }
 .ac-find>button:hover { background:#ffffff08 }
 .ac-find span { font-size:13px; color:#7cebbb }
-.ac-draw { display:grid; grid-template-columns:30% 1fr; gap:16px; align-items:center }
-.ac-draw :is(img,.lm-missing) { width:100%; aspect-ratio:2/3; object-fit:cover; border-radius:12px }
-.ac-draw span { color:var(--lm-gold); font-size:14px }
-.ac-draw h3 { margin-block:8px }
-.ac-summary { max-height:9em; overflow:auto }
 @media(prefers-reduced-motion:no-preference) {
   .ac-chip,.ac-menu>div,.ac-extra { animation:lm-reveal 130ms ease-out }
   .ac-views button,.ac-chip { transition:border-color .14s,color .14s }
@@ -164,5 +159,15 @@
   .ac-button,.ac-search input::placeholder { font-size:13px }
   .ac-extra .ac-button { padding:6px; font-size:12px; gap:4px }
   .ac-row .ac-button { padding:8px }
-  .ac-draw { grid-template-columns:26% 1fr; gap:10px }
+
+}
+
+.ac-views .ac-dice { background:#342c20; border:1px solid #654c26; padding:0 14px; gap:0;
+  min-height:40px; margin-block:6px; border-radius:11px }
+.ac-dice svg { margin-right:7px }
+.ac-dice span { white-space:pre }
+.ac-views .ac-dice:hover { background:#483a25; border-color:var(--lm-gold) }
+@media(max-width:540px) {
+  .ac-dice span { display:none }
+  .ac-views .ac-dice { padding:0 10px }
 }

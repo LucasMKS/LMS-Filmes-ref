@@ -7,6 +7,14 @@ import { useWatchlistStore } from '../store/useWatchlistStore';
 import { isMediaReleased } from '../utils/mediaFilters';
 import { toast } from 'sonner';
 
+export function PosterScore({vote}:{vote?:number}) {
+  const value=Number(vote);
+  if (!Number.isFinite(value) || value<=0) return null;
+  return <span title="Nota do TMDB" className="lm-score lm-community">
+    <Users size={14} aria-hidden="true"/><span className="sr-only">TMDB </span>{value.toFixed(1)}
+  </span>;
+}
+
 interface MediaCardProps {
   id: number;
   title: string;
@@ -67,7 +75,7 @@ export const MediaCard = React.memo(function MediaCard({
               sizes="auto, (max-width: 539px) 45vw, (max-width: 800px) 30vw, (max-width: 980px) 23vw, (max-width: 1180px) 18vw, 205px"
               loading="lazy" decoding="async" onError={()=>setFailedPoster(posterSrc)} /> :
             <div className="lm-art" aria-hidden="true">{type==='movie'?<Film size={36}/>:<Tv size={36}/>}</div>}
-          {voteAverage>0 && <span title="Nota do TMDB" className="lm-score lm-community"><Users size={14}/><span className="sr-only">TMDB </span>{Number(voteAverage).toFixed(1)}</span>}
+          <PosterScore vote={voteAverage}/>
           {showType && <span className="lm-card-type">{typeLabel}</span>}
         </div>
         <h3>{title}</h3>

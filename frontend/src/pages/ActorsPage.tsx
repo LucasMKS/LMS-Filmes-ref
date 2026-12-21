@@ -20,7 +20,7 @@ import { LoadMore } from '../components/LoadMore';
 import './actors.css';
 
 const Dialogs=lazy(()=>import('../components/ActorDialogs'));
-const Draw=lazy(()=>import('../components/ActorDialogs').then(m=>({default:m.DrawTitle})));
+const Draw=lazy(()=>import('../components/ActorDraw'));
 const photo=(path?:string|null)=>path?'https://image.tmdb.org/t/p/w185'+path:'';
 const empty:ActorList[]=[];
 
@@ -103,7 +103,7 @@ export function ActorsPage(){
   const owner=useAuthStore(s=>s.user?.id);
   const {movieRatings,serieRatings}=useUserRatingsStore();
   const client=useQueryClient();
-  const {settings,allows}=useProfile();
+  const {settings,allows,loading:readingProfile}=useProfile();
   const filters=useMemo(()=>{
     const parsed=readActorFilters(params);
     if(!params.has('ocultar'))parsed.hideRated=settings.hideRated;
@@ -140,9 +140,10 @@ export function ActorsPage(){
       id:Number(a.actorId),name:a.name||'Ator #'+a.actorId,profile_path:a.profilePath||null,
       known_for_department:a.department
     })),[list?.items]);
-  const credits=useActorCredits(members,!explore&&String(list?.id)===id&&(!actors||actorSortBy==='credits-desc'));
-  const titles=useMemo(()=>explore||actors?[]:aggregate(members,credits.credits).filter(allows),[members,credits.credits,explore,actors,allows]);
-  const results=useMemo(()=>filterTitles(titles,filters,movieRatings,serieRatings),[titles,filters,movieRatings,serieRatings]);
+  const credits=useActorCredits(members,!explore&&String(list?.id)===id&&(!actors||draw||actorSortBy==='credits-desc'));
+  const needTitles=!explore&&(!actors||draw);
+  const titles=useMemo(()=>needTitles?aggregate(members,credits.credits).filter(allows):[],[members,credits.credits,needTitles,allows]);
+  const results=useMemo(()=>actors?[]:filterTitles(titles,filters,movieRatings,serieRatings),[actors,titles,filters,movieRatings,serieRatings]);
   const people=useMemo(()=>{
     const text=normalize(simpleActorSearch);
     const sorted=members.filter(m=>normalize(m.name).includes(text));
@@ -199,7 +200,7 @@ export function ActorsPage(){
       </div>
       <div className="ac-switch">
         <button aria-pressed={!explore} onClick={()=>update({vista:'',q:''},false)}>Minhas listas</button>
-        <button aria-pressed={explore} onClick={()=>update({vista:'explorar'},false)}>Explorar catálogo</button>
+        <button aria-pressed={explore} onClick={()=>update({vista:'explorar'},false)}><Search size={15} aria-hidden="true"/>Buscar atores</button>
       </div>
     </header>
     {explore?<Explore query={params.get('q')?.slice(0,100)||''} search={q=>update({vista:'explorar',q},false)}/>:
@@ -233,8 +234,8 @@ export function ActorsPage(){
          <div className="ac-views">
            <button aria-pressed={!actors} onClick={()=>update({modo:''})}><Film size={17}/>Produções</button>
            <button aria-pressed={actors} onClick={()=>update({modo:'atores'})}><Users size={17}/>Atores</button>
-           {!actors&&!!results.length&&<button className="ac-link" onClick={()=>setDraw(true)} disabled={!!credits.pending}>
-             <Dices size={17}/>Sortear</button>}
+           {members.length>0&&<button className="ac-link ac-dice" aria-label="Sortear título" aria-haspopup="dialog" disabled={readingProfile} onClick={()=>setDraw(true)}>
+             <Dices size={17}/>Sortear<span> título</span></button>}
          </div>
        </section>
        {!!credits.pending&&<p className="ac-progress" role="status">Carregando filmografias · {members.length-credits.pending} de {members.length}</p>}
@@ -243,7 +244,7 @@ export function ActorsPage(){
        </p>}
        {!members.length?<div className="ac-empty"><h2>Esta lista está vazia</h2>
          <p>Adicione atores para ver a filmografia e descobrir títulos em comum.</p>
-         <button className="ac-button" onClick={()=>open('add')}><Search size={17}/>Buscar atores</button>
+         <button className="ac-button" onClick={()=>open('add')}><Search size={17}/>Escolher atores</button>
        </div>:actors?<>
          <div className="ac-row">
            <label className="ac-search"><Search size={17}/><input type="search" aria-label="Buscar na lista" placeholder="Buscar na lista"
@@ -279,7 +280,9 @@ export function ActorsPage(){
      </>}
     <Suspense fallback={null}>
       {dialog&&<Dialogs action={dialog} list={list} close={()=>open(undefined)} save={save}/>}
-      {draw&&<Draw items={results} close={()=>setDraw(false)}/>}
+      {draw&&list&&<Draw key={list.id} items={titles} members={members} filters={actors?undefined:filters}
+          hideRated={settings.hideRated} loading={readingProfile||!!credits.pending}
+          failed={credits.failed} retry={credits.retry} close={()=>setDraw(false)}/>}
     </Suspense>
   </div>;
 }

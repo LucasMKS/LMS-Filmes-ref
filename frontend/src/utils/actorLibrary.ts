@@ -183,9 +183,9 @@ export function aggregate(selectedActors:TmdbPerson[],actorCreditsMap:Record<num
     return all;
 }
 
-export function filterTitles(aggregatedMedia:AggregatedMediaItem[],filters:ActorFilters,
+export function matchingTitles(aggregatedMedia:AggregatedMediaItem[],filters:ActorFilters,
   movieRatings:Record<number,unknown>,serieRatings:Record<number,unknown>) {
-    const {mediaTypeFilter,minRating,releaseFilter,hideRated,titleFilter,activeTab,mediaSortBy}=filters;
+    const {mediaTypeFilter,minRating,releaseFilter,hideRated,titleFilter,activeTab}=filters;
     let result = aggregatedMedia;
 
     if (mediaTypeFilter !== 'all') {
@@ -219,12 +219,20 @@ export function filterTitles(aggregatedMedia:AggregatedMediaItem[],filters:Actor
       result=result.filter(item=>normalize(item.title||item.name||'').includes(q) ||
         item.matchedActors.some(a=>normalize(a.name).includes(q)||normalize(a.character).includes(q)));
     }
-    let copy = [...result];
+
     if (activeTab === 'crossover') {
-      copy = copy.filter((m) => m.matchedActors.length >= 2);
+      result = result.filter((m) => m.matchedActors.length >= 2);
     } else if (activeTab === 'gems') {
-      copy = copy.filter((m) => (m.vote_average || 0) >= 6.8 && (m.vote_count || 0) >= 15 && (m.vote_count || 0) <= 3000);
+      result = result.filter((m) => (m.vote_average || 0) >= 6.8 && (m.vote_count || 0) >= 15 && (m.vote_count || 0) <= 3000);
     }
+
+    return result;
+}
+
+export function filterTitles(aggregatedMedia:AggregatedMediaItem[],filters:ActorFilters,
+  movieRatings:Record<number,unknown>,serieRatings:Record<number,unknown>) {
+    const {activeTab,mediaSortBy}=filters;
+    const copy = [...matchingTitles(aggregatedMedia,filters,movieRatings,serieRatings)];
 
     if (mediaSortBy !== 'default') {
       copy.sort((a, b) => {

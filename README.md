@@ -139,15 +139,18 @@ Abra **Para você** nos catálogos de filmes e séries, no menu da conta ou em *
 Use **Instalar app** no menu da conta ou em **Mais** no celular. Visitantes pelo computador encontram a opção no rodapé. Se o navegador não oferecer a instalação direta, a tela mostra instruções. No [Safari do iPhone](https://support.apple.com/pt-br/guide/iphone/iph42ab2f3a7/ios), use **Compartilhar → Adicionar à Tela de Início**.
 
 - O [manifesto](frontend/public/app.webmanifest) abre o catálogo em janela própria e oferece atalhos para **Para você**, **Watchlist**, **Séries** e **Atores** em dispositivos compatíveis. Para testar, use o build de produção em HTTPS ou localhost. O servidor de desenvolvimento não registra o service worker. Consulte os [requisitos de instalação da MDN](https://developer.mozilla.org/en-US/docs/Web/Progressive_web_apps/Guides/Making_PWAs_installable).
-- O [service worker](frontend/sw.js) guarda apenas a [tela de reconexão](frontend/public/offline.html) e o [script de tentativa](frontend/public/offline.js). Ao detectar a volta da conexão, a tela verifica o acesso ao site e tenta reabrir a URL original. Há também um botão **Tentar novamente**. O catálogo e a biblioteca exigem internet. Alterações offline não entram em fila.
-- O Vite calcula a versão automaticamente a partir do build. Se surgir uma atualização com o aplicativo aberto, **Atualizar** recarrega apenas a aba que aceitou. **Depois** fecha o aviso. A ativação preserva caches de outros aplicativos.
+- Em **Perfil → App neste dispositivo**, escolha a tela inicial do aplicativo instalado. A escolha fica salva neste navegador por conta. A abertura pela raiz em modo instalado usa essa escolha quando há uma sessão. Um link específico, um atalho, uma recarga ou a navegação no site mantêm o destino original.
+- O [service worker](frontend/sw.js) guarda apenas a [tela de reconexão](frontend/public/offline.html) e o [script de tentativa](frontend/public/offline.js). Ao detectar a volta da conexão, a tela verifica o acesso ao site e tenta reabrir a URL original. O botão **Tentar novamente** testa a conexão e informa se o site continua indisponível, preservando a URL e os filtros. As tentativas automáticas são limitadas e pausam em segundo plano. O catálogo e a biblioteca exigem internet. Alterações offline não entram em fila.
+- O Vite calcula a versão automaticamente a partir do build. Se surgir uma atualização com o aplicativo aberto, **Atualizar** recarrega apenas a aba que aceitou. **Depois** fecha o aviso. Use **Perfil → App neste dispositivo** para verificar atualizações ou aplicar a versão adiada. Enquanto houver preferências em edição, salve ou desfaça as mudanças antes de atualizar. A ativação preserva caches de outros aplicativos.
 
 ## Atores e filmografias
 
 Em **Atores → Minhas listas**, use o nome da lista para trocar ou criar uma lista. **Adicionar atores** permite incluir várias pessoas sem reabrir a busca. O menu **…** reúne as ações de edição, limpeza e exclusão. A aba **Atores** permite buscar, ordenar, copiar nomes e desfazer uma remoção individual.
 
 - **Produções** busca por título, pessoa ou personagem. Em **Categorias**, inclua um ou mais gêneros e exclua os que quiser evitar. Basta corresponder a um dos incluídos. As exclusões têm prioridade. Remova uma tag no **×** ou use **Limpar filtros**. A filmografia individual mostra apenas gêneros presentes no tipo de mídia selecionado.
-- A URL conserva a lista, a aba, as buscas e os filtros após recarregar. A rota de listas exige autenticação e a conta só tem acesso às próprias listas. **Explorar catálogo** pesquisa pessoas no TMDB sem baixar as filmografias da lista.
+- A URL conserva a lista, a aba, as buscas e os filtros após recarregar. A rota de listas exige autenticação e a conta só tem acesso às próprias listas. **Buscar atores** pesquisa pessoas no TMDB sem baixar as filmografias da lista.
+- **Sortear título** está disponível tanto em **Produções** quanto em **Atores**. Em Produções, o sorteio começa com os filtros da página. Em Atores, considera a lista inteira e as preferências de perfil. Sem atores marcados, participa toda a lista. Com dois ou mais, escolha **Qualquer um** ou **Todos juntos**. Ao incluir categorias, basta que o título pertença a uma delas.
+- O sorteio usa a filmografia completa disponível e mostra quantos títulos atendem à combinação. **Sortear outro** evita repetições até esgotar as opções. **Editar filtros** recupera a seleção. As escolhas feitas na janela valem apenas para esse sorteio e preservam a URL da lista.
 - As filmografias são consultadas em grupos de até três pessoas, com reaproveitamento temporário de créditos públicos. Uma falha parcial permite tentar novamente sem perder os resultados carregados.
 - Nos catálogos de filmes e séries, o destaque se recolhe ao filtrar e reaparece ao limpar. A transição respeita a preferência de movimento reduzido do dispositivo.
 
@@ -180,7 +183,7 @@ Acesse `/historico` por **Perfil → Histórico** ou por **Ver histórico** no p
 
 ## Biblioteca e notificações
 
-Na watchlist e nos favoritos, **Todos** permite escolher entre **Grade única** e **Separar por tipo**. A grade única ordena filmes e séries juntos e identifica o tipo na capa. A nota do TMDB só aparece quando é positiva. A nota pessoal continua junto do ano.
+Na watchlist e nos favoritos, **Todos** permite escolher entre **Grade única** e **Separar por tipo**. A grade única ordena filmes e séries juntos e identifica o tipo na capa. A nota positiva do TMDB aparece no canto superior esquerdo da capa, inclusive na roleta da watchlist. A nota pessoal continua junto do ano.
 
 Os filtros da watchlist, dos favoritos, das avaliações, de Minhas listas e do conteúdo de cada lista ficam na URL. Recarregar a página mantém a seleção. A busca da biblioteca usa `q`, a ordenação usa `ordem` e a nota mínima do TMDB usa `tmdb`. O texto da busca fica visível em links compartilhados.
 
@@ -212,7 +215,7 @@ Com `LMS_BROWSER_TESTS=true`, o Maven também abre a interface compilada no nave
 
 O fluxo do GitHub Actions executa as suítes das duas partes antes de publicar imagens, mesmo quando só uma delas mudou. As suítes de navegador usam Chromium no CI.
 
-Os testes de navegador usam o build local e dados simulados. Os testes de recomendações verificam a separação por conta e tipo, diversidade, preferências, filtros, rolagem, falhas parciais e armazenamento bloqueado. A suíte do PWA usa um perfil temporário do Chrome, verifica o manifesto, o cache, a reconexão e a atualização entre abas sem instalar o aplicativo. A suíte de atores cobre filtros, perfis, edição de listas e recuperação de falhas parciais. A suíte do catálogo aplica a política de conteúdo do Nginx ao servidor de testes e verifica o carregamento de imagens e do trailer simulado.
+Os testes de navegador usam o build local e dados simulados. Os testes de recomendações verificam a separação por conta e tipo, diversidade, preferências, filtros, rolagem, falhas parciais e armazenamento bloqueado. A suíte do PWA usa um perfil temporário do Chrome, verifica o manifesto, o cache, a reconexão e a atualização entre abas sem instalar o aplicativo. A suíte de atores cobre filtros, perfis, edição de listas, sorteio por elenco e categoria e recuperação de falhas parciais. A suíte do catálogo aplica a política de conteúdo do Nginx ao servidor de testes e verifica o carregamento de imagens e do trailer simulado.
 
 ---
 
