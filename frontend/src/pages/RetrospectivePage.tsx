@@ -71,17 +71,23 @@ function ratingLabel(item:RetrospectiveTitle) {
   return item.type==='movie'?'Filme':'Série';
 }
 
+function localRankTitle(item:RankedItem) {
+  const title=item.title?.trim();
+  // O catálogo antigo pode ter "Item 123" mesmo com capa. Só descarte se o ID for o do próprio título.
+  const placeholderId=title?.match(/^(?:item|filme|s[ée]rie)\s+#?(\d+)$/i)?.[1];
+  return placeholderId===String(item.id)?undefined:title;
+}
+
 function RankedCards({items}:{items:RankedItem[]}) {
   // Só busca detalhes da categoria aberta, uma vez por temporada, mesmo com vários episódios.
   const seasons=new Map<string,{id:number;season:number}>();
   const rows=items.map(item=>{
     const type='type' in item && item.type==='movie'?'movie':'serie';
     const fallback=(type==='movie'?'Filme':'Série')+' #'+item.id;
-    const title=item.title?.trim();
     const season='season' in item?item.season:null;
     const key=item.id+'-'+season;
     if (season!=null) seasons.set(key,{id:Number(item.id),season});
-    return {item,type,fallback,title:title===fallback?undefined:title,poster:item.posterPath?.trim(),key};
+    return {item,type,fallback,title:localRankTitle(item),poster:item.posterPath?.trim(),key};
   });
   const keys=[...seasons.keys()];
   const details=useQueries({queries:[...seasons.values()].map(({id,season})=>({
@@ -93,13 +99,14 @@ function RankedCards({items}:{items:RankedItem[]}) {
   const {data:cards,isLoading}=useCatalogCards(missing);
   return <ol className="yr-rank" aria-busy={isLoading}>
     {rows.map(({item,type,fallback,title:localTitle,poster,key},i)=>{
-      const card=type==='movie'?cards?.movies[item.id]:cards?.series[item.id];
-      const name=card&&('title' in card?card.title:card.name);
+      const movie=type==='movie'?cards?.movies[item.id]:undefined;
+      const serie=type==='serie'?cards?.series[item.id]:undefined;
+      const name=movie?.title||serie?.name;
       const title=localTitle||name?.trim()||(isLoading?'Carregando…':fallback);
       const season='season' in item && item.season!=null?details[keys.indexOf(key)]?.data:undefined;
       const episode='episode' in item && item.episode!=null
         ?season?.episodes?.find(e=>e.episode_number===item.episode)?.name?.trim():undefined;
-      const posterPath=season?.poster_path||poster||card?.poster_path;
+      const posterPath=season?.poster_path||poster||movie?.poster_path||serie?.poster_path;
       const path=rankLink(item);
       return <li key={path}>
         <Link to={path}>

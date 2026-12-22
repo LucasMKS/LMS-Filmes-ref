@@ -3,7 +3,7 @@ import {readFileSync} from 'node:fs';
 
 export async function checkRetrospective({page,expect,origin,requests,titles}) {
   const report={
-    year:2025,years:[2025,2024,2023,2022],movies:126,series:24,watched:327,movieReplays:9,
+    year:2025,years:[2025,2024,2023,2022,2021],movies:126,series:24,watched:327,movieReplays:9,
     estimatedMinutes:30915,averageRating:8.2,activeDays:154,longestStreak:12,streakStart:'2025-05-29',
     months:[32,25,41,38,44,62,70,29,24,39,41,32].map((activities,i)=>({month:i+1,activities,activeDays:i===6?22:12})),
     bestRated:titles.slice(0,3).map((title,i)=>({id:String(i+1),type:i===1?'serie':'movie',title,posterPath:'/'+i+'.jpg',rating:[10,9.7,9.2][i]})),
@@ -13,6 +13,14 @@ export async function checkRetrospective({page,expect,origin,requests,titles}) {
   };
   const empty={...report,activeDays:0,bestRated:[],mostWatched:[],averageRating:null,years:[]};
   const series=report.bestRated[1];
+  const legacySeries=[
+    {...series,id:'245927',title:'Item 245927'},
+    {...series,id:'71',title:'Item 47'},
+    {...series,id:'72',title:'Série de inverno'},
+  ];
+  await page.route(/\/api\/series\/(245927|71|72)\/season\/1$/,route=>route.fulfill({
+    json:{episodes:[{episode_number:1,name:'Estreia'}]},
+  }));
   const topRated=[
     ...report.bestRated, {id:'4',type:'movie',title:titles[3],posterPath:'/3.jpg',rating:9},
     {...series,type:'season',season:2,rating:9.8},
@@ -41,6 +49,7 @@ export async function checkRetrospective({page,expect,origin,requests,titles}) {
       64203:{id:64203,title:'Filme com mesmo ID',poster_path:'/2-filme.jpg'},
     }:{
       2:{id:2,name:titles[1],poster_path:'/1.jpg',genre_ids:[16]},
+      245927:{id:245927,name:'Paradise',poster_path:'/4-remote.jpg'},
       7:{id:7,name:longTitle,poster_path:'/3.jpg'},
       64203:{id:64203,name:'MasterChef Brasil',poster_path:'/dUGrZEqNoI5sfXwkkBdlDqTKsGo.jpg'},
       8:{id:8,name:'Título remoto',poster_path:'/5.jpg'},
@@ -66,6 +75,11 @@ export async function checkRetrospective({page,expect,origin,requests,titles}) {
         bestRated:[{id:'64203',type:'movie',title:null,posterPath:null,rating:10}]}:
       year==='2022'?{...empty,year:2022,years:report.years,activeDays:1,movies:0,series:0,watched:0,estimatedMinutes:0,
         topRated:[{...series,type:'episode',season:0,episode:1,rating:9}]}:
+      year==='2021'?{...report,year:2021,bestRated:legacySeries,
+        mostWatched:[{id:'245927',title:'Item #245927',posterPath:'/1.jpg',episodes:4}],topRated:[
+        ...legacySeries,{...legacySeries[0],type:'season',season:1,title:'Série 245927'},
+        ...legacySeries.map(item=>({...item,type:'episode',season:1,episode:1})),
+      ]}:
       year==='2020'?{...empty,year:2020,years:report.years}:{...report,topRated};
     return route.fulfill({json});
   });
@@ -209,6 +223,21 @@ export async function checkRetrospective({page,expect,origin,requests,titles}) {
   await expect(main.locator('.yr-category')).toHaveText('Episódios');
   await expect(ranks).toContainText('Especial · E1');
   await expect(ranks).toHaveAttribute('href','/series/2/season/0#episodio-1');
+  // Um nome provisório com capa não deve esconder o título real nem afetar as demais séries.
+  const beforeLegacy=batches.length;
+  await year.selectOption('2021');
+  await button('Notas').click();
+  const names=['Paradise','Item 47','Série de inverno'];
+  await expect(ranks.locator('strong')).toHaveText(names);
+  await expect(ranks.first().locator('img')).toHaveAttribute('src',/\/1\.jpg$/);
+  await tab('Temporadas').click();
+  await expect(ranks.locator('strong')).toHaveText('Paradise');
+  await tab('Episódios').click();
+  await expect(ranks.locator('em')).toHaveText(names);
+  await expect(ranks.first()).toHaveAttribute('href','/series/245927/season/1#episodio-1');
+  await button('Séries').click();
+  await expect(ranks.locator('strong')).toHaveText('Paradise');
+  assert.deepEqual(batches.slice(beforeLegacy),[['series','card','245927']]);
   await page.goto(origin+'/retrospectiva?ano=2020');
   await main.getByRole('link',{name:'Ver 2025'}).click();
   await expect(year).toHaveValue('2025');
