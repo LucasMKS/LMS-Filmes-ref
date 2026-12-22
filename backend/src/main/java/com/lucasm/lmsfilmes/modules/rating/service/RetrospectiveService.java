@@ -35,14 +35,13 @@ public class RetrospectiveService {
             """.formatted(HistoryService.YEAR_EVENTS);
 
     private static final String BEST = """
-            select r.kind, r.media_id, r.score, coalesce(m.title, s.title) as title,
+            select r.kind, r.media_id, r.score, r.season_no, r.episode_no, coalesce(m.title, s.title) as title,
                    coalesce(m.poster_path, s.poster_path) as poster
-            from (select * from (%s) events where kind in ('movie','serie')
-                  order by score desc, event_at desc, kind, media_id limit 3) r
+            from (%s) r
             left join movies m on r.kind='movie' and m.movie_id=r.media_id
-            left join series s on r.kind='serie' and s.serie_id=r.media_id
-            order by r.score desc, r.event_at desc, r.kind, r.media_id
-            """.formatted(HistoryService.YEAR_EVENTS);
+            left join series s on r.kind<>'movie' and s.serie_id=r.media_id
+            order by r.score desc, r.event_at desc, r.kind, r.media_id, r.season_no, r.episode_no, r.id desc
+            """.formatted(HistoryService.YEAR_TOP_RATINGS);
 
     private static final String SHOWS = """
             select w.serie_id, s.title, s.poster_path, w.episodes
@@ -93,15 +92,20 @@ public class RetrospectiveService {
             previous = day.date;
         }
         var months = IntStream.range(0,12).mapToObj(i -> new Month(i+1,events[i],dates[i])).toList();
-        List<Title> best = films+series == 0 ? List.of() : db.query(BEST,args,(rs,n) -> new Title(
-                rs.getString("kind"),rs.getString("media_id"),rs.getString("title"),
-                rs.getString("poster"),rs.getDouble("score")));
+        boolean hasRatings = days.stream().anyMatch(day -> day.activities > day.watched);
+        List<Title> topRated = !hasRatings ? List.of() : db.query(BEST, args, (rs,n) -> new Title(
+                rs.getString("kind"), rs.getString("media_id"), rs.getString("title"),
+                rs.getString("poster"), rs.getDouble("score"), rs.getObject("season_no", Integer.class),
+                rs.getObject("episode_no", Integer.class)));
+        // Mantém o ranking misto para versões anteriores do app.
+        var best = topRated.stream().filter(item -> item.type().equals("movie") || item.type().equals("serie"))
+                .limit(3).toList();
         List<Show> shows = episodes == 0 ? List.of() : db.query(SHOWS,args,(rs,n) -> new Show(
                 rs.getString("serie_id"),rs.getString("title"),rs.getString("poster_path"),rs.getLong("episodes")));
         return new RetrospectiveDTO(year, years, films, series, episodes, replays,
                 DashboardService.estimatedMinutes(films+replays, episodes),
                 films+series == 0 ? null : DashboardService.mean(scores, films+series),
-                days.size(), longest, streakStart, months, best, shows);
+                days.size(), longest, streakStart, months, best, shows, topRated);
     }
 
     private record Day(LocalDate date, long activities, long movies, long series, long watched, long replays, double score) {}

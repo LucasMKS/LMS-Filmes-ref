@@ -3,7 +3,7 @@ import {readFileSync} from 'node:fs';
 
 export async function checkRetrospective({page,expect,origin,requests,titles}) {
   const report={
-    year:2025,years:[2025,2024,2023],movies:126,series:24,watched:327,movieReplays:9,
+    year:2025,years:[2025,2024,2023,2022],movies:126,series:24,watched:327,movieReplays:9,
     estimatedMinutes:30915,averageRating:8.2,activeDays:154,longestStreak:12,streakStart:'2025-05-29',
     months:[32,25,41,38,44,62,70,29,24,39,41,32].map((activities,i)=>({month:i+1,activities,activeDays:i===6?22:12})),
     bestRated:titles.slice(0,3).map((title,i)=>({id:String(i+1),type:i===1?'serie':'movie',title,posterPath:'/'+i+'.jpg',rating:[10,9.7,9.2][i]})),
@@ -12,6 +12,23 @@ export async function checkRetrospective({page,expect,origin,requests,titles}) {
       {id:'64203',title:null,posterPath:null,episodes:41}],
   };
   const empty={...report,activeDays:0,bestRated:[],mostWatched:[],averageRating:null,years:[]};
+  const series=report.bestRated[1];
+  const topRated=[
+    ...report.bestRated, {id:'4',type:'movie',title:titles[3],posterPath:'/3.jpg',rating:9},
+    {...series,type:'season',season:2,rating:9.8},
+    {...series,type:'season',season:0,rating:8.9},
+    {...series,type:'episode',season:2,episode:4,rating:10},
+    {...series,type:'episode',season:2,episode:5,rating:9.5},
+    {...series,type:'episode',season:3,episode:2,rating:9.3},
+  ];
+  const seasons=[];
+  await page.route(/\/api\/series\/2\/season\/\d+$/,route=>{
+    const number=Number(route.request().url().split('/').at(-1));
+    seasons.push(number);
+    if(number===3)return route.fulfill({status:503,json:{}});
+    return route.fulfill({json:{poster_path:number===2?'/4-season.jpg':'/5-specials.jpg',
+      episodes:[{episode_number:4,name:'Um último encontro'},{episode_number:5,name:'Ao nascer de um novo dia'}]}});
+  });
   const calls=[];
   const batches=[];
   const longTitle='Uma história extraordinária '.repeat(8).trim();
@@ -23,6 +40,7 @@ export async function checkRetrospective({page,expect,origin,requests,titles}) {
     const catalog=movie?{
       64203:{id:64203,title:'Filme com mesmo ID',poster_path:'/2-filme.jpg'},
     }:{
+      2:{id:2,name:titles[1],poster_path:'/1.jpg',genre_ids:[16]},
       7:{id:7,name:longTitle,poster_path:'/3.jpg'},
       64203:{id:64203,name:'MasterChef Brasil',poster_path:'/dUGrZEqNoI5sfXwkkBdlDqTKsGo.jpg'},
       8:{id:8,name:'Título remoto',poster_path:'/5.jpg'},
@@ -46,13 +64,17 @@ export async function checkRetrospective({page,expect,origin,requests,titles}) {
         {id:'9',title:' ',posterPath:'/4-local.jpg',episodes:19}]}:
       year==='2023'?{...report,year:2023,mostWatched:[],movies:1,watched:0,estimatedMinutes:0,
         bestRated:[{id:'64203',type:'movie',title:null,posterPath:null,rating:10}]}:
-      year==='2020'?{...empty,year:2020,years:report.years}:report;
+      year==='2022'?{...empty,year:2022,years:report.years,activeDays:1,movies:0,series:0,watched:0,estimatedMinutes:0,
+        topRated:[{...series,type:'episode',season:0,episode:1,rating:9}]}:
+      year==='2020'?{...empty,year:2020,years:report.years}:{...report,topRated};
     return route.fulfill({json});
   });
   const main=page.getByRole('main');
   const button=name=>main.getByRole('button',{name,exact:true});
   const year=main.getByRole('combobox',{name:'Ano da retrospectiva'});
   const poster=button('Baixar pôster');
+  const tab=name=>main.getByRole('tab',{name,exact:true});
+  const ranks=main.locator('.yr-rank a');
   const current=step=>expect(button(step)).toHaveAttribute('aria-current','step');
   await page.goto(origin+'/estatisticas?ano=2025');
   const link=main.getByRole('link',{name:'Ver retrospectiva 2025'});
@@ -75,7 +97,11 @@ export async function checkRetrospective({page,expect,origin,requests,titles}) {
       await button(step).click();
       await current(step);
       if(step==='Séries')await expect(main.locator('.yr-rank strong').last()).toHaveText('MasterChef Brasil');
-      const overflow=await page.evaluate(()=>[document.documentElement,...document.querySelectorAll('.yr-head,.yr-book,.yr-stage,.yr-chart,.yr-rank,.yr-controls,.yr-actions')]
+      if(step==='Notas'){
+        await expect(tab('Filmes')).toHaveAttribute('aria-selected','true');
+        await expect(ranks.locator('strong')).toHaveText([titles[0],titles[2],titles[3]]);
+      }
+      const overflow=await page.evaluate(()=>[document.documentElement,...document.querySelectorAll('.yr-head,.yr-book,.yr-stage,.yr-chart,.yr-tabs,.yr-rank,.yr-controls,.yr-actions')]
         .filter(el=>el.scrollWidth>el.clientWidth+1).map(el=>el.className));
       assert.deepEqual(overflow,[],step+' a '+width+'px');
       if([390,1440].includes(width)||step==='Resumo'&&[320,701].includes(width)){
@@ -102,10 +128,42 @@ export async function checkRetrospective({page,expect,origin,requests,titles}) {
   await current('Resumo');
   await page.keyboard.press('ArrowRight');
   await current('Notas');
-  await expect(main.locator('.yr-rank a').nth(1)).toHaveAttribute('href','/series/2');
+  assert.deepEqual(seasons,[]);
+  await expect(ranks.first()).toHaveAttribute('href','/filmes/1');
+  await tab('Séries').click();
+  await expect(ranks).toHaveCount(1);
+  await expect(ranks).toHaveAttribute('href','/series/2');
+  await expect(ranks).toContainText('9,7');
+  await page.keyboard.press('ArrowRight');
+  await current('Notas');
+  await expect(tab('Temporadas')).toBeFocused();
+  await expect(ranks.first()).toContainText('Temporada 2');
+  await expect(ranks.first()).toHaveAttribute('href','/series/2/season/2');
+  await expect(ranks.last()).toContainText('Especiais');
+  await expect(ranks.last()).toHaveAttribute('href','/series/2/season/0');
+  await expect(ranks.first().locator('img')).toHaveAttribute('src',/4-season[.]jpg$/);
+  await expect(ranks.last().locator('img')).toHaveAttribute('src',/5-specials[.]jpg$/);
+  await page.keyboard.press('End');
+  await expect(tab('Episódios')).toBeFocused();
+  await expect(ranks).toHaveCount(3);
+  await expect(ranks.first()).toHaveAttribute('href','/series/2/season/2#episodio-4');
+  await expect(ranks.first().locator('strong')).toHaveText('Um último encontro');
+  await expect(ranks.first().locator('em')).toHaveText(titles[1]);
+  await expect(ranks.nth(1)).toContainText('Ao nascer de um novo dia');
+  await expect(ranks.nth(1)).toContainText('T2 · E5');
+  await expect(ranks.last()).toContainText('T3 · E2');
+  await expect(ranks.last()).toHaveAttribute('href','/series/2/season/3#episodio-2');
+  await page.waitForLoadState('networkidle');
+  assert.deepEqual(seasons.slice().sort(),[0,2,3]);
+  for(const width of [1440,390,320]){
+    await page.setViewportSize({width,height:width===390?844:940});
+    assert.equal(await main.locator('.yr-rank').evaluate(el=>el.scrollWidth<=el.clientWidth+1),true);
+    await page.screenshot({path:'test-results/ano-episodios-'+width+'.png'});
+  }
+  await page.keyboard.press('Home');
+  await expect(tab('Filmes')).toBeFocused();
   await button('Avançar').click();
   await current('Séries');
-  const ranks=main.locator('.yr-rank a');
   await expect(ranks.locator('strong')).toHaveText([titles[1],longTitle,'MasterChef Brasil']);
   await expect(ranks.nth(1).locator('img')).toHaveAttribute('src',/\/3\.jpg$/);
   await expect(ranks.last()).toHaveAttribute('href','/series/64203');
@@ -143,6 +201,14 @@ export async function checkRetrospective({page,expect,origin,requests,titles}) {
   await page.goBack();
   await expect(year).toHaveValue('2024');
   await expect(main.locator('.yr-summary')).toContainText('45 min');
+  await year.selectOption('2022');
+  await button('Notas').click();
+  await expect(button('Séries')).toHaveCount(0);
+  await expect(main.getByRole('tablist')).toHaveCount(0);
+  await expect(main.locator('.yr-panel')).not.toContainText('Sua média');
+  await expect(main.locator('.yr-category')).toHaveText('Episódios');
+  await expect(ranks).toContainText('Especial · E1');
+  await expect(ranks).toHaveAttribute('href','/series/2/season/0#episodio-1');
   await page.goto(origin+'/retrospectiva?ano=2020');
   await main.getByRole('link',{name:'Ver 2025'}).click();
   await expect(year).toHaveValue('2025');
@@ -155,5 +221,17 @@ export async function checkRetrospective({page,expect,origin,requests,titles}) {
   await button('Tentar novamente').click();
   await expect(main.getByRole('link',{name:'Explorar filmes'})).toBeVisible();
   await expect(poster).toHaveCount(0);
-  console.log('OK retrospectiva, 9 larguras, quatro capítulos, nomes e capas em lote, falha parcial e pôster PNG');
+  first=true;
+  await page.route('**/api/rate/preferences',route=>route.fulfill({
+    json:{hiddenGenres:[16],hideRated:false,hideHighlights:false,reduceMotion:false}
+  }));
+  const seasonCount=seasons.length;
+  await page.goto(origin+'/retrospectiva?ano=2025');
+  await button('Notas').click();
+  await expect(main.locator('.yr-category')).toHaveText('Filmes');
+  await expect(main.getByRole('tablist')).toHaveCount(0);
+  await expect(ranks).toHaveCount(3);
+  await expect(main.locator('.yr-panel')).not.toContainText(titles[1]);
+  assert.equal(seasons.length,seasonCount);
+  console.log('OK retrospectiva, 9 larguras, quatro rankings por nota, links diretos, nomes e capas em lote, falha parcial e pôster PNG');
 }

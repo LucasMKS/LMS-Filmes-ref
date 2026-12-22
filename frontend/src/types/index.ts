@@ -436,6 +436,16 @@ export interface ActivityPage {
   years: number[];
 }
 
+export interface RetrospectiveTitle {
+  type: 'movie' | 'serie' | 'season' | 'episode';
+  id: string;
+  title: string | null;
+  posterPath: string | null;
+  rating: number;
+  season?: number | null;
+  episode?: number | null;
+}
+
 export interface Retrospective {
   year: number;
   years: number[];
@@ -449,7 +459,8 @@ export interface Retrospective {
   longestStreak: number;
   streakStart: string | null;
   months: {month:number; activities:number; activeDays:number}[];
-  bestRated: {type:'movie'|'serie'; id:string; title:string|null; posterPath:string|null; rating:number}[];
+  bestRated: RetrospectiveTitle[];
+  topRated?: RetrospectiveTitle[];
   mostWatched: {id:string; title:string|null; posterPath:string|null; episodes:number}[];
 }
 

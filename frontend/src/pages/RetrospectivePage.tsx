@@ -1,13 +1,13 @@
 import { useCatalogCards, useGenreIndex } from '../hooks/useGenreIndex';
 import { useRef, useState, type TouchEvent } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { useQuery } from '@tanstack/react-query';
+import { useQueries, useQuery } from '@tanstack/react-query';
 import { CalendarDays, ChartColumn, ChevronDown, ChevronLeft, ChevronRight, Clapperboard,
-  Download, Film, History, PlayCircle, RotateCcw, Star, Tv } from 'lucide-react';
+  Download, Film, History, Layers, PlayCircle, RotateCcw, Star, Tv } from 'lucide-react';
 import { useAuthStore } from '../store/useAuthStore';
-import { dashboardApi } from '../services/api';
+import { dashboardApi, serieApi } from '../services/api';
 import { CatalogImage } from '../components/CatalogImage';
-import type { Retrospective } from '../types';
+import type { Retrospective, RetrospectiveTitle } from '../types';
 import { statsYear, ratingsLink } from '../utils/stats';
 import './retrospective.css';
 
@@ -43,42 +43,109 @@ function Summary({data:d}:{data:Retrospective}) {
   </div>;
 }
 
-function Ranking({data,byRating}:{data:Retrospective;byRating:boolean}) {
-  const items=byRating?data.bestRated:data.mostWatched;
-  // Um episódio visto pode existir antes de a série ter ficha no catálogo local.
+const categories=[
+  {type:'movie',label:'Filmes',icon:Film},
+  {type:'serie',label:'Séries',icon:Tv},
+  {type:'season',label:'Temporadas',icon:Layers},
+  {type:'episode',label:'Episódios',icon:PlayCircle},
+] as const;
+
+type RankedItem=RetrospectiveTitle|Retrospective['mostWatched'][number];
+
+function rankLink(item:RankedItem) {
+  const id=encodeURIComponent(item.id);
+  if ('type' in item && item.type==='movie') return '/filmes/'+id;
+  let path='/series/'+id;
+  if ('season' in item && item.season!=null) path+='/season/'+item.season;
+  if ('episode' in item && item.episode!=null) path+='#episodio-'+item.episode;
+  return path;
+}
+
+function ratingLabel(item:RetrospectiveTitle) {
+  if (item.type==='episode') {
+    const season=item.season===0?'Especial':'Temporada '+item.season;
+    return <><span className="sr-only">{season}, episódio {item.episode}</span>
+      <span aria-hidden="true">{item.season===0?'Especial':'T'+item.season} · E{item.episode}</span></>;
+  }
+  if (item.type==='season') return item.season===0?'Especiais':'Temporada '+item.season;
+  return item.type==='movie'?'Filme':'Série';
+}
+
+function RankedCards({items}:{items:RankedItem[]}) {
+  // Só busca detalhes da categoria aberta, uma vez por temporada, mesmo com vários episódios.
+  const seasons=new Map<string,{id:number;season:number}>();
   const rows=items.map(item=>{
-    const type='type' in item?item.type:'serie';
+    const type='type' in item && item.type==='movie'?'movie':'serie';
     const fallback=(type==='movie'?'Filme':'Série')+' #'+item.id;
     const title=item.title?.trim();
-    return {item,type,fallback,title:title===fallback?undefined:title,poster:item.posterPath?.trim()};
+    const season='season' in item?item.season:null;
+    const key=item.id+'-'+season;
+    if (season!=null) seasons.set(key,{id:Number(item.id),season});
+    return {item,type,fallback,title:title===fallback?undefined:title,poster:item.posterPath?.trim(),key};
   });
+  const keys=[...seasons.keys()];
+  const details=useQueries({queries:[...seasons.values()].map(({id,season})=>({
+    queryKey:['retrospective-season',id,season],
+    queryFn:async({signal}:{signal:AbortSignal})=>(await serieApi.getSeasonDetails(id,season,signal)).data,
+    staleTime:300000, retry:false, refetchOnWindowFocus:false,
+  }))});
   const missing=rows.filter(row=>!row.title||!row.poster).map(({type,item})=>({type,id:item.id}));
   const {data:cards,isLoading}=useCatalogCards(missing);
+  return <ol className="yr-rank" aria-busy={isLoading}>
+    {rows.map(({item,type,fallback,title:localTitle,poster,key},i)=>{
+      const card=type==='movie'?cards?.movies[item.id]:cards?.series[item.id];
+      const name=card&&('title' in card?card.title:card.name);
+      const title=localTitle||name?.trim()||(isLoading?'Carregando…':fallback);
+      const season='season' in item && item.season!=null?details[keys.indexOf(key)]?.data:undefined;
+      const episode='episode' in item && item.episode!=null
+        ?season?.episodes?.find(e=>e.episode_number===item.episode)?.name?.trim():undefined;
+      const posterPath=season?.poster_path||poster||card?.poster_path;
+      const path=rankLink(item);
+      return <li key={path}>
+        <Link to={path}>
+          <div>
+            <CatalogImage src={posterPath?'https://image.tmdb.org/t/p/w342'+posterPath:''} alt="" width="342" height="513"/>
+            <b>0{i+1}</b>
+          </div>
+          <strong title={episode||title}>{episode||title}</strong>
+          {episode&&<em title={title}>{title}</em>}
+          <span>{'rating' in item?<><Star fill="currentColor" size={15}/>{decimal.format(item.rating)}
+            <small>{ratingLabel(item)}</small></>:amount(item.episodes,'episódio','episódios')}</span>
+        </Link>
+      </li>;
+    })}
+  </ol>;
+}
+
+function Ranking({data,byRating}:{data:Retrospective;byRating:boolean}) {
+  const [selected,select]=useState<RetrospectiveTitle['type']>('movie');
+  const tabs=byRating?categories.filter(c=>data.topRated?.some(item=>item.type===c.type)):[];
+  const active=tabs.find(tab=>tab.type===selected)??tabs[0];
+  const items=byRating?(data.topRated?.filter(item=>item.type===active?.type)??data.bestRated):data.mostWatched;
   return <div className="yr-panel">
     <span className="yr-kicker">{byRating?<Star size={16}/>:<Tv size={17}/>}{data.year}</span>
     <h2>{byRating?'Suas maiores notas':'Séries mais vistas'}</h2>
-    <p>{byRating?'Sua média para filmes e séries foi '+decimal.format(data.averageRating??0)+'.':
-      amount(data.watched,'episódio marcado como visto','episódios marcados como vistos')+' no ano.'}</p>
-    <ol className="yr-rank" aria-busy={isLoading}>
-      {rows.map(({item,type,fallback,title:localTitle,poster},i)=>{
-        const movie=type==='movie';
-        const card=movie?cards?.movies[item.id]:cards?.series[item.id];
-        const name=card&&('title' in card?card.title:card.name);
-        const title=localTitle||name?.trim()||(isLoading?'Carregando…':fallback);
-        const posterPath=poster||card?.poster_path;
-        return <li key={(movie?'m':'s')+item.id}>
-          <Link to={(movie?'/filmes/':'/series/')+encodeURIComponent(item.id)}>
-            <div>
-              <CatalogImage src={posterPath?'https://image.tmdb.org/t/p/w342'+posterPath:''} alt="" width="342" height="513"/>
-              <b>0{i+1}</b>
-            </div>
-            <strong title={title}>{title}</strong>
-            <span>{'rating' in item?<><Star fill="currentColor" size={15}/>{decimal.format(item.rating)}
-              <small>{movie?'Filme':'Série'}</small></>:amount(item.episodes,'episódio','episódios')}</span>
-          </Link>
-        </li>;
-      })}
-    </ol>
+    {byRating?data.averageRating!=null&&<p>Sua média para filmes e séries foi {decimal.format(data.averageRating)}.</p>:
+      <p>{amount(data.watched,'episódio marcado como visto','episódios marcados como vistos')} no ano.</p>}
+    {tabs.length>1&&<div className="yr-tabs" role="tablist" aria-label="Maiores notas por categoria">
+      {tabs.map(({type,label,icon:Icon},i)=><button key={type} id={'yr-'+type} role="tab"
+        aria-selected={type===active.type} aria-controls="yr-ranking" tabIndex={type===active.type?0:-1}
+        onClick={()=>select(type)} onKeyDown={event=>{
+          if (event.altKey||event.ctrlKey||event.metaKey) return;
+          const next=event.key==='ArrowRight'?i+1:event.key==='ArrowLeft'?i-1:
+            event.key==='Home'?0:event.key==='End'?tabs.length-1:null;
+          if (next===null) return;
+          event.preventDefault();
+          event.stopPropagation();
+          const tab=tabs[(next+tabs.length)%tabs.length];
+          select(tab.type);
+          document.getElementById('yr-'+tab.type)?.focus();
+        }}><Icon size={16} aria-hidden="true"/>{label}</button>)}
+    </div>}
+    {tabs.length===1&&<p className="yr-category">{active.label}</p>}
+    {tabs.length>1?<div id="yr-ranking" role="tabpanel" aria-labelledby={'yr-'+active.type}>
+      <RankedCards items={items}/>
+    </div>:<RankedCards items={items}/>}
   </div>;
 }
 
@@ -110,7 +177,7 @@ function Rhythm({data:d}:{data:Retrospective}) {
 
 function Story({data}:{data:Retrospective}) {
   const steps:Chapter[]=['summary'];
-  if (data.bestRated.length) steps.push('ratings');
+  if ((data.topRated??data.bestRated).length) steps.push('ratings');
   if (data.mostWatched.length) steps.push('series');
   steps.push('months');
   const [index,go]=useState(0);
@@ -170,7 +237,9 @@ function Story({data}:{data:Retrospective}) {
     {failed&&<p role="alert">Não foi possível gerar o pôster. Tente novamente.</p>}
     <details className="yr-help">
       <summary>Como calculamos os números</summary>
-      <p>Usamos a data da primeira avaliação e a nota atual. As avaliações de temporadas e episódios entram no gráfico de atividade, sem alterar a média de filmes e séries.</p>
+      <p>Em Notas, mostramos até três destaques por categoria. Usamos a nota atual e o ano da primeira avaliação.
+        Em caso de empate, a avaliação mais recente vem primeiro.</p>
+      <p>Temporadas e episódios usam suas próprias notas. Eles contam no gráfico de atividade, mas a média considera apenas filmes e séries.</p>
       <p>Estimamos 2 horas por filme ou reprise e 45 minutos por episódio marcado como visto.
         Reprises de filmes entram no ano da primeira avaliação e não criam dias de atividade. O cálculo inclui {amount(data.movieReplays,'reprise','reprises')}.</p>
       <p>O pôster contém apenas os números do ano e é gerado neste dispositivo.</p>
@@ -187,17 +256,20 @@ export default function RetrospectivePage() {
     queryFn:async({signal})=>{
       const {data}=await dashboardApi.getRetrospective(year,signal);
       if (!Array.isArray(data?.months)||data.months.length!==12||!Array.isArray(data.years)
-        ||!Array.isArray(data.bestRated)||!Array.isArray(data.mostWatched)) throw new Error('Retrospectiva indisponível');
+        ||!Array.isArray(data.bestRated)||!Array.isArray(data.mostWatched)
+        ||(data.topRated!=null&&!Array.isArray(data.topRated))) throw new Error('Retrospectiva indisponível');
       return data;
     },
     gcTime:0,retry:false,refetchOnWindowFocus:false,refetchOnReconnect:false,networkMode:'always',
   });
   const {checking,visible}=useGenreIndex(report?[
-    ...report.bestRated.map(({type,id})=>({type,id})),...report.mostWatched.map(item=>({type:'serie',id:item.id})),
+    ...(report.topRated??report.bestRated).map(({type,id})=>({type:type==='movie'?'movie':'serie',id})),
+    ...report.mostWatched.map(item=>({type:'serie',id:item.id})),
   ]:[]);
   const data=report && {
     ...report,
     bestRated:report.bestRated.filter(item=>visible(item.type,item.id)),
+    topRated:report.topRated?.filter(item=>visible(item.type,item.id)),
     mostWatched:report.mostWatched.filter(item=>visible('serie',item.id)),
   };
   const chosen=year??data?.year;

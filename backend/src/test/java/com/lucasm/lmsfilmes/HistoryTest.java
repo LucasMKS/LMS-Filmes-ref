@@ -151,6 +151,7 @@ class HistoryTest {
         assertNull(watched.mostWatched().getFirst().title());
         assertEquals(45,watched.estimatedMinutes());
         assertTrue(watched.bestRated().isEmpty());
+        assertTrue(watched.topRated().isEmpty());
     }
 
     @Test void retrospectiveHandlesLeapDaysTiesAndTopThree() {
@@ -172,6 +173,61 @@ class HistoryTest {
         }
     }
 
+    @Test void retrospectiveRanksEachTypeSeparatelyAndKeepsTheMixedTopThree() {
+        try {
+            for (int i = 0; i < 4; i++) {
+                String id = Integer.toString(9 + i);
+                sql.update("insert into ratings_movies values (?,19,?,'2025-01-01',?,0)", 51+i, id, 8-i);
+                sql.update("insert into ratings_series values (?,19,?,'2025-01-01',?,0)", 51+i, id, 8.5-i);
+                sql.update("insert into ratings_seasons values (?,19,'9','2025-01-01',?,?)", 51+i, 9-i, i);
+                sql.update("insert into ratings_episodes values (?,19,'9','2025-01-01',10,0,?)", 51+i, 4-i);
+            }
+            sql.update("insert into ratings_episodes values (55,19,'9','2025-01-02',null,1,1)");
+            sql.update("insert into ratings_seasons values (55,19,'9','2026-01-01',10,4)");
+            var data = review.get("leap", 2025);
+            assertEquals(12, data.topRated().size());
+            assertEquals(6.8, data.averageRating());
+            assertEquals(List.of("serie9","movie9","serie10"),
+                    data.bestRated().stream().map(item -> item.type()+item.id()).toList());
+            assertEquals("Série", data.bestRated().getFirst().title());
+            assertEquals("Filme", data.bestRated().get(1).title());
+            for (String type : List.of("serie", "movie", "season", "episode")) {
+                var top = data.topRated().stream().filter(item -> item.type().equals(type)).toList();
+                assertEquals(3, top.size());
+                assertEquals(type.equals("movie") ? "/movie.jpg" : "/serie.jpg", top.getFirst().posterPath());
+                if (type.equals("episode")) {
+                    assertEquals(List.of(1,2,3), top.stream().map(item -> item.episode()).toList());
+                    assertEquals(0, top.getFirst().season());
+                } else if (type.equals("season")) {
+                    assertEquals(List.of(0,1,2), top.stream().map(item -> item.season()).toList());
+                    assertNull(top.getFirst().episode());
+                } else {
+                    assertEquals(List.of("9","10","11"), top.stream().map(item -> item.id()).toList());
+                    assertNull(top.getFirst().season());
+                }
+            }
+        } finally {
+            for (String table : List.of("ratings_movies","ratings_series","ratings_seasons","ratings_episodes")) {
+                sql.update("delete from " + table + " where user_id=19");
+            }
+        }
+    }
+
+    @Test void retrospectiveIncludesRatingsWithoutAParentSeriesRatingOrWatchedEpisodes() {
+        try {
+            sql.update("insert into ratings_seasons values (61,19,'9','2024-12-31 23:59:59',9,1)");
+            sql.update("insert into ratings_episodes values (61,19,'9','2024-01-01',9,1,3)");
+            var data = review.get("leap", 2024);
+            assertNull(data.averageRating());
+            assertTrue(data.bestRated().isEmpty());
+            assertTrue(data.mostWatched().isEmpty());
+            assertEquals(List.of("season","episode"), data.topRated().stream().map(item -> item.type()).toList());
+        } finally {
+            sql.update("delete from ratings_episodes where user_id=19");
+            sql.update("delete from ratings_seasons where user_id=19");
+        }
+    }
+
     @Test void privateRetrospectiveValidatesAccountAndYear() {
         var controller = new RetrospectiveController(review);
         var account = mock(Authentication.class);
@@ -184,6 +240,7 @@ class HistoryTest {
         assertEquals(0,empty.activeDays());
         assertNull(empty.streakStart());
         assertTrue(empty.bestRated().isEmpty());
+        assertTrue(empty.topRated().isEmpty());
         assertThrows(ResourceNotFoundException.class,()->review.get("unknown",null));
         for (String invalid : List.of("1899","abc","9999","2025-01")) {
             assertThrows(InputValidationException.class,()->controller.get(account,invalid));

@@ -47,8 +47,12 @@ public class HistoryService {
                     + (watched ? "cast(null as double precision)" : "rating") + " as score, " + repeats + " as repeats";
         }
 
+        String yearFilter() {
+            return " and " + date + " >= :start and " + date + " < :end";
+        }
+
         String query(Integer year, Cursor cursor) {
-            String filter = year == null ? "" : " and " + date + " >= :start and " + date + " < :end";
+            String filter = year == null ? "" : yearFilter();
             if (cursor != null) {
                 // Um lote de episódios pode compartilhar a mesma data, até o microssegundo.
                 if (type.equals(cursor.type)) {
@@ -135,6 +139,13 @@ public class HistoryService {
     }
 
     static final String YEAR_EVENTS = Arrays.stream(Source.values())
-            .map(s -> s.columns + s.from + " and " + s.date + " >= :start and " + s.date + " < :end")
+            .map(s -> s.columns + s.from + s.yearFilter())
+            .collect(Collectors.joining(" union all "));
+
+    // Seleciona três notas de cada tabela antes de consultar os dados do catálogo.
+    static final String YEAR_TOP_RATINGS = Arrays.stream(Source.values())
+            .filter(s -> s != Source.WATCHED)
+            .map(s -> "(" + s.columns + s.from + s.yearFilter()
+                    + " order by score desc, event_at desc, media_id, season_no, episode_no, id desc limit 3)")
             .collect(Collectors.joining(" union all "));
 }
