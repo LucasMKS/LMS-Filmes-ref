@@ -1,8 +1,9 @@
 import { useProfile } from '../hooks/useProfile';
-import { getGenreIndex } from '../hooks/useGenreIndex';
+import { catalogQuery, getGenreIndex } from '../hooks/useGenreIndex';
+import { catalogTitle, missingCards, type CatalogCards } from '../utils/catalogTitles';
 import { memo, useMemo } from 'react';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
-import { useInfiniteQuery } from '@tanstack/react-query';
+import { useInfiniteQuery, useQueries } from '@tanstack/react-query';
 import {
   CalendarDays, ChartColumn, ChevronDown, ChevronRight, CirclePlay, Clapperboard,
   Film, History, Layers, ListFilter, Star, Tv, X
@@ -36,9 +37,12 @@ const weekday = new Intl.DateTimeFormat('pt-BR',{weekday:'long'});
 
 type Day = {date:string; items:HistoryEntry[]};
 
-function groupByDay(pages:ActivityPage[]) {
+type CatalogPage={data?:CatalogCards; isLoading:boolean};
+
+function groupByDay(pages:ActivityPage[],catalog:CatalogPage[]) {
   const groups:Day[]=[];
-  for (const page of pages) {
+  for (const [index,page] of pages.entries()) {
+    const cards=catalog[index];
     for (const entry of page.items) {
       // A API registra datas locais. Não aplicar o fuso do aparelho sobre a data do registro.
       const date=entry.date.slice(0,10);
@@ -47,7 +51,8 @@ function groupByDay(pages:ActivityPage[]) {
         day={date,items:[]};
         groups.push(day);
       }
-      day.items.push(entry);
+      const {title,posterPath}=catalogTitle(entry,cards?.data,cards?.isLoading);
+      day.items.push(title===entry.title && posterPath===entry.posterPath?entry:{...entry,title,posterPath});
     }
   }
   return groups;
@@ -64,14 +69,13 @@ function entryLink(item:HistoryEntry) {
 
 const Activity = memo(function Activity({item}:{item:HistoryEntry}) {
   const [label,Icon]=labels[item.type];
-  const title=item.title || (item.type==='movie'?'Filme':'Série')+' #'+item.mediaId;
   return <li>
     <Link to={entryLink(item)} className="ht-entry" data-kind={item.type}>
       <CatalogImage className="ht-poster" width="92" height="138" alt=""
         src={item.posterPath?'https://image.tmdb.org/t/p/w92'+item.posterPath:''}/>
       <div className="ht-info">
         <span><Icon size={15} aria-hidden/>{label}</span>
-        <strong title={title}>{title}</strong>
+        <strong title={item.title??undefined}>{item.title}</strong>
         {item.season!=null && <small>
           {item.season===0?'Especiais':'Temporada '+item.season}
           {item.episode!=null && ' · Episódio '+item.episode}
@@ -125,14 +129,20 @@ export default function HistoryPage() {
       const hadItems=data.items.length>0;
       if(!hadItems||!settings.hiddenGenres.length) return {...data,hadItems};
       const cards=await getGenreIndex(data.items.map(item=>({type:item.type,id:item.mediaId})),signal);
-      const items=data.items.filter(item=>allows((item.type==='movie'?cards.movies:cards.series)[item.mediaId]));
+      const items=data.items.filter(item=>allows((item.type==='movie'?cards.movies:cards.series)[item.mediaId]))
+        .map(item=>({...item,...catalogTitle(item,cards)}));
       return {...data,items,hadItems};
     },
     getNextPageParam:page=>page.nextCursor ?? undefined,
     gcTime:120000, refetchOnMount:'always', retry:false, refetchOnWindowFocus:false, refetchOnReconnect:false, networkMode:'always',
   });
   const hasActivity=query.data?.pages.some(page=>page.hadItems);
-  const days=useMemo(()=>groupByDay(query.data?.pages || []),[query.data]);
+  // Sem filtro de gênero, exibe o histórico imediatamente e completa só as fichas ausentes de cada lote.
+  const filteredByGenre=settings.hiddenGenres.length>0;
+  const queries=useMemo(()=>filteredByGenre?[]:query.data?.pages.map((page,i)=>
+    catalogQuery(missingCards(page.items),'history-'+i))??[],[query.data,filteredByGenre]);
+  const catalog=useQueries({queries,combine:results=>results.map(({data,isLoading})=>({data,isLoading}))});
+  const days=useMemo(()=>groupByDay(query.data?.pages || [],catalog),[query.data,catalog]);
   const years=[...new Set([...(year?[year]:[]),...(query.data?.pages[0]?.years||[])])].sort((a,b)=>b-a);
   return <div className="lm-wrap lm-library lm-timeline">
     <header className="ht-top">

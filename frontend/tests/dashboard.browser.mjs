@@ -56,7 +56,12 @@ try {
       assert.equal(req.headers()['x-lms-session'],'fake.test');
       if(failure)return route.fulfill({status:503,json:{}});
       const year=url.searchParams.get('year');
-      const json=noHistory?empty:year==='2025'?filtered:year==='2023'?episodesOnly:report;
+      const json=noHistory?empty:year==='2025'?filtered:year==='2023'?episodesOnly:
+        year==='2024'?{...report,recent:[
+          {...report.recent[0],title:'Item 1',posterPath:null},
+          {...report.recent[1],title:'Série #2',posterPath:'/3.jpg'},
+          {...report.recent[2],title:'Item 47'},
+        ]}:report;
       return route.fulfill({json});
     }
     const items=Object.fromEntries(report.recent.map(item=>[item.id,{id:Number(item.id),title:item.title,name:item.title,
@@ -104,6 +109,12 @@ try {
   await expect(page.locator('.ds-bars a').last()).toContainText('11');
   assert.equal(requests.length,1);
   const year=page.getByLabel('Ano das estatísticas');
+  await year.selectOption('2024');
+  const recent=main.locator('.ds-recent>div>a');
+  await expect(recent.locator('strong')).toHaveText([titles[0],titles[1],'Item 47']);
+  await expect(recent.first().locator('img')).toHaveAttribute('src',/\/0\.jpg$/);
+  await expect(recent.nth(1).locator('img')).toHaveAttribute('src',/\/3\.jpg$/);
+  assert.deepEqual(requests.slice(2).sort(),['/movies/batch','/series/batch']);
   await year.selectOption('2023');
   await expect(main).toContainText('Nenhuma avaliação em 2023');
   await expect(main.locator('.ds-time')).toContainText('45min');

@@ -43,10 +43,10 @@ backend/src/main/java/com/lms/filmes/
 
 ## 🔌 Compatibilidade Total com outros Serviços (ex: life-os-ref)
 
-Outros microserviços integrados (como o `ReleaseRadarService` do `life-os-ref`) continuam funcionando sem necessidade de alteração de código ou URLs:
+O LifeOS pode acessar a API pelo proxy HTTPS ou pela rede Docker compartilhada. O endereço interno e os aliases dos contêineres continuam disponíveis.
 
 - **Aliases no Docker Compose:** `lmsfilmes`, `lmsfavorite`, `lmsrating`, `lms-email`, `lms-backend`, `gateway`.
-- **Mapeamento de portas:** Mapeadas tanto as portas legadas (`8080`, `8081`, `8082`, `8083`, `8084`) quanto a porta unificada `8080`.
+- As portas diretas da API (`8080` a `8084`) usam `127.0.0.1` por padrão. Se um cliente externo ainda as usa, migre para o proxy ou configure `API_BIND_IP` com o IP da interface privada que atende esse cliente.
 - **Prefixos de rotas suportados:**
   - `/movies/**`, `/lms-filmes/movies/**`, `/lmsfilmes/movies/**`
   - `/series/**`, `/lms-filmes/series/**`, `/lmsfilmes/series/**`
@@ -63,14 +63,25 @@ Outros microserviços integrados (como o `ReleaseRadarService` do `life-os-ref`)
 - Uma chave de API gratuita do TMDB ([The Movie Database](https://developer.themoviedb.org/docs))
 
 ### 1. Configurar Variáveis de Ambiente
-Copie o arquivo de exemplo:
+Em uma instalação nova, copie o modelo para `.env`. Preserve o arquivo existente em uma atualização.
 ```bash
 cp .env.example .env
 ```
-Edite o arquivo `.env` inserindo sua chave `TMDB_API_KEY` (e as credenciais de SMTP caso deseje envio real de e-mails).
+Preencha `POSTGRES_PASSWORD` e `JWT_SECRET` com valores distintos e exclusivos do ambiente. O Compose exige ambos. Para uma instalação nova, use um gerenciador de senhas e gere a chave JWT com `openssl rand -base64 64` ou equivalente. Configure `TMDB_API_KEY` e, para envio de e-mails, as credenciais SMTP. Para integrar ao LifeOS, use uma `INTERNAL_SYNC_KEY` exclusiva e igual nos dois serviços.
+
+#### Atualização de uma instalação existente
+
+O fluxo atual do GitHub Actions atualiza as imagens com o Compose que já está na VPS. Compare o `docker-compose.yml` do servidor com o do repositório antes de aplicar mudanças de infraestrutura. Preserve os volumes e as configurações específicas do servidor. Confira os acessos diretos às portas da API e do banco antes de recriar os contêineres.
+
+- O PostgreSQL e o Redis passam a [publicar suas portas](https://docs.docker.com/engine/network/port-publishing/) em `127.0.0.1`. Os serviços da rede Docker continuam usando os nomes internos.
+- Alterar `POSTGRES_PASSWORD` no arquivo não troca a senha em um [banco já inicializado](https://github.com/docker-library/docs/blob/master/postgres/README.md#environment-variables). Se o ambiente ainda usa uma senha de exemplo, coordene a troca no PostgreSQL e nos clientes após o backup.
+- Alterar `JWT_SECRET` invalida as sessões existentes. Se a integração ainda depende dessa chave, configure a chave de sincronização em ambos os serviços antes de trocar a chave JWT.
 
 ### 2. Subir Tudo com Docker Compose
+A rede externa `proxy-network` deve existir. Se for uma instalação nova sem essa rede, crie-a com `docker network create proxy-network`.
+
 ```bash
+docker compose config --quiet
 docker compose up -d --build
 ```
 
@@ -92,7 +103,7 @@ Acesse no navegador:
 cd backend
 mvn spring-boot:run
 ```
-Requer JDK 21 e PostgreSQL / Redis rodando.
+Requer JDK 21, PostgreSQL e Redis em execução. Ao iniciar diretamente pelo Maven, defina no ambiente `JWT_SECRET` e `POSTGRES_PASSWORD` (ou `POSTGRES_PASS`) e use endereços de banco e cache acessíveis pelo host.
 
 ### Frontend (React 19 + Vite)
 ```bash
@@ -175,6 +186,8 @@ Abra **Retrospectiva** em **Perfil** ou no painel de estatísticas. A página `/
 - `GET /rate/dashboard/retrospective` exige login, aceita `year` opcional e responde com `Cache-Control: no-store`. A consulta usa o catálogo local. Ao abrir um ranking, o navegador completa nomes e capas ausentes com os cartões públicos em lote. Se o catálogo estiver indisponível, o título continua acessível pelo número.
 
 ## Histórico de atividades
+
+Histórico, Estatísticas e Retrospectiva completam nomes provisórios e capas ausentes em lotes. Um nome como `Item 42` só é provisório se o ID do título também for 42. Episódios e temporadas reaproveitam a ficha da série. O histórico pode exibir as atividades antes de receber as capas. Quando há gêneros ocultos, a mesma consulta fornece os dados do filtro e dos cartões.
 
 Acesse `/historico` por **Perfil → Histórico** ou por **Ver histórico** no painel. O total de episódios vistos também abre o histórico com o ano do painel. Os filtros de ano e atividade ficam na URL, como em `/historico?ano=2025&tipo=vistos`. Selecione um episódio para abrir a temporada diretamente nele.
 

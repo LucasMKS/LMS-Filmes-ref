@@ -1,4 +1,5 @@
 import { useGenreIndex } from '../hooks/useGenreIndex';
+import { catalogTitle, missingCards } from '../utils/catalogTitles';
 import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
@@ -169,7 +170,7 @@ function Mix({stats:s,year}:Report) {
 }
 
 function Recent({stats,year}:Report) {
-  const {visible}=useGenreIndex(stats.recent.map(({type,id})=>({type,id})));
+  const {visible,cards,isLoading}=useGenreIndex(stats.recent.map(({type,id})=>({type,id})),missingCards(stats.recent));
   const recent=stats.recent.filter(item=>visible(item.type,item.id));
   if (!recent.length) return null;
   return <section className="ds-recent">
@@ -181,10 +182,10 @@ function Recent({stats,year}:Report) {
       {recent.map(item=>{
         const movie=item.type==='movie';
         const type=movie?'Filme':'Série';
-        const title=item.title || type+' #'+item.id;
+        const {title,posterPath}=catalogTitle(item,cards,isLoading);
         return <Link key={item.type+item.id} to={(movie?'/filmes/':'/series/')+encodeURIComponent(item.id)}>
           <div>
-            <CatalogImage src={item.posterPath?'https://image.tmdb.org/t/p/w342'+item.posterPath:''} alt="" width="342" height="513"/>
+            <CatalogImage src={posterPath?'https://image.tmdb.org/t/p/w342'+posterPath:''} alt="" width="342" height="513"/>
             <span><Star size={14} fill="currentColor"/>{decimal.format(item.rating)}</span>
           </div>
           <strong title={title}>{title}</strong>

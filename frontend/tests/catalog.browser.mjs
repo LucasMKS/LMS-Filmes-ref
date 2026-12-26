@@ -89,6 +89,8 @@ try {
       const files=await page.evaluate(()=>[...new Set(performance.getEntriesByType('resource').map(e=>new URL(e.name).pathname).filter(s=>s.startsWith('/assets/')&&s.endsWith('.js')))]);
       const sizes=files.map(s=>readFileSync('dist'+s));
       const gzip=sizes.reduce((a,f)=>a+gzipSync(f).length,0);
+      assert.ok(gzip<185*1024,'JS inicial do catálogo ultrapassou 185 KiB gzip');
+      assert.equal(requests.length,1,'O catálogo público deve abrir com uma consulta');
       console.log({gzip,js:sizes.reduce((a,f)=>a+f.length,0),api:requests.length,dom:await page.locator('*').count()});
     }
     for(const width of [320,390,640,768,1024,1440]){
@@ -101,6 +103,12 @@ try {
         return true;
       }).map(e=>e.innerText.slice(0,24)||e.title||e.tagName));
       if(overflow.length) errors.push([path,width,...overflow.slice(0,4)]);
+      if(path==='/'&&width<=640){
+        const targets=page.locator('.lm-top :is(.lm-brand,.lm-search,.lm-sign)');
+        await expect(targets).toHaveCount(3);
+        assert.ok(await targets.evaluateAll(links=>links.every(link=>
+          link.offsetHeight>=44&&link.offsetWidth>=44)),'Toques no cabeçalho em '+width+'px');
+      }
       if([390,1440].includes(width)&&['/','/login','/series/1'].includes(path))await page.screenshot({path:'test-results/'+(path.slice(1).replace('/','-')||'home')+width+'.png'});
     }
   }

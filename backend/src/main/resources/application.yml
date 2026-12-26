@@ -24,7 +24,7 @@ spring:
   datasource:
     url: ${POSTGRES_URL:jdbc:postgresql://${POSTGRES_HOST:localhost}:${POSTGRES_PORT:5432}/${POSTGRES_DB:lmsfilmes}}
     username: ${POSTGRES_USER:postgres}
-    password: ${POSTGRES_PASS:postgres}
+    password: ${POSTGRES_PASS:${POSTGRES_PASSWORD}}
     driver-class-name: org.postgresql.Driver
     hikari:
       maximum-pool-size: 15
@@ -56,7 +56,7 @@ spring:
 
 jwt:
   auth:
-    secret: ${JWT_SECRET:dGhpc19pc19hX3Zlcnlfc2VjdXJlX2tleV9mb3JfbG1zX2ZpbG1lc18yMDI2X2FwaV9zZWNyZXQ=}
+    secret: ${JWT_SECRET}
     expiration: ${JWT_EXPIRATION:604800000}
 
 tmdb:

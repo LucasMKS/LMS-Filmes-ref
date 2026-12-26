@@ -7,10 +7,10 @@ services:
       - lms-network
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-postgres}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Defina POSTGRES_PASSWORD no ambiente}
       POSTGRES_DB: ${POSTGRES_DB:-lmsfilmes}
     ports:
-      - "${POSTGRES_PORT:-5432}:5432"
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     deploy:
@@ -32,7 +32,7 @@ services:
     networks:
       - lms-network
     ports:
-      - "6379:6379"
+      - "127.0.0.1:6379:6379"
     volumes:
       - redis_data:/data
     deploy:
@@ -64,18 +64,18 @@ services:
           - lms-backend
       proxy-network:
     ports:
-      - "8080:8080"
-      - "8081:8080"
-      - "8082:8080"
-      - "8083:8080"
-      - "8084:8080"
+      - "${API_BIND_IP:-127.0.0.1}:8080:8080"
+      - "${API_BIND_IP:-127.0.0.1}:8081:8080"
+      - "${API_BIND_IP:-127.0.0.1}:8082:8080"
+      - "${API_BIND_IP:-127.0.0.1}:8083:8080"
+      - "${API_BIND_IP:-127.0.0.1}:8084:8080"
     environment:
       - POSTGRES_URL=${POSTGRES_URL:-jdbc:postgresql://postgres:5432/lmsfilmes}
       - POSTGRES_USER=${POSTGRES_USER:-postgres}
-      - POSTGRES_PASS=${POSTGRES_PASSWORD:-postgres}
+      - POSTGRES_PASS=${POSTGRES_PASSWORD:?Defina POSTGRES_PASSWORD no ambiente}
       - REDIS_HOST=${REDIS_HOST:-redis}
       - REDIS_PORT=${REDIS_PORT:-6379}
-      - JWT_SECRET=${JWT_SECRET}
+      - JWT_SECRET=${JWT_SECRET:?Defina JWT_SECRET no ambiente}
       - INTERNAL_SYNC_KEY=${INTERNAL_SYNC_KEY:-${JWT_SECRET}}
       - LIFEOS_URL=${LIFEOS_URL:-http://lifeos-backend:8080}
       - LIFEOS_WEBHOOK_ENABLED=${LIFEOS_WEBHOOK_ENABLED:-true}

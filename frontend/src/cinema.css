@@ -23,6 +23,8 @@ html:has(dialog[open]) { overflow:hidden }
   display:flex; align-items:center;
 }
 .lm-top .lm-wrap { min-height:72px; gap:20px; font-size:14px; font-weight:560 }
+.lm-top :is(.lm-sign,.lm-brand) { min-height:44px }
+.lm-sign { min-width:44px; justify-content:center }
 .lm-brand { gap:10px; flex:none; color:var(--lm-gold); font-weight:800; font-size:21px; letter-spacing:-.05em }
 .lm-brand span { color:white }
 .lm-brand b { color:var(--lm-gold); font-weight:inherit }
@@ -159,7 +161,8 @@ html.lm-reduce-motion *,html.lm-reduce-motion *::before,html.lm-reduce-motion *:
 @media(max-width:700px) {
   .lm-top nav,.lm-top .lm-join,.lm-profile svg,.lm-cycle span { display:none }
   .lm-top .lm-wrap { min-height:61px; gap:12px }
-  .lm-top .lm-search { background:none; border:none; width:40px; padding:0; justify-content:center }
+  .lm-top .lm-search,.lm-top .lm-profile { min-width:44px; min-height:44px; justify-content:center }
+  .lm-top .lm-search { background:none; border:none; width:44px; padding:0 }
   .lm-brand { font-size:19px; gap:8px }
   .lm-brand svg { width:30px }
   .lm-dialog { margin:auto auto max(10px,env(safe-area-inset-bottom)); border-radius:22px }

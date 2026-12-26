@@ -9,16 +9,27 @@ export async function checkHistory({page,origin,expect,requests,titles}) {
     const day=i<3?17:i<5?16:i<23?17-Math.floor(i/2):2;
     return {
       key:type+'_'+i,type,date:'2025-12-'+String(day).padStart(2,'0')+'T00:02:00',
-      mediaId:type==='movie'?String(i+1):'42',
+      mediaId:i===10?'499':i===11?'42':type==='movie'?String(i+1):'42',
       rating:type==='watched'?null:i===5?0:[9.1,8,8.5,7.9,9,8.6][i%6],
-      posterPath:i===7?null:'/'+titles.indexOf(title)+'.jpg',
-      title:i===7?null:i===6?'Um título comprido '+'extraordinário'.repeat(16):title,
+      posterPath:i===8||i===10?null:'/'+titles.indexOf(title)+'.jpg',
+      title:i===8?null:i===9?'Item 42':i===10?'Série 499':i===11?'Filme #42':
+        i===6?'Um título comprido '+'extraordinário'.repeat(16):title,
       season:['season','episode','watched'].includes(type)?i===4?0:1:null,
       episode:['episode','watched'].includes(type)?8:null,
       repeats:i===0?2:0,
     };
   });
   const calls=[];
+  const batches=[];
+  const batchRoute=/\/api\/(movies|series)\/batch\?/;
+  const reply=async route=>{
+    const url=new URL(route.request().url());
+    batches.push([url.pathname,url.searchParams.get('ids')]);
+    const movie=url.pathname==='/api/movies/batch';
+    return route.fulfill({json:{items:{42:movie?{id:42,title:'Filme recuperado',poster_path:'/2.jpg'}:
+      {id:42,name:'Série recuperada',poster_path:'/3.jpg',genre_ids:[16]}},failed:movie?[]:['499']}});
+  };
+  await page.route(batchRoute,reply);
   let failNext=true,fail=false,empty=false;
   await page.route('**/api/rate/dashboard/history*',route=>{
     const req=route.request(),params=new URL(req.url()).searchParams;
@@ -53,7 +64,10 @@ export async function checkHistory({page,origin,expect,requests,titles}) {
   await entries.first().click();
   await expect(page.locator('#episodio-8')).toBeFocused();
   await expect(page.locator('#episodio-8')).toBeInViewport();
+  // A volta exibe o cache antes de concluir a revalidação. Meça a recarga separadamente.
+  const revalidated=page.waitForResponse('**/api/rate/dashboard/history*');
   await page.goBack();
+  await revalidated;
   await expect(entries).toHaveCount(5);
   requests.length=0;
   calls.length=0;
@@ -63,6 +77,7 @@ export async function checkHistory({page,origin,expect,requests,titles}) {
   await expect(year).toHaveValue('2025');
   await page.waitForLoadState('networkidle');
   assert.deepEqual(requests,[]);
+  assert.deepEqual(batches,[]);
   assert.equal(calls.length,1);
   const files=await page.evaluate(()=>performance.getEntriesByType('resource').map(i=>new URL(i.name).pathname).filter(s=>s.includes('/HistoryPage-')));
   const bytes=files.reduce((sum,s)=>sum+gzipSync(readFileSync('dist'+s)).length,0);
@@ -75,8 +90,14 @@ export async function checkHistory({page,origin,expect,requests,titles}) {
   await expect(entries.nth(4)).toContainText('Especiais');
   await expect(entries.nth(4)).toHaveAttribute('href','/series/42/season/0');
   await expect(entries.nth(5)).toContainText('0,0');
-  await expect(entries.nth(7)).toContainText('Série #42');
-  await expect(entries.nth(7).locator('.lm-missing')).toHaveCount(1);
+  await expect(entries.nth(8)).toContainText('Série recuperada');
+  await expect(entries.nth(8).locator('img')).toHaveAttribute('src',/\/3\.jpg$/);
+  await expect(entries.nth(9)).toContainText('Série recuperada');
+  await expect(entries.nth(10)).toContainText('Série #499');
+  await expect(entries.nth(10).locator('.lm-missing')).toHaveCount(1);
+  await expect(entries.nth(11)).toContainText('Filme recuperado');
+  await expect(entries.nth(11).locator('img')).toHaveAttribute('src',/\/4\.jpg$/);
+  assert.deepEqual(batches.slice().sort(),[['/api/movies/batch','42'],['/api/series/batch','42,499']]);
   await expect(main.locator('time').first()).toContainText('17 de dezembro de 2025');
   for(const width of [320,360,375,390,520,640,761,930,1024,1440]){
     await page.setViewportSize({width,height:width===640?360:900});
@@ -98,6 +119,7 @@ export async function checkHistory({page,origin,expect,requests,titles}) {
   failNext=false;
   await retry.click();
   await expect(entries).toHaveCount(26);
+  assert.equal(batches.length,2);
   await expect(main.locator('time[datetime="2025-12-02"]')).toHaveCount(1);
   assert.equal(calls.at(-1).cursor,'2025-12-02T00:02_watched_23');
   await year.selectOption('2024');
@@ -117,6 +139,16 @@ export async function checkHistory({page,origin,expect,requests,titles}) {
   await year.selectOption('2025');
   await expect(main.getByRole('link',{name:'Estatísticas'})).toHaveAttribute('href','/estatisticas?ano=2025');
   await page.screenshot({path:'test-results/historico-filtro.png'});
+  const profileRoute='**/api/rate/preferences';
+  const hideAnimation=route=>route.fulfill({json:{hiddenGenres:[16],hideRated:false,hideHighlights:false,reduceMotion:false}});
+  await page.route(profileRoute,hideAnimation);
+  batches.length=0;
+  await page.reload();
+  await expect(main).toContainText('estão ocultos');
+  await expect(entries).toHaveCount(0);
+  assert.deepEqual(batches,[['/api/series/batch','42']]);
+  await page.unroute(profileRoute,hideAnimation);
+  await page.unroute(batchRoute,reply);
   empty=true;
   await main.getByRole('link',{name:'Limpar filtros'}).click();
   await expect(main).toContainText('Seu histórico começa aqui');
