@@ -16,6 +16,17 @@ export const releases={all:'Todas as estreias',released:'Já lançados',upcoming
 export const actorOrders={recent:'Adicionados recentemente','name-asc':'Nome A–Z','credits-desc':'Mais produções'};
 export const mediaTypes={all:'Filmes e séries',movie:'Filmes',tv:'Séries'};
 export type Patch=Record<string,string|number|boolean|undefined>;
+
+// O TMDB pode devolver um crédito por papel, inclusive participações sem crédito em tela.
+export function uniqueCredits(cast:TmdbCreditItem[]) {
+  const titles=new Map<string,TmdbCreditItem>();
+  for(const item of cast){
+    const type=item.media_type||(item.first_air_date||item.name?'tv':'movie');
+    const key=type+'_'+item.id;
+    if(!titles.has(key)) titles.set(key,{...item,media_type:type});
+  }
+  return [...titles.values()];
+}
 export const resetTitles={tipo:'',aba:'',ordem:'',estreia:'',nota:0,ocultar:false,titulo:'',generos:'',excluir:''};
 
 export function readActorFilters(params:URLSearchParams) {

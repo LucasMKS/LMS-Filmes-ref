@@ -19,7 +19,7 @@ const library=[
   ['Watchlist','/watchlist',Bookmark],['Favoritos','/favoritos',Heart],['Avaliados','/avaliados',Star],
 ] as const;
 const switches=[
-  ['hideRated','Ocultar avaliados ao explorar','Nos catálogos, nas filmografias e nas sugestões de títulos semelhantes.',EyeOff],
+  ['hideRated','Ocultar avaliados ao explorar','Nos catálogos, nas listas de atores e nas sugestões de títulos semelhantes.',EyeOff],
   ['hideHighlights','Ocultar o destaque','Abra Filmes e Séries direto na grade de títulos.',MonitorPlay],
   ['reduceMotion','Reduzir animações','Diminua o movimento nas transições. A preferência do dispositivo também é respeitada.',Zap],
 ] as const;

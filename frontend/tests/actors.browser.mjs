@@ -264,6 +264,30 @@ try {
   await expect(btn(main,'Filmes')).toHaveAttribute('aria-pressed','true');
   await click('Remover Sem Animação');
   await expect(main.locator('article')).toHaveCount(2);
+  const pen={id:85702,media_type:'tv',name:'PEN15',genre_ids:[35],vote_average:8.2};
+  await page.route('**/api/movies/person/4705772/credits',route=>route.fulfill({json:{cast:[
+    {...pen,character:'Miranda'},{...pen,character:'Miranda (uncredited)'},
+    {...pen,id:291507,name:'O Corpo',genre_ids:[9648,18]},
+    {id:85702,media_type:'movie',title:'Outro título',genre_ids:[18],vote_average:7}
+  ]}}));
+  await page.route('**/api/rate/preferences',route=>route.fulfill({json:{
+    hiddenGenres:[],hideRated:true,hideHighlights:false,reduceMotion:false
+  }}));
+  await page.route('**/api/rate/serie/user',route=>route.fulfill({json:[{serieId:291507,rating:6}]}));
+  await page.goto(origin+'/atores/4705772');
+  await expect(main.locator('article')).toHaveCount(3);
+  await expect(main.locator('article a[href="/series/85702"]')).toHaveCount(1);
+  await expect(main.locator('article a[href="/series/291507"]')).toBeVisible();
+  await click('Séries');
+  await page.reload();
+  await expect(main.locator('article')).toHaveCount(2);
+  await expect(main).toContainText('O Corpo');
+  await click('Ocultar avaliados (1)');
+  await page.reload();
+  await expect(main.locator('article')).toHaveCount(1);
+  await expect(main).not.toContainText('O Corpo');
+  await click('Mostrar avaliados (1)');
+  await expect(main.locator('article')).toHaveCount(2);
   assert.deepEqual(errors,[]);
   console.log('OK atores, 9 larguras, filtros, recarga, listas, busca, perfil e créditos limitados a '+peak+' simultâneos');
 }finally{await browser?.close();await server.close();}

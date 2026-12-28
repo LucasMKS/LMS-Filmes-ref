@@ -16,7 +16,7 @@ A interface usa o proxy da mesma origem em `/api`. Em produção, sirva o app po
 Abra **Perfil** no menu da conta ou em **Mais** no celular. A página `/perfil` reúne o histórico, as estatísticas, a retrospectiva e os atalhos da biblioteca.
 
 - Em **Categorias ocultas**, marque os gêneros e selecione **Salvar alterações**. Se um título tiver qualquer gênero oculto, ele sai das grades, da busca, das sugestões e das filmografias. Os registros continuam salvos, os totais estatísticos são preservados e links diretos ainda funcionam. Títulos sem gêneros identificados podem continuar visíveis.
-- **Ocultar avaliados ao explorar** define o padrão nos catálogos, nas filmografias e nas sugestões de títulos semelhantes. Nos catálogos e nas listas de atores, uma escolha explícita no filtro vale para aquela URL. **Ocultar o destaque** e **Reduzir animações** são independentes.
+- **Ocultar avaliados ao explorar** define o padrão nos catálogos, nas listas de atores e nas sugestões de títulos semelhantes. Nos catálogos e nas listas de atores, uma escolha explícita no filtro vale para aquela URL. **Ocultar o destaque** e **Reduzir animações** são independentes.
 - Para voltar a exibir um gênero, remova a marca e salve. **Restaurar padrão** prepara a redefinição destas preferências e só entra em vigor ao salvar. As opções específicas de **Para você** são mantidas.
 - `GET /rate/preferences` e `PUT /rate/preferences` leem e gravam as preferências da conta conectada em uma entrada própria na tabela `recommendation_profiles`. Os relatórios, o histórico e as capas de listas só precisam buscar cartões em lote para identificar gêneros quando há exclusões.
 
@@ -41,6 +41,8 @@ Use **Instalar app** no menu da conta ou em **Mais** no celular. Visitantes pelo
 - O Vite calcula a versão automaticamente a partir do build. Se surgir uma atualização com o aplicativo aberto, **Atualizar** recarrega apenas a aba que aceitou. **Depois** fecha o aviso. Use **Perfil → App neste dispositivo** para verificar atualizações ou aplicar a versão adiada. Enquanto houver preferências em edição, salve ou desfaça as mudanças antes de atualizar. A ativação preserva caches de outros aplicativos.
 
 ## Atores e filmografias
+
+A página individual mostra os títulos avaliados por padrão e agrupa os papéis da mesma produção em um cartão. **Ocultar avaliados** vale para a filmografia aberta e fica salvo na URL.
 
 Em **Atores → Minhas listas**, use o nome da lista para trocar ou criar uma lista. **Adicionar atores** permite incluir várias pessoas sem reabrir a busca. O menu **…** reúne as ações de edição, limpeza e exclusão. A aba **Atores** permite buscar, ordenar, copiar nomes e desfazer uma remoção individual.
 

@@ -117,7 +117,7 @@ try {
     await expect(grid).toHaveCount(2);
   }
   await go('/atores/10');
-  await expect(grid).toHaveCount(1);
+  await expect(grid).toHaveCount(2);
   await btn(main,'Categorias').click();
   const dialog=page.getByRole('dialog');
   await expect(btn(dialog,'Incluir Drama')).toBeVisible();

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { actorApi } from '../services/api';
+import { uniqueCredits } from '../utils/actorLibrary';
 import type { TmdbCreditItem, TmdbPerson } from '../types';
 
 type Credits=Record<number,TmdbCreditItem[]>;
@@ -30,7 +31,7 @@ export function useActorCredits(actors:TmdbPerson[],enabled:boolean) {
         const {data}=await actorApi.getCredits(id,signal);
         if(signal.aborted)return;
         if(!Array.isArray(data?.cast))throw new Error('Filmografia indisponível');
-        credits[id]=data.cast.map(item=>({...item,media_type:item.media_type || (item.first_air_date?'tv':'movie')}));
+        credits[id]=uniqueCredits(data.cast);
         client.setQueryData(['actor-cast',id],credits[id]);
       } catch { if(!signal.aborted)failed++; }
     };

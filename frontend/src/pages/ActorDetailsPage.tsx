@@ -1,12 +1,12 @@
 import { usePageLimit } from '../hooks/usePagePosition';
 import { useProfile } from '../hooks/useProfile';
-import { ArrowLeft, Calendar, MapPin, ListPlus, ChevronUp } from 'lucide-react';
+import { ArrowLeft, Calendar, MapPin, ListPlus, ChevronUp, Eye, EyeOff } from 'lucide-react';
 import { LoadMore } from '../components/LoadMore';
 import { CatalogImage } from '../components/CatalogImage';
 import { calendarDate } from '../utils/calendar';
 import React, { useState, useEffect } from 'react';
 import { CategoryTags, SelectedCategories } from '../components/ActorFilters';
-import { changeFilters, matchesCategories, readActorFilters, type Patch } from '../utils/actorLibrary';
+import { changeFilters, matchesCategories, readActorFilters, uniqueCredits, type Patch } from '../utils/actorLibrary';
 import './actors.css';
 import { useParams, Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { actorApi } from '../services/api';
@@ -21,7 +21,7 @@ export const ActorDetailsPage: React.FC = () => {
   const { id } = useParams<{ id: string }>();
   const [expanded,setExpanded]=useState(false);
   const navigate = useNavigate();
-  const {settings,allows}=useProfile();
+  const {allows}=useProfile();
   const actorId = Number(id);
   const { isAuthenticated } = useAuthStore();
   const { movieRatings, serieRatings } = useUserRatingsStore();
@@ -53,7 +53,7 @@ export const ActorDetailsPage: React.FC = () => {
         actorApi.getCredits(actorId),
       ]);
       setActor(detailRes.data);
-      setCredits(creditsRes.data);
+      setCredits({...creditsRes.data,cast:uniqueCredits(creditsRes.data.cast??[])});
     } catch (err) {
       toast.error('Erro ao carregar detalhes do ator');
     } finally {
@@ -80,10 +80,13 @@ export const ActorDetailsPage: React.FC = () => {
     );
   }
 
-  // Filter credits
-  const visibleCredits = (credits?.cast||[]).filter(item=>
-    (creditType==='all'||item.media_type===creditType) && allows(item) &&
-    (!settings.hideRated||!(item.media_type==='tv'?serieRatings:movieRatings)[item.id]));
+  const hideRated=isAuthenticated&&filters.hideRated;
+  const byType=(credits?.cast||[]).filter(item=>creditType==='all'||item.media_type===creditType);
+  const allowed=byType.filter(allows);
+  const isRated=(item:TmdbPersonCredits['cast'][number])=>
+    (item.media_type==='tv'?serieRatings:movieRatings)[item.id]!=null;
+  const ratedCount=allowed.filter(item=>isRated(item)&&matchesCategories(item.genre_ids,filters)).length;
+  const visibleCredits=hideRated?allowed.filter(item=>!isRated(item)):allowed;
   const filteredCredits = visibleCredits.filter(item=>matchesCategories(item.genre_ids,filters));
 
   return (
@@ -177,6 +180,12 @@ export const ActorDetailsPage: React.FC = () => {
 
           <div className="ac-tags ac-profile">
             <CategoryTags items={visibleCredits} filters={filters} change={update}/>
+            {isAuthenticated&&ratedCount>0&&<button className="ac-button"
+              onClick={()=>update({ocultar:!hideRated})}>
+              {hideRated?<Eye size={16}/>:<EyeOff size={16}/>}
+              {hideRated?'Mostrar avaliados':'Ocultar avaliados'} ({ratedCount})
+            </button>}
+            {allowed.length<byType.length&&<Link className="ac-link" to="/perfil">Categorias ocultas no perfil</Link>}
             <SelectedCategories filters={filters} change={update}/>
           </div>
           {!filteredCredits.length&&<p className="lm-feedback">Nenhum título encontrado para esta seleção.</p>}
