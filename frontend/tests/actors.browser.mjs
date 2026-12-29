@@ -21,7 +21,7 @@ function credits(n){
     character:'Ágata',release_date:n===17&&i===5?'2100-01-01':'2024-01-01',poster_path:'/p'+i+'.jpg',vote_average:8,vote_count:200,popularity:30
   }));
 }
-let browser,busy=0,peak=0,fail=true;
+let browser,busy=0,peak=0,fail=true,listReads=0;
 const errors=[],calls=[];
 mkdirSync('test-results',{recursive:true});
 try {
@@ -43,7 +43,10 @@ try {
     if(url.origin!==origin||req.resourceType()==='eventsource')return route.abort();
     if(!url.pathname.startsWith('/api/'))return route.continue();
     if(path==='/rate/movie/user')return route.fulfill({json:[{movieId:105,rating:9}]});
-    if(path==='/favorite/actor-lists'&&req.method()==='GET')return route.fulfill({json:lists});
+    if(path==='/favorite/actor-lists'&&req.method()==='GET'){
+      listReads++;
+      return route.fulfill({json:lists});
+    }
     if(path==='/favorite/actor-lists'&&req.method()==='POST'){
       const created={...req.postDataJSON(),id:43,items:[]};
       lists.unshift(created);
@@ -64,7 +67,8 @@ try {
       if(fail&&id===13){fail=false;return route.fulfill({status:503,json:{}});}
       return route.fulfill({json:{cast:credits(id)}});
     }
-    if(path.endsWith('/search')||path.endsWith('/popular'))return route.fulfill({json:{total_pages:1,results:[person('Laura Torres',25)]}});
+    if(path.endsWith('/popular'))return route.fulfill({json:{total_pages:1,results:[...people,person('Laura Torres',25)]}});
+    if(path.endsWith('/search'))return route.fulfill({json:{total_pages:1,results:[person('Laura Torres',25)]}});
     if(path.startsWith('/movies/person/'))return route.fulfill({json:people[0]});
     if(path==='/favorite/actor-lists/42/items'&&req.method()==='POST'){
       lists[1].items.push(req.postDataJSON());return route.fulfill({json:lists[1]});
@@ -258,6 +262,38 @@ try {
   await click('Buscar');
   await page.reload();
   await expect(main).toContainText('Laura Torres');
+  const addLaura='Adicionar Laura Torres a uma lista';
+  const manageLaura='Gerenciar listas de Laura Torres (1 lista)';
+  await expect(btn(main,addLaura)).toBeVisible();
+  const readsBefore=listReads;
+  await click(addLaura);
+  await expect(dialog).toContainText('Laura Torres');
+  const favorites=dialog.getByRole('group',{name:/^Artistas favoritos/});
+  await btn(favorites,'Adicionar').click();
+  await expect(btn(dialog,'Remover')).toBeEnabled();
+  await btn(dialog,'Fechar').click();
+  await expect(btn(main,manageLaura)).toHaveText('1');
+  await click(manageLaura);
+  await btn(dialog,'Remover').click();
+  await expect(btn(dialog,'Adicionar')).toHaveCount(2);
+  await btn(dialog,'Fechar').click();
+  await expect(btn(main,addLaura)).toBeVisible();
+  assert.equal(listReads,readsBefore);
+  lists[1].items=[{actorId:10,name:'Ana Luz'}];
+  await page.goto(origin+'/listas/atores?vista=explorar');
+  await expect(btn(main,'Gerenciar listas de Ana Luz (2 listas)')).toHaveText('2');
+  await expect(btn(main,'Gerenciar listas de Bruno Prado (1 lista)')).toHaveText('1');
+  await expect(btn(main,addLaura)).toBeVisible();
+  await expect(main.locator('.ac-people a[href="/atores/10"]')).toBeVisible();
+  await widths('atores-explorar');
+  assert.equal(listReads,readsBefore+1);
+  await page.route('**/api/favorite/actor-lists',route=>route.fulfill({status:503,json:{}}),{times:1});
+  await page.reload();
+  await expect(main).toContainText('Listas indisponíveis');
+  await expect(main.locator('.ac-people a[href="/atores/10"]')).toBeVisible();
+  await expect(main.locator('.ac-membership')).toHaveCount(0);
+  await click('Tentar novamente');
+  await expect(btn(main,'Gerenciar listas de Ana Luz (2 listas)')).toHaveText('2');
   assert.equal(calls.length,count);
   await page.goto(origin+'/atores/10?tipo=movie&generos=28&excluir=16');
   await expect(main.locator('article')).toHaveCount(1);

@@ -153,6 +153,67 @@ try {
   await expect(btn(dialog,'Incluir Animação')).toHaveCount(0);
   await dialog.getByLabel('Buscar categoria').fill('anima');
   await expect(dialog).toContainText('Nenhuma categoria encontrada');
+
+  settings={...defaults,hiddenGenres:[27]};
+  let searches=0;
+  const split={id:381288,title:'Fragmentado',genre_ids:[27,53],vote_average:7.3,release_date:'2017-01-19'};
+  const matches=[split,...['Noche Fragmentado','Fragmentados','Sueños fragmentados'].map((title,i)=>({
+    id:10+i,title,genre_ids:[53],vote_average:7
+  }))];
+  await page.route('**/api/movies/search*',route=>{
+    searches++;
+    return route.fulfill({json:{page:1,total_pages:1,results:matches}});
+  });
+  await page.setViewportSize({width:390,height:844});
+  await go('/filmes?q=Fragmentado&ocultar=0');
+  const show=btn(main,'Mostrar nesta busca');
+  const splitLink=grid.locator('a[href="/filmes/381288"]');
+  await expect(grid).toHaveCount(3);
+  await expect(splitLink).toHaveCount(0);
+  await expect(main).toContainText('1 resultado oculto pelas categorias do perfil.');
+  await page.screenshot({path:'test-results/busca-ocultos-390.png'});
+  await show.click();
+  await expect(grid).toHaveCount(4);
+  await expect(splitLink).toBeVisible();
+  await btn(main,'Ocultar novamente').click();
+  await expect(grid).toHaveCount(3);
+  assert.equal(searches,1);
+  await show.click();
+  await page.reload();
+  await expect(show).toBeVisible();
+  await expect(grid).toHaveCount(3);
+  await page.setViewportSize({width:1440,height:920});
+  await show.click();
+  const input=page.getByRole('searchbox',{name:'Buscar títulos'});
+  await input.fill('Split');
+  await input.press('Enter');
+  await expect(page).toHaveURL(/filmes\?q=Split/);
+  await expect(show).toBeVisible();
+  await expect(splitLink).toHaveCount(0);
+  await go('/filmes?q=Fragmentado&genero=27');
+  await show.click();
+  await expect(grid).toHaveCount(1);
+  await expect(splitLink).toBeVisible();
+  await btn(main,'8+').click();
+  await expect(main).toContainText('Nenhum título encontrado');
+  await expect(show).toHaveCount(0);
+  await expect(grid).toHaveCount(0);
+  assert.deepEqual(settings,{...defaults,hiddenGenres:[27]});
+
+  // Uma busca só com categorias ocultas, IDs repetidos e uma avaliação pessoal.
+  settings={...defaults,hiddenGenres:[16]};
+  const series=[cards[0],cards[0],{...cards[0],id:4},{...cards[0],id:3}];
+  await page.route('**/api/series/search*',route=>route.fulfill({json:{page:1,total_pages:1,results:series}}));
+  await page.setViewportSize({width:320,height:720});
+  await go('/series?q=Oculto&ocultar=1');
+  await expect(main).toContainText('2 resultados ocultos pelas categorias do perfil.');
+  await expect(main).not.toContainText('Nenhum título encontrado');
+  await expect(grid).toHaveCount(0);
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  await show.click();
+  await expect(grid).toHaveCount(2);
+  await expect(grid.locator('a[href="/series/3"]')).toHaveCount(0);
+  assert.deepEqual(settings,{...defaults,hiddenGenres:[16]});
   assert.deepEqual(errors,[]);
   assert.deepEqual(writes,[]);
   console.log('OK perfil, atalhos, seis larguras, erro, persistência, restauração e categorias por mídia');

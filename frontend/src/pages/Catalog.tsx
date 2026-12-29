@@ -2,7 +2,7 @@ import { useProfile } from '../hooks/useProfile';
 import { lazy, Suspense, useLayoutEffect, useMemo, useState, type ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useInfiniteQuery } from '@tanstack/react-query';
-import { ArrowUpRight, ChevronLeft, ChevronRight, EyeOff, Search, Star, X, Users, SlidersHorizontal, Sparkles } from 'lucide-react';
+import { ArrowUpRight, ChevronLeft, ChevronRight, Eye, EyeOff, Search, Star, X, Users, SlidersHorizontal, Sparkles } from 'lucide-react';
 import { apiClient, movieApi, serieApi } from '../services/api';
 import { useUserRatingsStore } from '../store/useUserRatingsStore';
 import { useAuthStore } from '../store/useAuthStore';
@@ -89,6 +89,9 @@ export function Catalog({type}:{type:'movie'|'serie'}) {
   const tabs: ReadonlyArray<(typeof movies)[number] | (typeof series)[number]> = film?movies:series;
   const [params,change]=useSearchParams();
   const q=params.get('q')?.trim() || '';
+  const owner=useAuthStore(s=>s.user?.id);
+  const [showHidden,setShowHidden]=useState(false);
+  useLayoutEffect(()=>setShowHidden(false),[q,type,owner,settings.hiddenGenres]);
   const page=Math.min(500,Math.max(1,parseInt(params.get('p')||'1',10)||1));
   const tab=tabs[Number(params.get('aba'))]?Number(params.get('aba')):0;
   const [label,fetchPage]=tabs[tab];
@@ -96,6 +99,7 @@ export function Catalog({type}:{type:'movie'|'serie'}) {
   const logged=useAuthStore(s=>s.isAuthenticated);
   const minimum=[7,8].find(n=>n===Number(params.get('nota')))??0;
   const genre=genreOptions[type].find(id=>id===Number(params.get('genero')))??0;
+  const blockedGenre=!q&&blocked(genre);
   const hide=logged&&(params.has('ocultar')?params.get('ocultar')==='1':settings.hideRated);
   const active=!!(genre||minimum||hide);
   const [filters,setFilters]=useState(active);
@@ -115,12 +119,12 @@ export function Catalog({type}:{type:'movie'|'serie'}) {
   const grouped=hide||settings.hiddenGenres.length>0||(active&&!discover);
   const base=film?'/filmes/':'/series/';
   const name=film?'Filmes':'Séries';
-  const matches=(item:TmdbMovie|TmdbSerie)=>
-    allows(item) && (!genre||item.genre_ids?.includes(genre)||item.genres?.some(g=>g.id===genre)) &&
+  const matchesFilters=(item:TmdbMovie|TmdbSerie)=>
+    (!genre||item.genre_ids?.includes(genre)||item.genres?.some(g=>g.id===genre)) &&
     (item.vote_average||0)>=minimum && !(hide&&ratings[item.id]);
   const query=useInfiniteQuery({
     queryKey:['catalog',type,label,q,page,genre,minimum,hide,settings.hiddenGenres],
-    enabled:!loading&&!blocked(genre),
+    enabled:!loading&&!blockedGenre,
     initialPageParam:page,
     queryFn:async({pageParam,signal})=>{
       const results:(TmdbMovie|TmdbSerie)[]=[];
@@ -136,7 +140,7 @@ export function Catalog({type}:{type:'movie'|'serie'}) {
         total=Math.min(500,Number(data.total_pages)||0);
         results.push(...data.results);
         cursor++;
-      } while(grouped && cursor<=total && cursor-pageParam<4 && results.filter(matches).length<20);
+      } while(grouped && cursor<=total && cursor-pageParam<4 && results.filter(item=>matchesFilters(item)&&allows(item)).length<20);
       return {results,total,next:cursor<=total?cursor:undefined};
     },
     getNextPageParam:last=>last.next,
@@ -145,7 +149,11 @@ export function Catalog({type}:{type:'movie'|'serie'}) {
   const items=useMemo(()=>Array.from(new Map(
     query.data?.pages.flatMap(group=>group.results).map(item=>[item.id,item] as const)
   ).values()),[query.data]);
-  const filtered=items.filter(matches);
+  // Conte apenas os títulos únicos desta busca que passam pelos filtros explícitos.
+  const candidates=items.filter(matchesFilters);
+  const allowed=settings.hiddenGenres.length?candidates.filter(allows):candidates;
+  const hiddenCount=q?candidates.length-allowed.length:0;
+  const filtered=hiddenCount&&showHidden?candidates:allowed;
   const featuredPage=!genre&&!minimum&&!(hide&&params.has('ocultar'))&&!q&&page===1;
   const feature=featuredPage&&!settings.hideHighlights;
   const heading=<> {q?'Resultados para “'+q+'”':name} </>;
@@ -184,11 +192,20 @@ export function Catalog({type}:{type:'movie'|'serie'}) {
       {hide&&<button onClick={()=>update({ocultar:0})}>Sem avaliados <X size={14}/></button>}
     </div>}
     {q&&logged&&<Link className="lm-cast" to={'/listas/atores?q='+encodeURIComponent(q)}><Users size={16}/>Buscar nos atores</Link>}
+    {hiddenCount>0&&<div className="lm-hidden-results">
+      {showHidden?<Eye size={18} aria-hidden="true"/>:<EyeOff size={18} aria-hidden="true"/>}
+      <span aria-live="polite">{showHidden
+        ?'Exibindo também os títulos das categorias ocultas no perfil.'
+        :hiddenCount+(hiddenCount===1?' resultado oculto':' resultados ocultos')+' pelas categorias do perfil.'}</span>
+      <button type="button" onClick={()=>setShowHidden(value=>!value)}>
+        {showHidden?'Ocultar novamente':'Mostrar nesta busca'}
+      </button>
+    </div>}
     {query.isError&&!query.data&&<div className="lm-feedback" role="alert">Não foi possível carregar o catálogo.<button onClick={()=>query.refetch()}>Tentar novamente</button></div>}
-    {blocked(genre)?<div className="lm-feedback">Você ocultou {genres[genre]} no perfil.
+    {blockedGenre?<div className="lm-feedback">Você ocultou {genres[genre]} no perfil.
         <button onClick={reset}>Limpar seleção</button><Link to="/perfil">Rever preferências</Link>
       </div>:query.isPending?<div className="lm-posters" role="status" aria-label="Carregando títulos">{Array.from({length:6},(_,i)=><div className="lm-loading" key={i}/>)}</div>:
-      !!query.data&&!filtered.length?<div className="lm-feedback"><Search/><p>{query.hasNextPage?'Nenhuma correspondência neste grupo.':'Nenhum título encontrado.'}</p>{active&&!filters&&<button onClick={reset}>Limpar filtros</button>}
+      !!query.data&&!filtered.length&&!hiddenCount?<div className="lm-feedback"><Search/><p>{query.hasNextPage?'Nenhuma correspondência neste grupo.':'Nenhum título encontrado.'}</p>{active&&!filters&&<button onClick={reset}>Limpar filtros</button>}
         {!!settings.hiddenGenres.length&&<Link to="/perfil">Rever categorias ocultas</Link>}</div>:
       <div className="lm-posters">{filtered.map(item=><MediaCard key={item.id} id={item.id} type={type}
         title={describe(item).title} posterPath={item.poster_path} voteAverage={item.vote_average}

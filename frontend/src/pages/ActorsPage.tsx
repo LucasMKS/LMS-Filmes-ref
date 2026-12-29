@@ -2,13 +2,14 @@ import { usePageLimit } from '../hooks/usePagePosition';
 import { useProfile } from '../hooks/useProfile';
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, ChevronDown, Copy, Dices, Ellipsis, Film, Pencil, Plus, Search, Trash2, UserMinus, UserPlus, Users } from 'lucide-react';
+import { useInfiniteQuery } from '@tanstack/react-query';
+import { ArrowLeft, ChevronDown, Copy, Dices, Ellipsis, Film, ListChecks, Pencil, Plus, Search, Trash2, UserMinus, UserPlus, Users } from 'lucide-react';
 import { toast } from 'sonner';
 import { actorApi, actorListApi } from '../services/api';
 import { useAuthStore } from '../store/useAuthStore';
 import { useUserRatingsStore } from '../store/useUserRatingsStore';
 import { useActorCredits } from '../hooks/useActorCredits';
+import { useActorLists } from '../hooks/useActorLists';
 import { actorOrders, aggregate, changeFilters, filterTitles, normalize, readActorFilters, type Patch } from '../utils/actorLibrary';
 import { temporary } from '../utils/storage';
 import type { ActorList, TmdbPerson } from '../types';
@@ -21,11 +22,21 @@ import './actors.css';
 
 const Dialogs=lazy(()=>import('../components/ActorDialogs'));
 const Draw=lazy(()=>import('../components/ActorDraw'));
+const ActorLists=lazy(()=>import('../components/AddActorToListModal').then(m=>({default:m.AddActorToListModal})));
 const photo=(path?:string|null)=>path?'https://image.tmdb.org/t/p/w185'+path:'';
-const empty:ActorList[]=[];
 
-function Directory({people,remove,busy,counts}:{
+function ListBadge({actor,count,manage}:{actor:TmdbPerson;count:number;manage:(person:TmdbPerson)=>void}){
+  const quantity=count===1?'1 lista':count+' listas';
+  const label=count?'Gerenciar listas de '+actor.name+' ('+quantity+')':'Adicionar '+actor.name+' a uma lista';
+  return <button className="ac-membership" data-listed={count>0} type="button" aria-haspopup="dialog"
+    aria-label={label} title={label} onClick={()=>manage(actor)}>
+    <span aria-hidden="true">{count?<><ListChecks size={15}/>{count}</>:<Plus size={17}/>}</span>
+  </button>;
+}
+
+function Directory({people,remove,busy,counts,memberships,manage}:{
   people:TmdbPerson[];remove?:(person:TmdbPerson)=>void;busy?:boolean;counts?:Record<number,unknown[]>
+  memberships?:Map<number,number>;manage?:(person:TmdbPerson)=>void;
 }){
   return <div className="ac-people">
     {people.map(actor=><div key={actor.id}>
@@ -35,14 +46,25 @@ function Directory({people,remove,busy,counts}:{
         <small>{counts?.[actor.id]?counts[actor.id].length+' produções':
           actor.known_for_department==='Acting'?'Atuação':actor.known_for_department||'Atuação'}</small>
       </Link>
+      {memberships&&manage&&<ListBadge actor={actor} count={memberships.get(actor.id)??0} manage={manage}/>}
       {remove&&<button aria-label={'Remover '+actor.name+' da lista'} title="Remover da lista"
         disabled={busy} onClick={()=>remove(actor)}><UserMinus size={16}/></button>}
     </div>)}
   </div>;
 }
 
-function Explore({query,search}:{query:string;search:(q:string)=>void}){
+function Explore({query,search,lists}:{query:string;search:(q:string)=>void;lists?:ActorList[]}){
   const [input,setInput]=useState(query);
+  const [selected,select]=useState<TmdbPerson>();
+  const memberships=useMemo(()=>{
+    if(!lists)return;
+    const counts=new Map<number,number>();
+    for(const list of lists){
+      const members=new Set((list.items??[]).map(item=>Number(item.actorId)));
+      for(const id of members)counts.set(id,(counts.get(id)??0)+1);
+    }
+    return counts;
+  },[lists]);
   useEffect(()=>{setInput(query);},[query]);
   const catalog=useInfiniteQuery({
     queryKey:['actors',query], initialPageParam:1, retry:false,staleTime:120000,
@@ -65,9 +87,14 @@ function Explore({query,search}:{query:string;search:(q:string)=>void}){
     {catalog.isPending?<p className="lm-feedback" role="status">Buscando atores…</p>:
      catalog.isError&&!catalog.data?<div className="lm-feedback" role="alert">Não foi possível buscar atores.
        <button onClick={()=>catalog.refetch()}>Tentar novamente</button></div>:
-     !people.length?<p className="lm-feedback">Nenhum ator encontrado.</p>:<Directory people={people}/>}
+     !people.length?<p className="lm-feedback">Nenhum ator encontrado.</p>:
+      <Directory people={people} memberships={memberships} manage={select}/>}
     {catalog.hasNextPage&&<LoadMore label="Buscar mais artistas" busy={catalog.isFetching}
       failed={catalog.isFetchNextPageError} load={()=>catalog.fetchNextPage({cancelRefetch:false})}/>}
+    {selected&&<Suspense fallback={null}>
+      <ActorLists actorId={selected.id} actorName={selected.name} profilePath={selected.profile_path}
+        department={selected.known_for_department} onClose={()=>select(undefined)}/>
+    </Suspense>}
   </>;
 }
 
@@ -100,9 +127,8 @@ export function ActorsPage(){
   const {id}=useParams();
   const navigate=useNavigate();
   const [params,setParams]=useSearchParams();
-  const owner=useAuthStore(s=>s.user?.id);
+  const {owner,query,lists,setLists}=useActorLists();
   const {movieRatings,serieRatings}=useUserRatingsStore();
-  const client=useQueryClient();
   const {settings,allows,loading:readingProfile}=useProfile();
   const filters=useMemo(()=>{
     const parsed=readActorFilters(params);
@@ -116,13 +142,7 @@ export function ActorsPage(){
   const [draw,setDraw]=useState(false);
   const [removing,setRemoving]=useState(false);
   const [visible,show]=usePageLimit(18);
-  const cacheKey=['actor-lists',owner];
   const lastList='lms:actor-list:'+owner;
-  const query=useQuery({
-    queryKey:cacheKey,enabled:!explore,retry:false,refetchOnWindowFocus:false,gcTime:0,
-    queryFn:async({signal})=>(await actorListApi.getUserLists(signal)).data||empty
-  });
-  const lists=query.data||empty;
   const target=Number(id||temporary.getItem(lastList));
   const list=lists.find(l=>l.id===target)||lists[0];
   const select=(listId?:number,replace=false)=>{
@@ -156,7 +176,7 @@ export function ActorsPage(){
   function save(next:ActorList|null,done:boolean){
     const updated=dialog==='create'&&next?[next,...lists]:
       next?lists.map(l=>l.id===next.id?next:l):lists.filter(l=>l.id!==list.id);
-    client.setQueryData(cacheKey,updated);
+    setLists(updated);
     if(done)open(undefined);
     if(dialog==='create'&&next)select(next.id);
     if(!next)select(updated[0]?.id,true);
@@ -167,7 +187,7 @@ export function ActorsPage(){
     setRemoving(true);
     try {
       await actorListApi.removeActor(list.id,person.id);
-      client.setQueryData<ActorList[]>(cacheKey,old=>old?.map(l=>l.id===list.id?
+      setLists(old=>old.map(l=>l.id===list.id?
         {...l,items:l.items.filter(a=>Number(a.actorId)!==person.id)}:l));
       toast.success(person.name+' foi removido da lista.',{
         action:{label:'Desfazer',onClick:async()=>{
@@ -177,7 +197,7 @@ export function ActorsPage(){
               name:person.name,profilePath:person.profile_path,department:person.known_for_department
             });
             if(useAuthStore.getState().user?.id!==owner)return;
-            client.setQueryData<ActorList[]>(cacheKey,old=>old?.map(l=>l.id===list.id?data:l));
+            setLists(old=>old.map(l=>l.id===list.id?data:l));
             toast.success('Ator restaurado');
           } catch {toast.error('Não foi possível restaurar esse ator.');}
         }}
@@ -203,7 +223,8 @@ export function ActorsPage(){
         <button aria-pressed={explore} onClick={()=>update({vista:'explorar'},false)}><Search size={15} aria-hidden="true"/>Buscar atores</button>
       </div>
     </header>
-    {explore?<Explore query={params.get('q')?.slice(0,100)||''} search={q=>update({vista:'explorar',q},false)}/>:
+    {explore?<>{query.isError&&!query.data&&<p className="ac-alert" role="alert">Listas indisponíveis. <button className="ac-link" onClick={()=>query.refetch()}>Tentar novamente</button></p>}
+      <Explore lists={query.data} query={params.get('q')?.slice(0,100)||''} search={q=>update({vista:'explorar',q},false)}/></>:
      query.isPending?<p role="status" className="lm-feedback">Carregando listas…</p>:
      query.isError&&!query.data?<div role="alert" className="lm-feedback">Não foi possível carregar as listas.
        <button onClick={()=>query.refetch()}>Tentar novamente</button></div>:

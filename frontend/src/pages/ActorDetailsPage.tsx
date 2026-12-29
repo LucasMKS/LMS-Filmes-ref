@@ -237,14 +237,13 @@ export const ActorDetailsPage: React.FC = () => {
         </div>
       </div>
 
-      <AddActorToListModal
-        isOpen={isListModalOpen}
+      {isListModalOpen&&<AddActorToListModal
         onClose={() => setIsListModalOpen(false)}
         actorId={actorId}
         actorName={actor.name}
         profilePath={actor.profile_path}
         department={actor.known_for_department}
-      />
+      />}
     </div>
   );
 };
